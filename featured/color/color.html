@@ -5,7 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>RGB &#35843;&#33394;&#22120; - Little Fluctuating Cat _(:&#1079;&#12293;&#8736;)_~</title>
   <link rel="shortcut icon" href="../../images/main.png">
-  <link rel="stylesheet" href="../../css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/styles.css?v=20261130b">
   <style>
     .feature-demo-page .page-content { max-width: 1080px; }
     .color-shell {
@@ -266,12 +275,55 @@
         grid-template-columns: repeat(2, minmax(0, 1fr));
       }
     }
+    html[data-theme="dark"] .color-shell {
+      background:
+        radial-gradient(circle at top right, rgba(88, 126, 196, 0.2), transparent 30%),
+        radial-gradient(circle at bottom left, rgba(204, 119, 132, 0.14), transparent 26%),
+        linear-gradient(180deg, rgba(17, 27, 46, 0.92), rgba(13, 22, 38, 0.9));
+    }
+    html[data-theme="dark"] .color-shell::before {
+      border-color: rgba(148, 179, 224, 0.08);
+    }
+    html[data-theme="dark"] .color-header p,
+    html[data-theme="dark"] .meta-card span,
+    html[data-theme="dark"] .feedback {
+      color: var(--muted);
+    }
+    html[data-theme="dark"] .meta-card,
+    html[data-theme="dark"] .control-card,
+    html[data-theme="dark"] .swatch-card {
+      background: rgba(21, 34, 58, 0.78);
+      border-color: rgba(148, 179, 224, 0.14);
+      box-shadow: 0 14px 28px rgba(2, 6, 15, 0.3);
+    }
+    html[data-theme="dark"] .meta-card strong,
+    html[data-theme="dark"] .card-title,
+    html[data-theme="dark"] .slider-value,
+    html[data-theme="dark"] .palette-swatch strong {
+      color: #dce8fa;
+    }
+    html[data-theme="dark"] .action-btn {
+      background: rgba(26, 42, 70, 0.9);
+      border-color: rgba(148, 179, 224, 0.22);
+      color: #e3ebf6;
+    }
+    html[data-theme="dark"] .action-btn:hover {
+      background: rgba(36, 57, 94, 0.95);
+    }
+    html[data-theme="dark"] .action-btn.primary {
+      background: linear-gradient(180deg, #2764b0, #1a4984);
+      color: #f8fbff;
+    }
+    html[data-theme="dark"] .palette-swatch {
+      background: rgba(24, 39, 66, 0.72);
+      border-color: rgba(148, 179, 224, 0.14);
+    }
   </style>
 </head>
 <body class="site-page feature-demo-page">
-  <header class="hero header-bg">
+  <header class="hero header-bg" style="background-image: url('../../images/header-bg2.webp');">
     <script>var page_index = 2;</script>
-    <script defer src="../../js/script.js?v=20261130"></script>
+    <script defer src="../../js/script.js?v=20261130b"></script>
     <button class="carousel-button btn-left" id="prev-btn" aria-label="Previous image">&#10094;</button>
     <button class="carousel-button btn-right" id="next-btn" aria-label="Next image">&#10095;</button>
   </header>
@@ -283,6 +335,12 @@
         <a class="nav_item" href="../../notes.html">Notes</a>
         <a class="nav_item" href="../../featured.html">Featured</a>
         <a class="nav_item" href="../../contact.html">Contact</a>
+      </li>
+      <li class="nav-actions">
+        <button class="theme-toggle" type="button" aria-label="切换至夜间模式" title="切换至夜间模式" aria-pressed="false">
+          <svg class="theme-icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"></circle><path d="M12 2.4v2.2M12 19.4v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.4 12h2.2M19.4 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"></path></svg>
+          <svg class="theme-icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a8.5 8.5 0 1 0 11 11Z"></path></svg>
+        </button>
       </li>
     </ul>
   </nav>
