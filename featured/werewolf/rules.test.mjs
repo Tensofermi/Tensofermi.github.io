@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { newGame, pending, restoreState, submit, validate } from './rules.mjs'
 import { BOARDS } from './roles.mjs'
-import { observe, reveal } from './visibility.mjs'
+import { observe, observeSpectator, reveal } from './visibility.mjs'
 
 const fixed = (humanRole = 'villager') => newGame({ humanRole, seed: 7103 })
 const roleSeat = (state, role) => state.seats.find(player => player.role === role).id
@@ -439,4 +439,36 @@ test('each scoped event sequence merges the public and private streams without h
   assert.ok(chronology.every((event, index) => event.sequence === index + 1))
   const dawn = wolfView.events.find(event => event.phase === 'day_discussion')
   assert.ok(wolfView.privateEvents.every(event => event.sequence < dawn.sequence))
+})
+
+test('all-AI spectator mode deals full cast, replays deterministically, and scopes mystery vs omniscient views', () => {
+  for (const size of [6, 9, 12]) {
+    let state = newGame({ size, spectator: true, seed: 314 })
+    assert.equal(state.spectator, true)
+    assert.equal(state.humanRole, null)
+    assert.equal(state.seats.length, size)
+    assert.equal(new Set(state.seats.map(s => s.characterId)).size, size)
+
+    const mystery = observeSpectator(state, { omniscient: false })
+    assert.equal(mystery.self.spectator, true)
+    assert.equal(mystery.seats.some(s => s.role), false)
+    assert.equal(mystery.privateEvents.length, 0)
+
+    const omniscient = observeSpectator(state, { omniscient: true })
+    assert.equal(omniscient.seats.every(s => Boolean(s.role)), true)
+
+    for (let step = 0; step < 300 && !state.winner; step++) {
+      const [action] = pending(state)
+      const payload = action.maxLength ? { text: '发言' + step }
+        : action.kind === 'use_potion' ? { potion: 'pass' }
+          : { target: action.targets[0] ?? null }
+      state = submit(state, action, payload)
+    }
+    assert.ok(state.winner)
+    assert.ok(!JSON.stringify(state.events).includes('1 号（你）'))
+    assert.deepEqual(restoreState(JSON.parse(JSON.stringify(state))), state)
+    const endOmniscient = observeSpectator(state, { omniscient: true })
+    assert.ok(endOmniscient.privateEvents.some(e => e.kind === 'wolf_chat'))
+    assert.ok(endOmniscient.privateEvents.some(e => e.kind === 'inspect'))
+  }
 })

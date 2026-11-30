@@ -7,7 +7,7 @@ python -m http.server 8000
 node --test featured/werewolf/*.test.mjs
 ```
 
-在浏览器打开 `http://localhost:8000/featured/werewolf/`。试玩使用本地规则机器人。模型模式使用兼容 Chat Completions 的接口，需要模型名、API Key 和允许浏览器跨域访问的服务。设置会显示请求目的地。Key 只在本次页面内存中使用，刷新后继续模型局需要重新输入。已保存的模型局也可以切换到试玩继续。
+在浏览器打开 `http://localhost:8000/featured/werewolf/`。支持**亲自入席**与**全 AI 观战（支持迷雾推理与全知底牌双视角随时切换）**。试玩模式使用本地策略机器人；模型模式使用兼容 Chat Completions 的接口（内置 DeepSeek / OpenAI / SiliconFlow / OpenRouter / 本地 Ollama 一键预设，默认 `deepseek-chat`），支持 `429`/5xx 自动指数退避重试、`<think>` 块与包裹文本容错解析、全局公开票型与跳神账本（`boardLedger`）以及跨回合私有战术笔记（`note`）。API Key 默认仅暂存于当前标签页 `sessionStorage`（刷新不丢、关闭标签页即销毁，也可取消勾选仅保留在页面内存），绝不写入长期存档。已保存的模型局也可以随时切换到试玩继续。
 
 ## 一局如何推进
 

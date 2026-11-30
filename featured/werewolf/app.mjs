@@ -1,14 +1,22 @@
 import { newGame, pending, submit, validate } from './rules.mjs';
-import { observe, reveal } from './visibility.mjs';
-import { createMemory, createUsage, runAI } from './scheduler.mjs';
-import { createModelAdapter } from './model.mjs';
+import { observe, observeSpectator, reveal } from './visibility.mjs';
+import { createMemory, createUsage, isHumanAction, runAI } from './scheduler.mjs';
+import { createModelAdapter, DEFAULT_MODEL_SETTINGS } from './model.mjs';
 import { SAVE_KEY, clearSave, readSave, writeSave } from './save.mjs';
 import { mount } from './view.mjs';
 import { Playback, readingTime } from './playback.mjs';
+import { createTheaterAudio } from './sound.mjs';
 
 const HUMAN = 1;
-const SPEED_KEY = 'featured.werewolf.reading-speed';
-const SPEEDS = ['manual', 'auto', 'fast'];
+const SPEED_KEY = 'featured.werewolf.theater-speed-v2';
+const MODEL_PREF_KEY = 'featured.werewolf.model-pref';
+const SESSION_KEY_STORAGE = 'featured.werewolf.session-key';
+const MARKS_KEY = 'featured.werewolf.seat-marks';
+const OMNISCIENT_KEY = 'featured.werewolf.spectator-omniscient';
+const SPEEDS = ['auto', 'manual', 'fast'];
+
+const audio = createTheaterAudio();
+
 let state;
 let memory;
 let usage;
@@ -27,15 +35,207 @@ let status = '';
 let paused = false;
 let speed = readingPreference();
 let developer = false;
+let omniscient = omniscientPreference();
+let thinking = { actors: [], kind: null };
+let seatMarks = readMarks();
 let playback = new Playback();
-let timer;
+let openingHold = false;
+let bannerDismissed = false;
+let hoverPaused = false;
+let autoFrameDuration = 0;
+let autoFrameRemaining = 0;
+let lastTickAt = 0;
+let rafId = 0;
+let lastSoundCueKey = '';
+let lastPromptedLegalId = '';
+
+function readModelPref() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MODEL_PREF_KEY) ?? 'null');
+    const rememberKey = raw?.rememberSessionKey !== false;
+    const sessionKey = rememberKey ? (sessionStorage.getItem(SESSION_KEY_STORAGE) ?? '') : '';
+    return {
+      baseUrl: typeof raw?.baseUrl === 'string' && raw.baseUrl.trim() ? raw.baseUrl : DEFAULT_MODEL_SETTINGS.baseUrl,
+      model: typeof raw?.model === 'string' && raw.model.trim() ? raw.model : DEFAULT_MODEL_SETTINGS.model,
+      rememberSessionKey: rememberKey,
+      sessionKey,
+    };
+  } catch {
+    return { ...DEFAULT_MODEL_SETTINGS, rememberSessionKey: true, sessionKey: '' };
+  }
+}
+
+function saveModelPref({ baseUrl, model, key, rememberSessionKey }) {
+  try {
+    localStorage.setItem(MODEL_PREF_KEY, JSON.stringify({
+      baseUrl: baseUrl.trim(),
+      model: model.trim(),
+      rememberSessionKey: Boolean(rememberSessionKey),
+    }));
+  } catch {}
+  try {
+    if (rememberSessionKey && key?.trim()) sessionStorage.setItem(SESSION_KEY_STORAGE, key.trim());
+    else sessionStorage.removeItem(SESSION_KEY_STORAGE);
+  } catch {}
+}
+
+function omniscientPreference() {
+  try {
+    return localStorage.getItem(OMNISCIENT_KEY) !== 'false';
+  } catch { return true; }
+}
+
+function readMarks() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(MARKS_KEY) ?? 'null');
+    return parsed && typeof parsed === 'object' ? parsed : { gameId: '', bySeat: {} };
+  } catch {
+    return { gameId: '', bySeat: {} };
+  }
+}
+
+function writeMarks(gameId, bySeat) {
+  seatMarks = { gameId, bySeat };
+  try {
+    localStorage.setItem(MARKS_KEY, JSON.stringify(seatMarks));
+  } catch {}
+}
+
+function currentMarks() {
+  if (!state || seatMarks.gameId !== state.gameId) return {};
+  return seatMarks.bySeat ?? {};
+}
+
+function toggleMark(seatId, nextMark) {
+  if (!state) return;
+  const marks = { ...currentMarks() };
+  if (!nextMark) delete marks[seatId];
+  else marks[seatId] = nextMark;
+  writeMarks(state.gameId, marks);
+  render();
+}
+
+function clearMarks() {
+  if (!state) return;
+  writeMarks(state.gameId, {});
+  render();
+}
+
+function currentProjection() {
+  if (!state) return null;
+  return state.spectator ? observeSpectator(state, { omniscient }) : observe(state, HUMAN);
+}
 
 const ui = mount(document.getElementById('game'), {
   start, resume, clear, action: humanAction, cancel, retry, test: testConnection,
   setSpeed, advancePlayback, skipPlayback,
+  dismissBanner() {
+    if (isStagePlaying()) advancePlayback();
+    else { bannerDismissed = true; render(); }
+  },
+  setHoverPause(value) {
+    const next = Boolean(value);
+    if (hoverPaused === next) return;
+    hoverPaused = next;
+    lastTickAt = performance.now();
+    renderProgressOnly();
+  },
+  toggleSound() {
+    audio.setEnabled(!audio.isEnabled());
+    render();
+  },
   setDeveloper(value) { developer = Boolean(value); render(); },
+  setOmniscient(value) {
+    omniscient = Boolean(value);
+    try { localStorage.setItem(OMNISCIENT_KEY, String(omniscient)); } catch {}
+    if (state?.spectator) {
+      resetPlayback(playback.checkpoint());
+      skipPlayback();
+    } else render();
+  },
+  toggleMark,
+  clearMarks,
   useLocal,
+  initialModelPref: readModelPref(),
 });
+
+function isStagePlaying() {
+  return openingHold || playback.queue.length > 0;
+}
+
+function stopAutoTicker() {
+  if (rafId) {
+    cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+  autoFrameDuration = 0;
+  autoFrameRemaining = 0;
+}
+
+function renderProgressOnly() {
+  const ratio = autoFrameDuration > 0
+    ? Math.max(0, Math.min(1, 1 - autoFrameRemaining / autoFrameDuration))
+    : null;
+  ui.updateProgress?.({
+    active: speed === 'auto' && isStagePlaying() && autoFrameDuration > 0,
+    ratio,
+    hoverPaused,
+  });
+}
+
+function tickAutoPlayback(now) {
+  rafId = 0;
+  if (speed !== 'auto' || !isStagePlaying() || document.hidden) {
+    renderProgressOnly();
+    return;
+  }
+  const delta = Math.max(0, Math.min(200, now - lastTickAt));
+  lastTickAt = now;
+  if (!hoverPaused) {
+    autoFrameRemaining -= delta;
+    if (autoFrameRemaining <= 0) {
+      advancePlayback();
+      return;
+    }
+  }
+  renderProgressOnly();
+  rafId = requestAnimationFrame(tickAutoPlayback);
+}
+
+function schedulePlayback(resetTimer = false) {
+  if (speed !== 'auto' || !isStagePlaying() || document.hidden) {
+    stopAutoTicker();
+    renderProgressOnly();
+    return;
+  }
+  if (resetTimer || autoFrameDuration <= 0) {
+    autoFrameDuration = readingTime(playback.cue);
+    autoFrameRemaining = autoFrameDuration;
+  }
+  lastTickAt = performance.now();
+  if (!rafId) rafId = requestAnimationFrame(tickAutoPlayback);
+  renderProgressOnly();
+}
+
+function playCueSound(cue, visible) {
+  if (!state) return;
+  const cueKey = cue
+    ? [state.gameId, cue.kind, cue.subkind ?? '', cue.day ?? '', cue.seat ?? '', cue.title, cue.detail].join('|')
+    : '';
+  if (cue && cueKey !== lastSoundCueKey) {
+    lastSoundCueKey = cueKey;
+    bannerDismissed = false;
+    audio.play(cue.kind, {
+      hasCasualties: Array.isArray(cue.casualties) && cue.casualties.length > 0,
+      ballots: cue.subkind === 'ballots',
+    });
+  }
+  const legalId = visible?.legal?.id ?? '';
+  if (legalId && legalId !== lastPromptedLegalId) {
+    lastPromptedLegalId = legalId;
+    audio.play('your_turn');
+  }
+}
 
 function refreshSave() {
   try {
@@ -70,29 +270,40 @@ function persist() {
 function readingPreference() {
   try {
     const stored = localStorage.getItem(SPEED_KEY);
-    return SPEEDS.includes(stored) ? stored : 'manual';
-  } catch { return 'manual'; }
+    return SPEEDS.includes(stored) ? stored : 'auto';
+  } catch { return 'auto'; }
 }
 
 function setSpeed(value) {
   if (!SPEEDS.includes(value)) return;
   speed = value;
-  try { localStorage.setItem(SPEED_KEY, speed); } catch { /* The current page still uses the selection. */ }
+  try { localStorage.setItem(SPEED_KEY, speed); } catch {}
   if (speed === 'fast') skipPlayback();
-  else { clearTimeout(timer); timer = undefined; schedulePlayback(); render(); }
+  else {
+    stopAutoTicker();
+    schedulePlayback(true);
+    render();
+  }
 }
 
-function resetPlayback(checkpoint = null) {
-  clearTimeout(timer);
-  timer = undefined;
-  playback = new Playback(state ? observe(state, HUMAN) : null, checkpoint);
-  if (speed === 'fast') playback.skip();
-  schedulePlayback();
+function resetPlayback(checkpoint = null, { opening = false } = {}) {
+  stopAutoTicker();
+  openingHold = false;
+  bannerDismissed = false;
+  const proj = currentProjection();
+  playback = new Playback(proj, checkpoint);
+  if (speed === 'fast') {
+    playback.skip();
+  } else if (opening && proj && !checkpoint) {
+    openingHold = true;
+  }
+  schedulePlayback(true);
 }
 
 function skipPlayback() {
-  clearTimeout(timer);
-  timer = undefined;
+  stopAutoTicker();
+  openingHold = false;
+  bannerDismissed = true;
   if (playback.queue.length) {
     playback.skip();
     persist();
@@ -101,61 +312,120 @@ function skipPlayback() {
 }
 
 function advancePlayback() {
-  clearTimeout(timer);
-  timer = undefined;
-  if (playback.queue.length) {
+  stopAutoTicker();
+  if (openingHold) {
+    openingHold = false;
+    if (playback.queue.length) {
+      playback.advance();
+      persist();
+    }
+  } else if (playback.queue.length) {
     playback.advance();
     persist();
   }
-  schedulePlayback();
+  schedulePlayback(true);
   render();
 }
 
-function schedulePlayback() {
-  if (speed === 'auto' && timer === undefined && playback.queue.length && !document.hidden) {
-    timer = setTimeout(advancePlayback, readingTime(playback.cue));
+function updatePlayback(ownAction = false) {
+  const wasPlaying = isStagePlaying();
+  playback.push(currentProjection(), ownAction);
+  if (speed === 'fast') {
+    openingHold = false;
+    playback.skip();
+  } else {
+    schedulePlayback(!wasPlaying);
   }
 }
 
-function updatePlayback(ownAction = false) {
-  playback.push(observe(state, HUMAN), ownAction);
-  if (speed === 'fast') playback.skip();
-  schedulePlayback();
-}
-
 function render() {
-  const playing = playback.queue.length > 0;
-  const visible = playing ? { ...playback.view, legal: null } : playback.view;
-  const canReview = Boolean(state?.winner && !playing) || developer;
-  const feedback = saveError || status || (playing && speed === 'manual' ? '读完后再继续。' : '');
-  const observations = canReview && memory ? Object.fromEntries(Object.entries(memory.bySeat)
-    .filter(([, seat]) => seat.observation).map(([id, seat]) => [id, seat.observation])) : null;
+  const playing = isStagePlaying();
+  const visible = playing && playback.view ? { ...playback.view, legal: null } : playback.view;
+  const canReview = Boolean(state?.winner && !playing) || developer || Boolean(state?.spectator && omniscient && state?.winner);
+  const feedback = saveError || status || (playing && speed === 'manual' ? '手动逐幕模式：点击舞台或按空格键推进下一幕。' : '');
+  const observations = (canReview || (state?.spectator && omniscient)) && memory
+    ? Object.fromEntries(Object.entries(memory.bySeat)
+      .filter(([, seat]) => seat.observation || seat.note)
+      .map(([id, seat]) => [id, {
+        ...(seat.note ? { privateNote: seat.note } : {}),
+        ...(seat.judgement ? { judgement: seat.judgement } : {}),
+        ...(seat.observation ?? {}),
+      }]))
+    : null;
+
+  if (visible) playCueSound(playback.cue, visible);
+
+  const sessionKey = readModelPref().sessionKey;
+  const nextLabel = openingHold && !playback.queue.length
+    ? (state?.spectator ? '揭开帷幕' : '知悉身份 · 开始')
+    : (playback.queue[0]?.cue.next ?? '下一幕');
+  const pendingCount = playback.queue.length + (openingHold ? 1 : 0);
+
   ui.render({
-    view: visible, recap: state && canReview ? reveal(state, { developer }) : null,
+    view: visible,
+    recap: state && (canReview || (state.spectator && omniscient)) ? reveal(state, { developer: true }) : null,
     observations,
-    busy: Boolean(request), paused, hasSave: saveExists, canResume: Boolean(saved), mode,
-    resumeNeedsKey: Boolean((!state && saved?.mode === 'model' && !saved.state.winner) || (state && paused && mode === 'model' && !adapter)),
-    savedConnection: saved?.connection ?? null, status: feedback, testStatus, testing: Boolean(testRequest),
-    usage: canReview ? usage : null, speed, developer, playing,
-    playbackCue: playback.cue, nextLabel: playback.queue[0]?.cue.next ?? '继续',
-    pendingFrames: playback.queue.length,
+    busy: Boolean(request),
+    thinking,
+    paused,
+    hasSave: saveExists,
+    canResume: Boolean(saved),
+    mode,
+    spectator: Boolean(state?.spectator),
+    omniscient,
+    soundEnabled: audio.isEnabled(),
+    seatMarks: currentMarks(),
+    bannerDismissed,
+    resumeNeedsKey: Boolean(
+      (!state && saved?.mode === 'model' && !saved.state.winner && !sessionKey)
+      || (state && paused && mode === 'model' && !adapter && !sessionKey)
+    ),
+    savedConnection: saved?.connection ?? null,
+    status: feedback,
+    testStatus,
+    testing: Boolean(testRequest),
+    usage: (canReview || (state?.spectator && omniscient)) ? usage : null,
+    speed,
+    developer,
+    playing,
+    playbackCue: playback.cue,
+    nextLabel,
+    pendingFrames: pendingCount,
   });
+  renderProgressOnly();
 }
 
 function configure(config) {
   const baseUrl = new URL(config.baseUrl.trim());
   if (baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash) throw new Error('服务地址请填写不含凭据或查询参数的 URL。');
   const modelName = config.model.trim();
+  const key = config.key.trim();
+  const adapterInstance = createModelAdapter({
+    baseUrl: baseUrl.href,
+    model: modelName,
+    key,
+    timeoutMs: 32000,
+    retries: 2,
+    retryDelayMs: 900,
+  });
+  saveModelPref({ baseUrl: baseUrl.href, model: modelName, key, rememberSessionKey: config.rememberSessionKey });
   return {
     connection: { baseUrl: baseUrl.href, model: modelName },
-    adapter: createModelAdapter({ baseUrl: baseUrl.href, model: modelName, key: config.key.trim() }),
+    adapter: adapterInstance,
   };
 }
 
 function start(config) {
+  audio.unlock();
   try {
     const chosen = config.mode === 'model' ? configure(config) : { adapter: undefined, connection: null };
-    const started = newGame({ humanRole: config.humanRole || undefined, size: config.size, avatar: config.avatar });
+    const isSpectator = Boolean(config.spectator);
+    const started = newGame({
+      humanRole: isSpectator ? null : (config.humanRole || undefined),
+      size: config.size,
+      avatar: config.avatar,
+      spectator: isSpectator,
+    });
     cancelRequests();
     state = started;
     mode = config.mode === 'model' ? 'model' : 'local';
@@ -167,7 +437,10 @@ function start(config) {
     displaced = false;
     developer = false;
     status = '';
-    resetPlayback();
+    lastSoundCueKey = '';
+    lastPromptedLegalId = '';
+    writeMarks(started.gameId, {});
+    resetPlayback(null, { opening: true });
     persist();
     render();
     void drive();
@@ -178,13 +451,21 @@ function start(config) {
 }
 
 function resume(config) {
+  audio.unlock();
   refreshSave();
   if (!saved) { render(); return; }
   let restoredAdapter;
   let restoredConnection = saved.connection;
-  if (saved.mode === 'model' && config?.key) {
+  const fallbackSessionKey = readModelPref().sessionKey;
+  const candidateKey = config?.key?.trim() || fallbackSessionKey;
+  if (saved.mode === 'model' && candidateKey) {
     try {
-      const chosen = configure({ ...saved.connection, ...config });
+      const chosen = configure({
+        ...saved.connection,
+        rememberSessionKey: readModelPref().rememberSessionKey,
+        ...config,
+        key: candidateKey,
+      });
       restoredAdapter = chosen.adapter;
       restoredConnection = chosen.connection;
     } catch (error) {
@@ -203,6 +484,8 @@ function resume(config) {
   paused = Boolean(!state.winner && mode === 'model' && !adapter);
   displaced = false;
   developer = false;
+  lastSoundCueKey = '';
+  lastPromptedLegalId = '';
   status = paused ? '请重新连接模型，或切换到本地机器人继续。' : '';
   resetPlayback(saved.presentation);
   render();
@@ -212,6 +495,7 @@ function resume(config) {
 function cancelRequests() {
   request?.abort();
   request = undefined;
+  thinking = { actors: [], kind: null };
   testRequest?.abort();
   testRequest = undefined;
   testStatus = '';
@@ -232,6 +516,8 @@ function clear() {
     displaced = false;
     developer = false;
     status = '';
+    lastSoundCueKey = '';
+    lastPromptedLegalId = '';
     refreshSave();
     resetPlayback();
   } catch {
@@ -241,8 +527,9 @@ function clear() {
 }
 
 function humanAction(payload, expectedActionId) {
-  if (!state || state.winner || request || displaced || playback.queue.length || paused) return false;
-  const option = pending(state).find(action => action.actor === HUMAN);
+  audio.unlock();
+  if (!state || state.spectator || state.winner || request || displaced || isStagePlaying() || paused) return false;
+  const option = pending(state).find(action => isHumanAction(state, action));
   if (!option || expectedActionId !== option.id) return false;
   if (!validate(state, option, payload)) {
     status = '这项操作不适用于当前回合。';
@@ -262,19 +549,31 @@ function cancel() {
   if (!request) return;
   paused = true;
   request.abort();
+  thinking = { actors: [], kind: null };
   status = '已暂停。可以重试或继续查看发言。';
   persist();
   render();
 }
 
 function retry() {
-  if (request || !state || displaced || (mode === 'model' && !adapter)) return;
+  audio.unlock();
+  if (request || !state || displaced) return;
+  if (mode === 'model' && !adapter) {
+    const sessionKey = readModelPref().sessionKey;
+    if (sessionKey && connection) {
+      try {
+        adapter = configure({ ...connection, key: sessionKey, rememberSessionKey: true }).adapter;
+      } catch {}
+    }
+    if (!adapter) return;
+  }
   paused = false;
   status = '';
   void drive();
 }
 
 function useLocal() {
+  audio.unlock();
   if (!state || request || displaced) return;
   mode = 'local';
   adapter = undefined;
@@ -285,14 +584,19 @@ function useLocal() {
 }
 
 async function drive() {
-  if (!state || state.winner || request || paused || displaced || pending(state).some(action => action.actor === HUMAN)) return;
+  if (!state || state.winner || request || paused || displaced || pending(state).some(action => isHumanAction(state, action))) return;
   if (mode === 'model' && !adapter) return;
   const active = new AbortController();
   request = active;
   render();
   try {
     await runAI({
-      getState: () => state, adapter, signal: active.signal, memory, usage,
+      getState: () => state,
+      adapter,
+      signal: active.signal,
+      memory,
+      usage,
+      stopOnError: mode === 'model',
       commit: (action, payload) => {
         if (request !== active || active.signal.aborted || !validate(state, action, payload)) return false;
         state = submit(state, action, payload);
@@ -301,16 +605,24 @@ async function drive() {
         render();
         return true;
       },
-      onProgress: () => { if (request === active) { persist(); render(); } },
+      onProgress: info => {
+        if (request === active) {
+          thinking = { actors: info?.actors ?? [], kind: info?.kind ?? null };
+          persist();
+          render();
+        }
+      },
     });
-  } catch {
+  } catch (error) {
     if (request === active && !active.signal.aborted) {
       paused = true;
-      status = '本轮行动暂停。可以重试。';
+      const detail = error instanceof Error && error.message ? error.message : '模型请求未能完成。';
+      status = detail + ' 可点击“继续 / 重试”或切换为规则机器人。';
     }
   } finally {
     if (request === active) {
       request = undefined;
+      thinking = { actors: [], kind: null };
       persist();
       render();
     }
@@ -330,8 +642,11 @@ async function testConnection(config) {
   render();
   try {
     const chosen = configure(config).adapter;
-    await chosen.test({ signal: active.signal });
-    if (testRequest === active) testStatus = '连接测试通过。';
+    const res = await chosen.test({ signal: active.signal });
+    if (testRequest === active) {
+      const tokenNote = res.usage?.totalTokens ? `（消耗 ${res.usage.totalTokens} tokens）` : '';
+      testStatus = `连接测试通过 · ${res.model}${tokenNote}`;
+    }
   } catch (error) {
     if (testRequest === active) testStatus = configError(error);
   } finally {
@@ -340,10 +655,8 @@ async function testConnection(config) {
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    clearTimeout(timer);
-    timer = undefined;
-  } else schedulePlayback();
+  if (document.hidden) stopAutoTicker();
+  else schedulePlayback(false);
 });
 
 window.addEventListener('storage', event => {

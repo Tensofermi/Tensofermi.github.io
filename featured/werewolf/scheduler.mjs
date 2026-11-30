@@ -3,7 +3,7 @@ import { observe } from './visibility.mjs';
 import { buildRequest, localDecision, parseDecision, updateMemory } from './ai.mjs';
 
 export const DEFAULT_LIMITS = Object.freeze({
-  calls: 120, concurrency: 3, maxInputChars: 11500, maxOutputTokens: 480, repairAttempts: 1,
+  calls: 160, concurrency: 3, maxInputChars: 12500, maxOutputTokens: 560, repairAttempts: 1,
 });
 
 export const createMemory = () => ({ bySeat: {} });
@@ -19,7 +19,13 @@ function boundedInteger(value, min, max, fallback) {
   return Number.isSafeInteger(value) ? Math.max(min, Math.min(max, value)) : fallback;
 }
 
-export async function runAI({ getState, commit, adapter, signal, onProgress, memory, usage, limits = {} }) {
+export function isHumanAction(state, action) {
+  return !state?.spectator && action?.actor === HUMAN;
+}
+
+export async function runAI({
+  getState, commit, adapter, signal, onProgress, memory, usage, limits = {}, stopOnError = false,
+}) {
   const options = {
     calls: boundedInteger(limits.calls, 0, 9999, DEFAULT_LIMITS.calls),
     concurrency: boundedInteger(limits.concurrency, 1, 8, DEFAULT_LIMITS.concurrency),
@@ -29,7 +35,9 @@ export async function runAI({ getState, commit, adapter, signal, onProgress, mem
   };
   memory.bySeat ??= {};
   let unavailable;
-  const progress = busy => onProgress?.({ busy });
+  let activeActors = [];
+  let activeKind = null;
+  const progress = busy => onProgress?.({ busy, actors: busy ? [...activeActors] : [], kind: busy ? activeKind : null });
 
   function currentAction(action) {
     const latest = getState();
@@ -63,7 +71,14 @@ export async function runAI({ getState, commit, adapter, signal, onProgress, mem
 
     for (let retry = 0; retry <= options.repairAttempts; retry++) {
       if (!currentAction(action)) return null;
-      if (usage.calls >= options.calls) return fallbackDecision('budget');
+      if (usage.calls >= options.calls) {
+        if (stopOnError) {
+          const budgetErr = new Error('已达到单局模型调用上限（' + options.calls + ' 次）。可继续重试或切换为规则机器人。');
+          budgetErr.code = 'budget';
+          throw budgetErr;
+        }
+        return fallbackDecision('budget');
+      }
       let messages;
       try {
         messages = buildRequest(view, memory.bySeat[action.actor], { maxInputChars: options.maxInputChars, repair: retry > 0 });
@@ -80,11 +95,12 @@ export async function runAI({ getState, commit, adapter, signal, onProgress, mem
         const reply = await adapter.generate(messages, { signal, maxTokens: options.maxOutputTokens });
         recordUsage(reply?.usage);
         if (!currentAction(action)) return null;
-        const decision = parseDecision(reply?.text, action);
+        const decision = parseDecision(reply?.text, action, { allowTrim: true });
         if (decision && validate(state, action, decision.payload)) return { decision, meta: { mode: 'model' } };
       } catch (error) {
         if (!currentAction(action) || error?.code === 'cancelled') return null;
         if (error?.code !== 'invalid_response') {
+          if (stopOnError) throw error;
           unavailable = ['authorization', 'rate_limit', 'endpoint', 'parameters', 'http', 'network', 'timeout'].includes(error?.code)
             ? error.code : 'unavailable';
           return fallbackDecision(unavailable);
@@ -100,12 +116,16 @@ export async function runAI({ getState, commit, adapter, signal, onProgress, mem
       const state = getState();
       if (!state || state.winner) return;
       const group = pending(state);
-      if (!group.length || group.some(action => action.actor === HUMAN)) return;
+      if (!group.length || group.some(action => isHumanAction(state, action))) return;
 
       // Capture each seat's view before any response in this batch is applied.
       const batch = group.slice(0, options.concurrency).map(action => ({
         action, view: observe(state, action.actor, action),
       }));
+      activeActors = batch.map(({ action }) => action.actor);
+      activeKind = batch[0]?.action.kind ?? null;
+      progress(true);
+
       const replies = await Promise.all(batch.map(({ action, view }) => propose(state, action, view)));
       if (signal?.aborted) return;
       let advanced = false;
@@ -134,6 +154,8 @@ export async function runAI({ getState, commit, adapter, signal, onProgress, mem
       await yieldToPage();
     }
   } finally {
+    activeActors = [];
+    activeKind = null;
     progress(false);
   }
 }

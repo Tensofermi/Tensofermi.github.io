@@ -1,4 +1,4 @@
-import { CHARACTERS, HUMAN_AVATARS } from './characters.mjs'
+import { CHARACTERS, HUMAN_AVATARS, SPECTATOR_HOST } from './characters.mjs'
 import { BOARDS, PERSONALITIES, ROLES, SEAT_NAMES, SPEECH_LIMITS } from './roles.mjs'
 
 const LEGACY_VERSION = 1
@@ -43,7 +43,7 @@ function alive(state, filter = () => true) {
 }
 
 function playerName(state, id) {
-  return id === HUMAN ? '1 号（你）' : id + ' 号 ' + seat(state, id).name
+  return !state.spectator && id === HUMAN ? '1 号（你）' : id + ' 号 ' + seat(state, id).name
 }
 
 function append(state, visibility, kind, text, fields = {}) {
@@ -57,7 +57,7 @@ function append(state, visibility, kind, text, fields = {}) {
   })
 }
 
-function buildSeats(roles, seed, version, size, avatar) {
+function buildSeats(roles, seed, version, size, avatar, spectator = false) {
   if (version === LEGACY_VERSION) {
     const personalities = shuffle(PERSONALITIES, seed ^ 0x3917df20)
     return SEAT_NAMES.map((name, index) => ({
@@ -65,17 +65,19 @@ function buildSeats(roles, seed, version, size, avatar) {
       personality: { ...personalities[index] },
     }))
   }
-  const characters = [HUMAN_AVATARS[avatar], ...shuffle(CHARACTERS, seed ^ 0x3917df20).slice(0, size - 1)]
-  return characters.map((character, index) => ({
+  const pool = spectator
+    ? shuffle(size <= CHARACTERS.length ? CHARACTERS : [...CHARACTERS, SPECTATOR_HOST], seed ^ 0x3917df20).slice(0, size)
+    : [HUMAN_AVATARS[avatar], ...shuffle(CHARACTERS, seed ^ 0x3917df20).slice(0, size - 1)]
+  return pool.map((character, index) => ({
     id: index + 1, name: character.name, alive: true, role: roles[index],
     characterId: character.id, personality: { ...character.personality },
   }))
 }
 
-function makeGame({ version, gameId, seed, humanRole, size, avatar }) {
+function makeGame({ version, gameId, seed, humanRole, size, avatar, spectator = false }) {
   const deck = Object.entries(BOARDS[size]).flatMap(([role, count]) => Array(count).fill(role))
   const roles = shuffle(deck, seed ^ 0x7342eb01)
-  if (humanRole) {
+  if (humanRole && !spectator) {
     const selected = roles.indexOf(humanRole)
     ;[roles[0], roles[selected]] = [roles[selected], roles[0]]
   }
@@ -83,11 +85,12 @@ function makeGame({ version, gameId, seed, humanRole, size, avatar }) {
     version,
     gameId,
     seed,
-    humanRole,
+    humanRole: spectator ? null : humanRole,
     ...(version !== LEGACY_VERSION ? { size, avatar } : {}),
+    ...(spectator ? { spectator: true } : {}),
     day: 1,
     winner: null,
-    seats: buildSeats(roles, seed, version, size, avatar),
+    seats: buildSeats(roles, seed, version, size, avatar, spectator),
     events: [],
     journal: [],
     potions: { save: true, poison: true },
@@ -113,13 +116,17 @@ function hasAvatar(avatar) {
   return typeof avatar === 'string' && Object.hasOwn(HUMAN_AVATARS, avatar)
 }
 
-export function newGame({ size = 9, humanRole = null, avatar = 'lumine', seed = crypto.getRandomValues(new Uint32Array(1))[0] } = {}) {
+export function newGame({
+  size = 9, humanRole = null, avatar = 'lumine', spectator = false,
+  seed = crypto.getRandomValues(new Uint32Array(1))[0],
+} = {}) {
   if (!hasBoard(size)) throw new Error('未知人数配置')
-  const role = humanRole === '' ? null : humanRole
+  if (typeof spectator !== 'boolean') throw new Error('观战模式参数无效')
+  const role = spectator || humanRole === '' ? null : humanRole
   if (!hasRole(size, role)) throw new Error('这个人数配置没有所选身份')
   if (!hasAvatar(avatar)) throw new Error('未知玩家人物')
   if (!Number.isSafeInteger(seed) || seed < 0 || seed >= 2 ** 32) throw new Error('随机种子须为无符号 32 位整数')
-  return makeGame({ version: SAVE_VERSION, gameId: crypto.randomUUID(), seed, humanRole: role, size, avatar })
+  return makeGame({ version: SAVE_VERSION, gameId: crypto.randomUUID(), seed, humanRole: role, size, avatar, spectator })
 }
 
 function setPhase(state, kind, actors = []) {
@@ -469,8 +476,10 @@ export function restoreState(raw) {
   const legacy = raw.version === LEGACY_VERSION
   const size = legacy ? 9 : raw.size
   const avatar = legacy ? 'plain' : raw.avatar
+  const spectator = raw.version === SAVE_VERSION && raw.spectator === true
+  if (raw.spectator !== undefined && typeof raw.spectator !== 'boolean') throw new Error('存档观战标记无效')
   if (!hasBoard(size) || !hasRole(size, raw.humanRole) || !hasAvatar(avatar)) throw new Error('存档的人数、身份或人物无效')
-  const state = makeGame({ version: raw.version, gameId: raw.gameId, seed: raw.seed, humanRole: raw.humanRole, size, avatar })
+  const state = makeGame({ version: raw.version, gameId: raw.gameId, seed: raw.seed, humanRole: raw.humanRole, size, avatar, spectator })
   for (const record of raw.journal) {
     const action = pending(state).find(candidate => candidate.id === record?.id)
     if (!action || !accepts(action, record.payload)) throw new Error('存档包含无效行动')

@@ -87,6 +87,60 @@ export function observe(state, seatId, action) {
   }
 }
 
+export function observeSpectator(state, { omniscient = false } = {}) {
+  const actions = pending(state)
+  const night = state.night
+  const temporarilyPublicAlive = id => night?.deaths.some(death => death.id === id)
+  const events = []
+  const privateEvents = []
+  const spectatorHiddenKinds = new Set(['wolf_chat', 'wolf_kill', 'inspect', 'witch_target', 'use_potion', 'shoot'])
+
+  for (const event of state.events) {
+    const isPublic = event.visibility === 'public'
+    if (isPublic) {
+      const id = 'p:' + (events.length + 1)
+      events.push({ ...copyEvent(event, id), sequence: events.length + privateEvents.length + 1 })
+    } else if (omniscient && spectatorHiddenKinds.has(event.kind)) {
+      const id = 's:' + (privateEvents.length + 1)
+      privateEvents.push({ ...copyEvent(event, id), sequence: events.length + privateEvents.length + 1 })
+    }
+  }
+
+  let phase = state.phase.kind
+  if (night) phase = 'night'
+  else if (phase === 'day_hunter') phase = actions[0]?.kind === 'shoot' ? 'shoot' : 'last_words'
+  const speaker = PUBLIC_SPEAKING.has(state.phase.kind) ? actions[0]?.actor
+    : (omniscient && state.phase.kind === 'wolf_chat' ? actions[0]?.actor : undefined)
+
+  return {
+    self: {
+      id: 0,
+      name: '观战席',
+      role: 'spectator',
+      alive: true,
+      spectator: true,
+      omniscient: Boolean(omniscient),
+    },
+    seats: state.seats.map(other => {
+      const entry = {
+        id: other.id,
+        name: other.name,
+        alive: omniscient ? other.alive : (other.alive || !!temporarilyPublicAlive(other.id)),
+        ...(other.characterId ? { characterId: other.characterId } : {}),
+      }
+      if (omniscient || state.winner) entry.role = other.role
+      return entry
+    }),
+    day: state.day,
+    phase,
+    ...(speaker === undefined ? {} : { speaker }),
+    events,
+    privateEvents,
+    legal: null,
+    winner: state.winner,
+  }
+}
+
 export function reveal(state, { developer = false } = {}) {
   if (!state.winner && developer !== true) return null
   let publicIndex = 0

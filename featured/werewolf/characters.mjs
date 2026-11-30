@@ -29,6 +29,12 @@ export const HUMAN_AVATARS = Object.freeze({
   plain: character('plain', '你', '○', '#ddd3b8', '由玩家决定', '由玩家决定', '由玩家决定', ''),
 });
 
+export const SPECTATOR_HOST = character(
+  'lumine', '荧', '✶', '#f6d695',
+  '沉着敏锐，善于把零散线索串回关键分歧', '中等', '对照各席发言前后的立场变化',
+  '我把大家的线索理了一下。{target}，你这一轮准备站在哪一边？',
+);
+
 const byId = new Map([...CHARACTERS, ...Object.values(HUMAN_AVATARS)].map(item => [item.id, item]));
 const byName = new Map(CHARACTERS.map(item => [item.name, item]));
 export const characterById = id => byId.get(id) ?? null;
@@ -45,13 +51,16 @@ const followups = {
   sandrone: ['{target}，我先只问第一步。你的前提来自你亲眼看见的哪一条记录？', '在一名目标上统一行动。我的首选是{target}，如果反对，请给替代目标。', '我的答案到这里。请检查{target}的解释里是不是漏了一步。'],
   columbina: ['我想听听另一边。{target}，哪个人的沉默让你愿意继续追问？', '我想选{target}。明天先听别人把没说完的话说完。', '好像还剩一个问题。请在天亮以后，问问{target}真正相信谁。'],
   venti: ['先挑一句桌上都听见的。{target}，你愿意用哪句支持自己的投票？', '我先唱个起头，建议今晚选{target}。我想听听你们接下来的主意。', '这段先停一停。下一轮请记得问{target}，愿意跟哪一张票。'],
+  lumine: ['我们先把分歧点收窄。{target}，你愿意拿哪条事实来支撑这一票？', '今晚先盯住{target}。明天白天各自顺着桌面证据往下推。', '我就陪大家走到这里了。请继续追问{target}刚才没接住的问题。'],
 };
 
 export function characterLine(player, target, kind, turn) {
-  const selected = characterById(player.characterId) ?? byName.get(player.name);
+  const raw = characterById(player.characterId) ?? byName.get(player.name);
+  const selected = raw?.id === 'lumine' && !raw.personality.voice ? SPECTATOR_HOST : raw;
   const variants = selected && followups[selected.id];
   if (!variants) return null;
+  const voice = selected.personality.voice || SPECTATOR_HOST.personality.voice;
   const text = kind === 'wolf_chat' ? variants[1] : kind === 'last_words' ? variants[2]
-    : turn % 2 ? selected.personality.voice : variants[0];
+    : turn % 2 ? voice : variants[0];
   return text.replaceAll('{target}', target);
 }

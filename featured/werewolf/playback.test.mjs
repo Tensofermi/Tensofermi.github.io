@@ -142,3 +142,40 @@ test('a PK checkpoint keeps the published order and preserves each candidate spe
   assert.equal(restored.view.legal.id, 'human-pk');
 });
 
+test('stage cues carry theatrical banners, peaceful vs casualty dawn metadata, and ballot tallies', () => {
+  const reader = new Playback(view([night]));
+  assert.equal(reader.cue.banner.tone, 'night');
+  assert.equal(reader.cue.banner.headline, '天黑请闭眼');
+
+  const peacefulDeath = { id: 'p:3', day: 1, kind: 'death', seats: [], text: '昨夜无人出局。' };
+  const peacefulReader = new Playback(view([night]));
+  peacefulReader.push(view([night, dawn, peacefulDeath], { phase: 'day_discussion' }));
+  peacefulReader.advance();
+  assert.equal(peacefulReader.cue.peaceful, true);
+  assert.equal(peacefulReader.cue.banner.tone, 'peace');
+  assert.equal(peacefulReader.cue.banner.headline, '昨夜平安无事');
+
+  const bloodyReader = new Playback(view([night]));
+  bloodyReader.push(view([night, dawn, death, speech, vote, ballots, victory], { phase: 'over', winner: 'village' }));
+  bloodyReader.advance();
+  assert.equal(bloodyReader.cue.peaceful, false);
+  assert.deepEqual(bloodyReader.cue.casualties, [3]);
+  assert.equal(bloodyReader.cue.banner.tone, 'blood');
+  assert.match(bloodyReader.cue.banner.headline, /3 号 卡芙卡 昨夜出局/);
+
+  bloodyReader.advance(); // speech
+  assert.equal(bloodyReader.cue.kind, 'speech');
+  assert.equal(bloodyReader.cue.badge, '发言');
+
+  bloodyReader.advance(); // vote start
+  assert.equal(bloodyReader.cue.subkind, 'vote_start');
+
+  bloodyReader.advance(); // ballots
+  assert.equal(bloodyReader.cue.subkind, 'ballots');
+  assert.deepEqual(bloodyReader.cue.tallies, { 1: 1, 2: 1 });
+
+  bloodyReader.advance(); // result
+  assert.equal(bloodyReader.cue.banner.tone, 'village-win');
+});
+
+
