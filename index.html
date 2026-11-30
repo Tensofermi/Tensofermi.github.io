@@ -7,26 +7,17 @@
     <title>Home - Little Fluctuating Cat _(:з」∠)_~</title>
     
     <link rel="shortcut icon" href="images/main.png">
-    <link rel="preload" as="image" href="images/header-bg0.webp">
-    <link rel="stylesheet" href="css/styles.css?v=20261130">
+    <link rel="stylesheet" href="css/styles.css">
+
+    
 </head>
 
 <body class="site-page page-home">
-    <header class="hero header-bg" style="background-image: url('images/header-bg0.webp');">
+    <header class="hero header-bg">
         <script>
             var page_index = 0;
-        </script>
-        <script defer src="js/script.js?v=20261130"></script>
-        <div class="hero-inner">
-            <span class="hero-kicker">Physics · CS · Interactive Labs</span>
-            <h1 class="hero-title">Little Fluctuating Cat</h1>
-            <p class="hero-subtitle">Notes on computer science and statistical physics, alongside browser-based virtual machines, simulations, and playful experiments.</p>
-            <div class="hero-actions">
-                <a class="hero-btn hero-btn-primary" href="featured.html">Explore Featured</a>
-                <a class="hero-btn hero-btn-secondary" href="notes.html">Read Notes</a>
-                <a class="hero-btn hero-btn-secondary" href="https://github.com/Tensofermi" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
-            </div>
-        </div>
+            </script>
+        <script defer src="js/script.js?v=20260615"></script>  
         <button class="carousel-button btn-left" id="prev-btn" aria-label="Previous image">&#10094;</button>
         <button class="carousel-button btn-right" id="next-btn" aria-label="Next image">&#10095;</button>
     </header>
@@ -40,7 +31,7 @@
                 <span>Tensofermi</span>
             </li>
             <li class="nav-links">
-                <a class="nav_item active" href="index.html" aria-current="page">Home</a>
+                <a class="nav_item" href="index.html">Home</a>
                 <a class="nav_item" href="notes.html">Notes</a>
                 <a class="nav_item" href="featured.html">Featured</a>
                 <a class="nav_item" href="contact.html">Contact</a>
@@ -51,68 +42,11 @@
     <main class="page-content">
         <section class="content-panel" id="about">
             <h2>About Me</h2>
-            <p class="about-lead">Hello! I'm a little fluctuating cat. 😺</p>
-            <p>You can find my projects and source notes on <a href="https://github.com/Tensofermi" target="_blank" rel="noopener noreferrer">GitHub</a>.</p>
-            <p>Here, I share notes on computer science and physics, including detailed explanations 📘, practical examples 💡, and recent advancements 🔬 in both fields.</p>
-            <p>Additionally, I showcase interactive websites and browser labs I've built 🌐—from x86 &amp; RISC-V emulators to Monte Carlo simulations and AI experiments 🧩. 🧭</p>
-        </section>
-
-        <section class="content-panel" id="highlights">
-            <div class="panel-header">
-                <h2>Highlights</h2>
-                <a class="panel-more" href="featured.html">View all featured →</a>
-            </div>
-            <div class="card-grid card-grid-2">
-                <a class="project-card" href="featured/trajectory-lab/index.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">Trajectory Lab · Agent 轨迹可视化</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">观察与编辑模型推理的上下文石板，区分真实请求与参考分词，支持在浏览器中深度检视 Agent 轨迹。</p>
-                    <div class="card-tags">
-                        <span class="tag">LLM</span>
-                        <span class="tag">Pyodide</span>
-                        <span class="tag">Visualization</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/browser-vm/index.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">浏览器虚拟机 · x86</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">无需后端，直接在浏览器中启动 Buildroot Linux、ELKS 或自定义 x86 磁盘镜像。</p>
-                    <div class="card-tags">
-                        <span class="tag">x86</span>
-                        <span class="tag">Emulator</span>
-                        <span class="tag">Linux</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/spin_model_demo/index.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">Monte Carlo Simulations</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">Ising、Potts、XY 与横场 Ising（TFIM）等统计物理自旋模型的实时蒙特卡洛相变模拟。</p>
-                    <div class="card-tags">
-                        <span class="tag">Physics</span>
-                        <span class="tag">Monte Carlo</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/werewolf/index.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">夜议 · AI 狼人杀</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">在六人、九人或十二人圆桌上与 AI 玩家完成一局狼人杀，支持本地试玩与自备模型接入。</p>
-                    <div class="card-tags">
-                        <span class="tag">AI Agent</span>
-                        <span class="tag">Game</span>
-                    </div>
-                </a>
-            </div>
+            <p><b>Hello! I'm a little fluctuating cat. 😺</b></p>
+            <p><b>You can find my projects and source notes on <a href="https://github.com/Tensofermi" target="_blank" rel="noopener noreferrer">GitHub</a>.</b></p>
+            <p><b>Here, I will share notes on computer science and physics, 
+                including detailed explanations 📘, practical examples 💡, and recent advancements 🔬 in both fields. </b></p>
+            <p><b>Additionally, I will showcase some unique websites that I've modified and created, 🌐 highlighting the design and functionality improvements. Alongside these, you will find various interesting things 🧩 that I find fascinating and worth sharing. 🧭</b></p>
         </section>
     </main>
 

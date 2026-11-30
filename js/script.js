@@ -3,10 +3,10 @@
     const scriptTag = document.querySelector('script[src*="js/script.js"]');
     const assetBaseUrl = scriptTag ? new URL('../images/', scriptTag.src).href : './images/';
     const images_bg = [
-        new URL('header-bg0.webp', assetBaseUrl).href,
-        new URL('header-bg1.webp', assetBaseUrl).href,
-        new URL('header-bg2.webp', assetBaseUrl).href,
-        new URL('header-bg3.webp', assetBaseUrl).href
+        new URL('header-bg0.jpg', assetBaseUrl).href,
+        new URL('header-bg1.jpg', assetBaseUrl).href,
+        new URL('header-bg2.jpg', assetBaseUrl).href,
+        new URL('header-bg3.jpg', assetBaseUrl).href
     ];
 
     function linkLogoAvatars() {
@@ -24,36 +24,7 @@
         });
     }
 
-    function highlightActiveNav() {
-        const navItems = document.querySelectorAll('.nav-links .nav_item');
-        if (!navItems.length) {
-            return;
-        }
-        const alreadyActive = document.querySelector('.nav-links .nav_item.active, .nav-links .nav_item[aria-current="page"]');
-        if (alreadyActive) {
-            alreadyActive.classList.add('active');
-            alreadyActive.setAttribute('aria-current', 'page');
-            return;
-        }
-        const idx = typeof page_index === 'number' ? page_index : 0;
-        if (navItems[idx]) {
-            navItems[idx].classList.add('active');
-            navItems[idx].setAttribute('aria-current', 'page');
-        }
-    }
-
-    function syncNavOffset() {
-        const navbar = document.querySelector('.navbar');
-        if (!navbar) {
-            return;
-        }
-        const h = Math.ceil(navbar.getBoundingClientRect().height);
-        if (h > 0) {
-            document.documentElement.style.setProperty('--nav-height', `${h}px`);
-        }
-    }
-
-    let currentImageIndex = typeof page_index === 'number' ? page_index : 0;
+    let currentImageIndex = page_index;
 
     const headerBg = document.querySelector('.header-bg');
     const prevBtn = document.getElementById('prev-btn');
@@ -82,8 +53,5 @@
     }
 
     linkLogoAvatars();
-    highlightActiveNav();
-    syncNavOffset();
     updateBackgroundImage();
-    window.addEventListener('resize', syncNavOffset);
 })();

@@ -7,37 +7,28 @@
     <title>Featured - Little Fluctuating Cat _(:з」∠)_~</title>
     
     <link rel="shortcut icon" href="images/main.png">
-    <link rel="preload" as="image" href="images/header-bg2.webp">
-    <link rel="stylesheet" href="css/styles.css?v=20261130">
+    <link rel="stylesheet" href="css/styles.css">
+
+    
 </head>
 
 <body class="site-page page-featured">
-    <header class="hero header-bg" style="background-image: url('images/header-bg2.webp');">
+    <header class="hero header-bg">
         <script>
             var page_index = 2;
-        </script>
-        <script defer src="js/script.js?v=20261130"></script>
-        <div class="hero-inner">
-            <span class="hero-kicker">Interactive Showcase</span>
-            <h1 class="hero-title">Featured Labs &amp; Demos</h1>
-            <p class="hero-subtitle">Browser virtual machines, physics visualizations, mini games, and client-side tools built to run directly in your browser.</p>
-        </div>
-        <button class="carousel-button btn-left" id="prev-btn" aria-label="Previous image">&#10094;</button>
-        <button class="carousel-button btn-right" id="next-btn" aria-label="Next image">&#10095;</button>
+            </script>
+        <script defer src="js/script.js?v=20260615"></script>  
+        <button class="carousel-button btn-left" id="prev-btn">&#10094;</button>
+        <button class="carousel-button btn-right" id="next-btn">&#10095;</button>
     </header>
 
     <nav class="navbar">
         <ul class="nav-list">
-            <li class="logo">
-                <a class="logo-avatar-link" href="https://github.com/Tensofermi" target="_blank" rel="noopener noreferrer" aria-label="Open Tensofermi GitHub profile">
-                    <img src="images/main_full.jpg" alt="Tensofermi avatar" />
-                </a>
-                <span>Tensofermi</span>
-            </li>
+            <li class="logo"><img src="images/main_full.jpg" alt="Logo" /><span>Tensofermi</span></li>
             <li class="nav-links">
                 <a class="nav_item" href="index.html">Home</a>
                 <a class="nav_item" href="notes.html">Notes</a>
-                <a class="nav_item active" href="featured.html" aria-current="page">Featured</a>
+                <a class="nav_item" href="featured.html">Featured</a>
                 <a class="nav_item" href="contact.html">Contact</a>
             </li>
         </ul>
@@ -45,301 +36,58 @@
     
     <main class="page-content">
         <section class="content-panel">
-            <h2>Browser Lab</h2>
-            <div class="card-grid">
-                <a class="project-card" href="featured/browser-vm/index.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">浏览器虚拟机 · x86</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">在浏览器里启动 Buildroot Linux、ELKS 或自定义 x86 磁盘镜像。</p>
-                    <div class="card-tags">
-                        <span class="tag">x86</span>
-                        <span class="tag">Linux</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/rv32-lab/index.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">RISC-V · RV32IM 单步实验</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">在线汇编并单步执行 RV32IM 指令，实时观察 PC、寄存器与内存变化。</p>
-                    <div class="card-tags">
-                        <span class="tag">RISC-V</span>
-                        <span class="tag">ISA</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/tiny-model/index.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">小语言模型 · TinyStories</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">使用 26 万参数的 TinyStories Transformer 在浏览器本地实时续写英文小故事。</p>
-                    <div class="card-tags">
-                        <span class="tag">Transformer</span>
-                        <span class="tag">Web Worker</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/music-lab/index.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">音乐工作台 · Web Audio</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">用浏览器合成音色、编排四小节循环，并支持跟着旋律演奏或导出 MIDI。</p>
-                    <div class="card-tags">
-                        <span class="tag">Web Audio</span>
-                        <span class="tag">MIDI</span>
-                    </div>
-                </a>
-            </div>
-        </section>
-
-        <section class="content-panel">
-            <h2>Visualization</h2>
-            <div class="card-grid">
-                <a class="project-card" href="featured/trajectory-lab/index.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">Trajectory Lab · Agent 轨迹可视化</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">观察和编辑模型推理的上下文石板，区分真实请求与参考分词。</p>
-                    <div class="card-tags">
-                        <span class="tag">Agent</span>
-                        <span class="tag">Pyodide</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/spin_model_demo/index.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">Demonstrations of Monte Carlo Simulations</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">Ising、Potts、XY 与 TFIM 自旋晶格模型的交互式蒙特卡洛演示。</p>
-                    <div class="card-tags">
-                        <span class="tag">Physics</span>
-                        <span class="tag">Monte Carlo</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/misc/prog.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">打孔纸带时代：8位玩具CPU可视化</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">可视化 8 位玩具 CPU 与打孔纸带孔眼的取指、译码与执行过程。</p>
-                    <div class="card-tags">
-                        <span class="tag">CPU</span>
-                        <span class="tag">Retro</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/misc/pebble.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">Rigidity Pebble Game Demo</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">二维图论刚性渗透（Pebble Game）算法的交互式加边与分解演示。</p>
-                    <div class="card-tags">
-                        <span class="tag">Graph</span>
-                        <span class="tag">Physics</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/misc/saw.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">SA Levy Flight (1D) + PERM-like Enrichment</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">一维自回避 Lévy 飞行与类 PERM 采样富集过程的动态可视化。</p>
-                    <div class="card-tags">
-                        <span class="tag">Stochastic</span>
-                        <span class="tag">Canvas</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/misc/sphere2.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">Sphere + Unit Cubic Lattice</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">三维球面与单位立方晶格相交与格点分布的交互式几何展示。</p>
-                    <div class="card-tags">
-                        <span class="tag">3D</span>
-                        <span class="tag">Lattice</span>
-                    </div>
-                </a>
-            </div>
+            <h2>Character</h2>
+            <ul>
+                <li><a href="featured/kuru/index.html">Herta Kuru~ Kuru~</a></li>
+            </ul>
         </section>
 
         <section class="content-panel">
             <h2>Games</h2>
-            <div class="card-grid">
-                <a class="project-card" href="featured/werewolf/">
-                    <div class="project-card-head">
-                        <span class="project-card-title">夜议 · AI 狼人杀</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">在 6/9/12 人圆桌上与 AI 玩家对局，支持本地试玩与自备模型接入。</p>
-                    <div class="card-tags">
-                        <span class="tag">AI Agent</span>
-                        <span class="tag">Board Game</span>
-                    </div>
-                </a>
+            <ul>
+                <li><a href="featured/15-puzzle/15_p.html">Nagaoka &amp; 15-Puzzle Demo</a></li>
+                <li><a href="featured/snake/index.html">贪吃蛇小游戏</a></li>
+                <li><a href="featured/werewolf/">夜议 · AI 狼人杀</a></li>
+                <li><a href="featured/classic-games/?game=2048">2048</a></li>
+                <li><a href="featured/classic-games/?game=mines">扫雷</a></li>
+                <li><a href="featured/classic-games/?game=tic-tac-toe">井字棋</a></li>
+            </ul>
+        </section>
 
-                <a class="project-card" href="featured/15-puzzle/15_p.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">Nagaoka &amp; 15-Puzzle Demo</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">结合长冈铁磁性（Nagaoka）直观图像理解的 15 数码滑块拼图演示。</p>
-                    <div class="card-tags">
-                        <span class="tag">Puzzle</span>
-                        <span class="tag">Physics</span>
-                    </div>
-                </a>
+        <section class="content-panel">
+            <h2>Browser Lab</h2>
+            <ul>
+                <li><a href="featured/browser-vm/index.html">浏览器虚拟机 · x86</a></li>
+                <li><a href="featured/music-lab/index.html">音乐工作台 · Web Audio</a></li>
+                <li><a href="featured/tiny-model/index.html">小语言模型 · TinyStories</a></li>
+                <li><a href="featured/rv32-lab/index.html">RISC-V · RV32IM 单步实验</a></li>
+            </ul>
+        </section>
 
-                <a class="project-card" href="featured/snake/index.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">贪吃蛇小游戏</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">简洁流畅的经典贪吃蛇网页小游戏。</p>
-                    <div class="card-tags">
-                        <span class="tag">Arcade</span>
-                        <span class="tag">Canvas</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/classic-games/?game=2048">
-                    <div class="project-card-head">
-                        <span class="project-card-title">2048</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">经典数字合成益智小游戏，支持键盘与触控操作。</p>
-                    <div class="card-tags">
-                        <span class="tag">Arcade</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/classic-games/?game=mines">
-                    <div class="project-card-head">
-                        <span class="project-card-title">扫雷</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">纯前端实现的经典扫雷游戏。</p>
-                    <div class="card-tags">
-                        <span class="tag">Arcade</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/classic-games/?game=tic-tac-toe">
-                    <div class="project-card-head">
-                        <span class="project-card-title">井字棋</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">轻量快速的井字棋对战小游戏。</p>
-                    <div class="card-tags">
-                        <span class="tag">Arcade</span>
-                    </div>
-                </a>
-            </div>
+        <section class="content-panel">
+            <h2>Visualization</h2>
+            <ul>
+                <li><a href="featured/trajectory-lab/index.html">Trajectory Lab · Agent 轨迹可视化</a></li>
+                <li><a href="featured/spin_model_demo/index.html">Demonstrations of Monte Carlo Simulations</a></li>
+                <li><a href="featured/misc/pebble.html">Rigidity Pebble Game Demo</a></li>
+                <li><a href="featured/misc/prog.html">打孔纸带时代：8位玩具CPU可视化</a></li>
+                <li><a href="featured/misc/saw.html">SA Levy Flight (1D) + PERM-like Enrichment</a></li>
+                <li><a href="featured/misc/sphere2.html">Sphere + Unit Cubic Lattice</a></li>
+            </ul>
         </section>
 
         <section class="content-panel">
             <h2>Tools</h2>
-            <div class="card-grid">
-                <a class="project-card" href="featured/tools/chat/">
-                    <div class="project-card-head">
-                        <span class="project-card-title">AI Chat · 对话与分支画布</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">支持树状分支画布的安静 AI 对话空间，自带 API Key、会话本地保存。</p>
-                    <div class="card-tags">
-                        <span class="tag">LLM</span>
-                        <span class="tag">Local-first</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/tools/mulit/">
-                    <div class="project-card-head">
-                        <span class="project-card-title">Mulit · 多 Agent 编排</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">为多个 Agent 编排发言顺序与上下文，清晰检视每次调用读到的消息。</p>
-                    <div class="card-tags">
-                        <span class="tag">Multi-Agent</span>
-                        <span class="tag">LLM</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/color/palette_lab.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">全屏配色实验室</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">沉浸式全屏色彩搭配与色卡灵感预览工具。</p>
-                    <div class="card-tags">
-                        <span class="tag">Color</span>
-                        <span class="tag">Design</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/color/color.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">RGB 调色器</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">实时调节 RGB 通道与色值转换的轻量调色小工具。</p>
-                    <div class="card-tags">
-                        <span class="tag">Color</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/tools/pdf_a4_resizer.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">PDF 转 A4</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">纯浏览器本地将整份 PDF 统一整理并缩放至标准 A4 页面。</p>
-                    <div class="card-tags">
-                        <span class="tag">PDF</span>
-                        <span class="tag">Local-first</span>
-                    </div>
-                </a>
-
-                <a class="project-card" href="featured/tools/pdf_margin_trimmer.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">PDF 白边裁切</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">在本地快速裁掉 PDF 论文与讲义多余白边，无需上传服务器。</p>
-                    <div class="card-tags">
-                        <span class="tag">PDF</span>
-                        <span class="tag">Local-first</span>
-                    </div>
-                </a>
-                <!-- <a class="project-card" href="featured/tools/bv_static_companion.html">BV Static Companion</a> -->
-                <!-- <a class="project-card" href="featured/tools/bv_servant_web.html">BV Servant Web</a> -->
-            </div>
-        </section>
-
-        <section class="content-panel">
-            <h2>Character</h2>
-            <div class="card-grid">
-                <a class="project-card" href="featured/kuru/index.html">
-                    <div class="project-card-head">
-                        <span class="project-card-title">Herta Kuru~ Kuru~</span>
-                        <span class="project-card-arrow" aria-hidden="true">↗</span>
-                    </div>
-                    <p class="project-card-desc">黑塔转圈圈互动页面（多语种语音与计数）。</p>
-                    <div class="card-tags">
-                        <span class="tag">Fun</span>
-                    </div>
-                </a>
-            </div>
+            <ul>
+                <li><a href="featured/color/color.html">RGB 调色器</a></li>
+                <li><a href="featured/color/palette_lab.html">全屏配色实验室</a></li>
+                <!-- <li><a href="featured/tools/bv_static_companion.html">BV Static Companion</a></li> -->
+                <!-- <li><a href="featured/tools/bv_servant_web.html">BV Servant Web</a></li> -->
+                <li><a href="featured/tools/pdf_a4_resizer.html">PDF 转 A4</a></li>
+                <li><a href="featured/tools/pdf_margin_trimmer.html">PDF 白边裁切</a></li>
+                <li><a href="featured/tools/mulit/">Mulit · 多 Agent 编排</a></li>
+                <li><a href="featured/tools/chat/">AI Chat · 对话与分支画布</a></li>
+            </ul>
         </section>
     </main>
 
