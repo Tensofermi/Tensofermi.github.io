@@ -3,10 +3,10 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="在六人、九人或十二人圆桌上和 AI 玩家完成一局狼人杀。支持本地试玩和自备模型连接。">
+    <meta name="description" content="在六人、九人或十二人圆桌上和 AI 玩家完成一局沉浸式狼人杀，或开启全 AI 观战模式围观角色博弈。支持本地试玩和自备模型连接。">
     <meta name="theme-color" content="#101d18">
     <meta name="referrer" content="no-referrer">
-    <title>AI 狼人杀 · Tensofermi</title>
+    <title>夜议 · AI 狼人杀 | Tensofermi</title>
     <link rel="icon" href="../../images/main.png">
     <link rel="stylesheet" href="styles.css">
     <script type="module" src="app.mjs"></script>
@@ -17,8 +17,9 @@
             <a class="back" href="../../featured.html">← Featured</a>
             <div class="masthead-actions">
                 <label class="speed-control" id="speed-control" hidden>
-                    节奏<select id="playback-speed"><option value="manual">手动逐条</option><option value="auto">自动播放</option><option value="fast">快速展示</option></select>
+                    演出节奏<select id="playback-speed"><option value="auto">剧场自动</option><option value="manual">手动逐幕</option><option value="fast">极速快进</option></select>
                 </label>
+                <button class="button quiet sound-toggle" type="button" id="sound-toggle" data-command="toggle-sound" aria-pressed="true" title="切换剧场环境音效">音效 · 开</button>
                 <button class="button quiet" type="button" data-command="friends">朋友名片</button>
                 <button class="button quiet" type="button" data-command="rules">游戏规则</button>
             </div>
@@ -26,24 +27,31 @@
 
         <div class="headline">
             <div>
-                <h1>AI 狼人杀</h1>
+                <h1>夜议 · AI 狼人杀</h1>
                 <p id="invitation">荧邀请朋友来玩狼人杀。开局后，每个人只看得到自己知道的牌。</p>
             </div>
-            <p class="lineup" id="lineup">3 狼 · 3 民 · 预言家 · 女巫 · 猎人</p>
+            <p class="lineup" id="lineup">9 人局 · 3 狼 · 3 民 · 预言家 · 女巫 · 猎人</p>
         </div>
 
         <section class="card playback" id="playback" hidden aria-labelledby="playback-title">
-            <div class="playback-main" aria-live="polite">
-                <div class="avatar" id="playback-avatar" aria-hidden="true" hidden></div>
+            <div class="playback-main" id="playback-stage-click" aria-live="polite">
+                <div class="avatar playback-portrait" id="playback-avatar" aria-hidden="true" hidden></div>
                 <div class="playback-copy">
-                    <h2 id="playback-title">等待桌上行动</h2>
+                    <div class="playback-title-row">
+                        <span class="stage-pill" id="playback-pill" hidden></span>
+                        <h2 id="playback-title">等待桌上行动</h2>
+                        <span class="hover-pause-badge" id="playback-paused-hint" hidden>悬停暂停中</span>
+                    </div>
                     <p id="playback-detail" tabindex="0" hidden></p>
                 </div>
             </div>
             <div class="actions playback-actions" id="playback-actions" hidden>
                 <span id="playback-count" class="playback-count"></span>
-                <button class="button primary" type="button" id="advance-playback" data-command="advance-playback">继续</button>
-                <button class="button quiet" type="button" id="skip" data-command="skip">显示全部</button>
+                <button class="button primary" type="button" id="advance-playback" data-command="advance-playback">下一幕</button>
+                <button class="button quiet" type="button" id="skip" data-command="skip">跳至最新</button>
+            </div>
+            <div class="playback-progress" id="playback-progress" hidden aria-hidden="true">
+                <span class="playback-progress-bar" id="playback-progress-bar"></span>
             </div>
         </section>
 
@@ -51,41 +59,42 @@
             <section class="table-column" aria-label="圆桌与行动">
                 <div class="table" id="table" data-light="lobby">
                     <div class="felt" aria-hidden="true"></div>
+                    <div class="ambient-glow" aria-hidden="true"></div>
                     <div class="phase-disc" aria-live="polite">
                         <span class="phase-symbol" aria-hidden="true"></span>
                         <span class="phase-label" id="phase-label">等待入席</span>
                         <span class="phase-count" id="phase-count">9 个席位</span>
                     </div>
                     <ol class="seats" id="seats" aria-label="按桌号排列的座位"></ol>
+                    <div class="stage-curtain" id="stage-curtain" hidden aria-live="assertive">
+                        <div class="stage-banner" id="stage-banner">
+                            <span class="stage-banner-icon" id="stage-banner-icon" aria-hidden="true"></span>
+                            <p class="stage-banner-kicker" id="stage-banner-kicker"></p>
+                            <h3 class="stage-banner-headline" id="stage-banner-headline"></h3>
+                            <p class="stage-banner-subtitle" id="stage-banner-subtitle"></p>
+                        </div>
+                    </div>
                 </div>
 
-                <section class="card role" id="role-panel" hidden aria-labelledby="role-capture">
-                    <div class="role-top"><div class="role-heading">
-                        <div class="avatar" id="role-avatar" aria-hidden="true"></div>
-                        <div>
-                        <p class="overline" id="role-capture">你的身份</p>
-                        <h2 id="role-name"></h2>
-                        </div>
-                    </div><span class="role-state" id="role-state"></span></div>
-                    <p id="role-desc"></p>
-                    <p id="role-tools" hidden></p>
-                </section>
-
                 <section class="card turn" id="turn-panel" hidden aria-labelledby="turn-title">
-                    <div class="turn-head"><h2 id="turn-title">等待下一阶段</h2>
+                    <div class="turn-head">
+                        <div class="turn-title-group">
+                            <span class="your-turn-pill" id="your-turn-pill" hidden>✦ 轮到你</span>
+                            <h2 id="turn-title">等待下一阶段</h2>
+                        </div>
                     </div>
                     <p id="turn-help"></p>
                     <div id="turn-actions">
                         <form id="speech-form" hidden>
                             <label class="sr-only" for="speech">发言内容</label>
-                            <textarea id="speech" rows="3" maxlength="280" placeholder="你想让这一桌听到什么？"></textarea>
+                            <textarea id="speech" rows="3" maxlength="280" placeholder="你想让这一桌听到什么？（Ctrl/Cmd + Enter 快捷发言）"></textarea>
                             <div class="actions speech-actions"><span id="speech-count" aria-hidden="true"></span>
                                 <button class="button primary" id="speak" type="submit">发言</button>
                                 <button class="button quiet" id="skip-speech" type="button" data-command="skip-speech" hidden>跳过</button>
                             </div>
                         </form>
                         <form id="target-form" hidden>
-                            <label for="target">选择席位</label>
+                            <label for="target">选择席位（可直接点选上方圆桌头像）</label>
                             <select id="target"></select>
                             <div class="actions">
                                 <button class="button primary" id="target-submit" type="submit">确认</button>
@@ -98,6 +107,10 @@
                             <button class="button quiet" type="button" data-command="pass">本夜不用药</button>
                         </div>
                     </div>
+                    <div class="actions" id="out-actions" hidden>
+                        <button class="button" id="peek-roles" type="button" data-command="toggle-peek">开启底牌观战</button>
+                        <button class="button quiet" id="auto-watch" type="button" data-command="auto-watch">切换自动播放</button>
+                    </div>
                     <div class="actions" id="wait-actions">
                         <button class="button" id="cancel" type="button" data-command="cancel" hidden>暂停等待</button>
                         <button class="button primary" id="retry" type="button" data-command="retry" hidden>继续 / 重试</button>
@@ -106,41 +119,72 @@
                         <button class="button quiet" id="new-game" type="button" data-command="new-game" hidden>新开一局</button>
                     </div>
                 </section>
+
+                <section class="card role" id="role-panel" hidden aria-labelledby="role-capture">
+                    <div class="role-top"><div class="role-heading">
+                        <div class="avatar" id="role-avatar" aria-hidden="true"></div>
+                        <div>
+                        <p class="overline" id="role-capture">你的身份</p>
+                        <h2 id="role-name"></h2>
+                        </div>
+                    </div><span class="role-state" id="role-state"></span></div>
+                    <p id="role-desc"></p>
+                    <p id="role-tools" hidden></p>
+                    <div class="spectator-controls" id="spectator-controls" hidden>
+                        <div class="actions">
+                            <button class="button" type="button" id="spectator-mystery" data-command="view-mystery">迷雾推理视角</button>
+                            <button class="button" type="button" id="spectator-omniscient" data-command="view-omniscient">全知底牌视角</button>
+                        </div>
+                    </div>
+                    <div class="mark-bar" id="mark-bar">
+                        <span class="mark-hint" id="mark-hint">点击或右键座位可标记身份猜测（好? / 狼! / 神? / 铁好）。</span>
+                        <button class="button quiet mark-clear" type="button" id="clear-marks" data-command="clear-marks" hidden>清空标记</button>
+                    </div>
+                </section>
             </section>
 
             <div class="side">
                 <section class="card setup" id="setup" aria-labelledby="setup-title">
                     <h2 id="setup-title">选定你的牌局</h2>
                     <form id="setup-form">
+                        <fieldset id="seat-mode-options" class="seat-mode-group">
+                            <legend>参与方式</legend>
+                            <div class="pill-group">
+                                <label class="pill-option"><input type="radio" name="seat-mode" value="play" checked><span>亲自入席</span></label>
+                                <label class="pill-option"><input type="radio" name="seat-mode" value="spectate"><span>全 AI 观战</span></label>
+                            </div>
+                        </fieldset>
                         <fieldset id="mode-options">
                             <legend>对手模式</legend>
                             <label class="mode-option"><input type="radio" name="mode" value="local" checked>
-                                <span><strong>本地试玩</strong><small>与规则机器人同桌，无需登录。</small></span>
+                                <span><strong>本地试玩</strong><small>与策略规则机器人同桌，无需联网或 Key。</small></span>
                             </label>
                             <label class="mode-option"><input type="radio" name="mode" value="model">
-                                <span><strong>模型对局</strong><small>各席位分别看牌、发言和决策。</small></span>
+                                <span><strong>模型对局</strong><small>各席位分别读牌、记忆票型与独立决策。</small></span>
                             </label>
                         </fieldset>
                         <div class="connection" id="connection" hidden>
+                            <div class="preset-bar" id="preset-bar" aria-label="常用接口预设"></div>
                             <label for="base-url">兼容 API 地址</label>
-                            <input id="base-url" type="url" spellcheck="false" autocomplete="off" placeholder="https://api.example.com/v1">
+                            <input id="base-url" type="url" spellcheck="false" autocomplete="off" placeholder="https://api.deepseek.com">
                             <label for="model">模型名</label>
-                            <input id="model" type="text" spellcheck="false" autocomplete="off">
+                            <input id="model" type="text" spellcheck="false" autocomplete="off" placeholder="deepseek-chat">
                             <label for="key">API Key</label>
-                            <input id="key" type="password" spellcheck="false" autocomplete="off">
+                            <input id="key" type="password" spellcheck="false" autocomplete="off" placeholder="sk-...">
+                            <label class="switch session-key-toggle"><input id="remember-session-key" type="checkbox" checked> 本标签页暂存 Key（刷新不丢，关页即焚）</label>
                             <p class="destination">请求地址 <output id="destination"></output></p>
-                            <p>模型服务需允许浏览器跨域访问。Key 只保留在当前页面内存。</p>
+                            <p>模型服务需允许浏览器跨域访问。遇到限流会自动退避重试。</p>
                             <div class="actions"><button class="button" id="test" type="button" data-command="test">测试连接</button></div>
                             <p class="setup-status" id="test-status" role="status"></p>
                         </div>
                         <div class="setup-roles" id="setup-role">
-                            <div class="setup-field"><label for="board-size">人数</label>
+                            <div class="setup-field" id="board-size-field"><label for="board-size">人数</label>
                                 <select id="board-size"><option value="6">6 人</option><option value="9" selected>9 人</option><option value="12">12 人</option></select>
                             </div>
-                            <div class="setup-field"><label for="human-role">你的身份</label>
+                            <div class="setup-field" id="human-role-field"><label for="human-role">你的身份</label>
                                 <select id="human-role"><option value="">随机抽取</option></select>
                             </div>
-                            <div class="setup-field avatar-choice"><label for="human-avatar">你的外观</label>
+                            <div class="setup-field avatar-choice" id="human-avatar-field"><label for="human-avatar">你的外观</label>
                                 <div><div class="avatar" id="human-avatar-preview" aria-hidden="true"></div><select id="human-avatar"></select></div>
                             </div>
                         </div>
@@ -173,13 +217,13 @@
 
                 <section class="card archive" id="archive" hidden aria-labelledby="archive-title">
                     <div class="archive-top">
-                        <h2 id="archive-title">发言与记录</h2>
+                        <h2 id="archive-title">牌局编年记录</h2>
                         <p id="mode-label"></p>
                     </div>
                     <div class="archive-tabs" id="archive-tabs" aria-label="记录筛选">
-                        <button type="button" data-feed="public" aria-pressed="true">公开</button>
+                        <button type="button" data-feed="public" aria-pressed="true">公开记录</button>
                         <button type="button" data-feed="private" id="feed-private" aria-pressed="false" hidden>我的私密记录</button>
-                        <button type="button" data-feed="recap" id="feed-recap" aria-pressed="false" hidden>复盘</button>
+                        <button type="button" data-feed="recap" id="feed-recap" aria-pressed="false" hidden>全局复盘</button>
                     </div>
                     <div class="feed" id="feed" tabindex="0" aria-label="发言时间线"></div>
                     <div class="archive-footer" id="archive-footer" hidden>

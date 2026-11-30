@@ -16,6 +16,14 @@ function voteSummary(event) {
     .map(({ target, count }) => target + ' 号 ' + count + ' 票').join(' · ');
 }
 
+function tallyMap(event) {
+  const counts = {};
+  for (const { target } of event.votes ?? []) {
+    if (target != null) counts[target] = (counts[target] ?? 0) + 1;
+  }
+  return counts;
+}
+
 export function speakingOrderLabel(event) {
   if (!event?.order?.length) return '';
   const order = event.order.map(id => id + ' 号').join(' → ');
@@ -32,38 +40,190 @@ function cueFor(events, view, privateChannel = false) {
   if (speechKinds.has(event.kind)) {
     const subject = seatName(view, event.seat);
     const type = event.kind === 'last_words' ? '遗言' : privateChannel ? '狼队密语' : event.pk ? 'PK 发言' : '发言';
-    const next = event.kind === 'last_words' ? '查看遗言' : event.pk ? '读下一位 PK 发言' : '读下一位';
-    return { title: subject + ' · ' + type, detail: event.text, kind: 'speech', seat: event.seat, next, privateId: privateChannel ? event.id : undefined };
+    const next = event.kind === 'last_words' ? '听完遗言' : event.pk ? '下一位 PK 发言' : '下一位发言';
+    return {
+      title: subject + ' · ' + type,
+      detail: event.text,
+      kind: 'speech',
+      speechKind: event.kind === 'last_words' ? 'last_words' : privateChannel ? 'wolf_chat' : event.pk ? 'pk' : 'day',
+      badge: type,
+      day: event.day,
+      seat: event.seat,
+      next,
+      privateId: privateChannel ? event.id : undefined,
+    };
   }
   if (privateChannel) {
+    const labelMap = { wolf_kill: '狼队落刀', inspect: '预言家查验', witch_target: '今夜刀口', use_potion: '女巫用药', shoot: '猎人抉择' };
+    const specTitle = labelMap[event.kind] ?? '夜间暗线';
+    const title = view.self?.spectator ? specTitle : '你的夜间记录';
+    const detailText = events.map(item => item.text).join('\n');
     return {
-      title: '你的夜间记录', detail: events.map(item => item.text).join('\n'),
-      kind: 'private', next: '查看私密记录', privateId: event.id,
+      title,
+      detail: detailText,
+      kind: 'private',
+      day: event.day,
+      next: view.self?.spectator ? '下一条暗线' : '确认知悉',
+      privateId: event.id,
+      banner: {
+        tone: 'private',
+        icon: event.kind === 'inspect' ? '✦' : event.kind === 'wolf_kill' ? '☽' : '❖',
+        kicker: `第 ${event.day} 夜 · ${view.self?.spectator ? '全知暗线' : '专属密报'}`,
+        headline: specTitle,
+        subtitle: detailText,
+      },
     };
   }
   if (event.phase === 'day_discussion') {
-    const notes = [speakingOrderLabel(event), ...events.slice(1).map(item => item.text)].filter(Boolean);
-    return { title: '第 ' + event.day + ' 天 · 天亮', detail: notes.join('\n'), kind: 'dawn', next: '查看天亮结果' };
+    const casualties = events.filter(item => item.kind === 'death' && item.seat).map(item => item.seat);
+    const shotEvents = events.filter(item => item.kind === 'shoot');
+    const deathLines = events.slice(1).map(item => item.text).filter(Boolean);
+    const orderNote = speakingOrderLabel(event);
+    const notes = [orderNote, ...deathLines].filter(Boolean);
+    const peaceful = casualties.length === 0;
+    const casualtyHeadline = peaceful
+      ? '昨夜平安无事'
+      : casualties.map(id => seatName(view, id)).join('、') + ' 昨夜出局';
+    return {
+      title: '第 ' + event.day + ' 天 · 天亮',
+      detail: notes.join('\n'),
+      kind: 'dawn',
+      day: event.day,
+      peaceful,
+      casualties,
+      order: event.order,
+      direction: event.direction,
+      anchor: event.anchor,
+      next: '进入白天发言',
+      banner: {
+        tone: peaceful ? 'peace' : 'blood',
+        icon: peaceful ? '☀' : '✕',
+        kicker: `第 ${event.day} 天 · 破晓天亮`,
+        headline: casualtyHeadline,
+        subtitle: [shotEvents.map(s => s.text).join(' '), orderNote.replace('\n', ' · ')].filter(Boolean).join('\n'),
+      },
+    };
   }
   if (event.phase === 'day_pk') {
-    return { title: '平票 PK', detail: speakingOrderLabel(event) || event.text, kind: 'vote', next: '查看 PK 顺序' };
+    const orderText = speakingOrderLabel(event) || event.text;
+    return {
+      title: '平票 PK',
+      detail: orderText,
+      kind: 'vote',
+      subkind: 'pk_start',
+      day: event.day,
+      candidates: event.candidates ?? [],
+      order: event.order,
+      next: '开始 PK 自辩',
+      banner: {
+        tone: 'pk',
+        icon: '⚔',
+        kicker: `第 ${event.day} 天 · 首轮平票`,
+        headline: `${(event.candidates ?? []).map(id => id + ' 号').join('、')} 进入对决自辩`,
+        subtitle: orderText.replace('\n', ' · '),
+      },
+    };
   }
   if (event.phase === 'night') {
-    const detail = event.day === 1 ? '先确认自己的身份。夜间只会显示你有权看到的消息。' : '桌上暂时安静下来。';
-    return { title: '第 ' + event.day + ' 夜 · 入夜', detail, kind: 'night', next: '进入下一夜' };
+    const detail = event.day === 1
+      ? (view.self?.spectator ? '夜议启幕，各角色已领受身份牌，夜间暗中行动开始。' : '先确认左下方你的底牌身份。夜幕之中，每个人只看得到自己有权知晓的线索。')
+      : '白昼争辩暂告段落，圆桌烛火渐暗，夜间行动开始。';
+    return {
+      title: '第 ' + event.day + ' 夜 · 入夜',
+      detail,
+      kind: 'night',
+      day: event.day,
+      next: '继续',
+      banner: {
+        tone: 'night',
+        icon: '☾',
+        kicker: `第 ${event.day} 夜`,
+        headline: '天黑请闭眼',
+        subtitle: detail,
+      },
+    };
   }
   if (event.phase === 'day_vote' || event.phase === 'day_revote') {
-    return { title: event.phase === 'day_vote' ? '白天投票' : '平票加投', detail: event.text, kind: 'vote', next: '进入投票' };
+    const isRevote = event.phase === 'day_revote';
+    return {
+      title: isRevote ? '平票加投' : '白天投票',
+      detail: event.text,
+      kind: 'vote',
+      subkind: 'vote_start',
+      day: event.day,
+      candidates: event.candidates,
+      next: '进入投票',
+      banner: {
+        tone: 'vote',
+        icon: '⚖',
+        kicker: `第 ${event.day} 天 · 表决时刻`,
+        headline: isRevote ? 'PK 发言完毕 · 台下加投' : '全员发言完毕 · 开始放逐投票',
+        subtitle: event.text,
+      },
+    };
   }
   if (event.kind === 'votes') {
-    return { title: event.revote ? '加投结果' : '首轮票型', detail: voteSummary(event) || event.text, kind: 'vote', next: '查看票型' };
+    const summary = voteSummary(event) || event.text;
+    return {
+      title: event.revote ? '加投结果' : '首轮票型',
+      detail: summary,
+      kind: 'vote',
+      subkind: 'ballots',
+      day: event.day,
+      revote: Boolean(event.revote),
+      ballots: event.votes ?? [],
+      tallies: tallyMap(event),
+      next: '查看放逐结果',
+      banner: {
+        tone: 'ballots',
+        icon: '❖',
+        kicker: `第 ${event.day} 天 · 唱票揭晓`,
+        headline: event.revote ? '平票加投结果公开' : '首轮放逐票型公开',
+        subtitle: summary,
+      },
+    };
   }
   if (event.kind === 'result') {
-    return { title: '终局', detail: event.text, kind: 'result', next: '揭晓终局' };
+    const wolfWin = event.winner === 'wolf';
+    return {
+      title: '终局',
+      detail: event.text,
+      kind: 'result',
+      winner: event.winner,
+      next: '揭晓终局复盘',
+      banner: {
+        tone: wolfWin ? 'wolf-win' : 'village-win',
+        icon: wolfWin ? '☾' : '☀',
+        kicker: '夜议落幕 · 胜负已分',
+        headline: wolfWin ? '狼人阵营获胜' : '好人阵营获胜',
+        subtitle: '全场真实身份与暗夜轨迹已完整揭晓',
+      },
+    };
   }
+  const casualties = events.filter(item => item.kind === 'death' && item.seat).map(item => item.seat);
+  const isShot = event.kind === 'shoot';
+  const spared = !isShot && casualties.length === 0;
+  const detailText = events.map(item => item.text).join('\n');
   return {
-    title: event.kind === 'shoot' ? '猎枪结算' : '放逐结果',
-    detail: events.map(item => item.text).join('\n'), kind: 'resolution', next: '查看结算',
+    title: isShot ? '猎枪结算' : '放逐结果',
+    detail: detailText,
+    kind: 'resolution',
+    day: event.day,
+    casualties,
+    spared,
+    isShot,
+    next: casualties.length && !isShot ? '听取放逐遗言' : '继续',
+    banner: {
+      tone: spared ? 'peace' : 'blood',
+      icon: isShot ? '⌖' : spared ? '—' : '✕',
+      kicker: `第 ${event.day} 天 · ${isShot ? '猎人技能发动' : '投票裁决'}`,
+      headline: spared
+        ? '再次平票 · 本轮无人放逐'
+        : isShot
+          ? detailText.split('\n')[0]
+          : `${casualties.map(id => seatName(view, id)).join('、')} 被投票放逐`,
+      subtitle: spared ? '所有候选人留在场上，即将入夜' : (isShot ? '' : '放逐者将留下最后一次公开遗言'),
+    },
   };
 }
 
@@ -109,7 +269,8 @@ function filterToSeen(view, checkpoint) {
   const knownDead = new Set(publicEvents.filter(event => event.kind === 'death' && event.seat).map(event => event.seat));
   const allies = new Set(view.self.teammates ?? []);
   const seats = view.seats.map(({ role, ...seat }) => ({
-    ...seat, alive: !knownDead.has(seat.id), ...((seat.id === view.self.id || allies.has(seat.id)) ? { role } : {}),
+    ...seat, alive: !knownDead.has(seat.id),
+    ...((seat.id === view.self.id || allies.has(seat.id) || view.self.omniscient) && role ? { role } : {}),
   }));
   const marker = publicEvents.at(-1);
   return {
@@ -196,7 +357,24 @@ export class Playback {
 }
 
 export function readingTime(cue) {
-  if (!cue) return 1800;
-  return Math.min(24000, Math.max(4200, 1700 + Array.from(cue.detail).length * 105));
+  if (!cue) return 2200;
+  const chars = Array.from(cue.detail ?? '').length;
+  switch (cue.kind) {
+    case 'night':
+      return 2700;
+    case 'dawn':
+      return cue.peaceful ? 3100 : 3900;
+    case 'resolution':
+      return 3500;
+    case 'vote':
+      return cue.subkind === 'ballots' ? 3900 : 2800;
+    case 'private':
+      return Math.min(8000, Math.max(3000, 2000 + chars * 65));
+    case 'result':
+      return 4200;
+    case 'speech':
+    default:
+      // 约 28ms/字 打字浮现 + 2200ms 停顿思考余韵
+      return Math.min(24000, Math.max(4200, 2300 + chars * 95));
+  }
 }
-

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { buildRequest, localDecision, parseDecision, updateMemory } from './ai.mjs';
+import { buildBoardLedger, buildRequest, compactBallotSummary, localDecision, parseDecision, updateMemory } from './ai.mjs';
 import { CHARACTERS, HUMAN_AVATARS, characterById, characterLine } from './characters.mjs';
 import { completionEndpoint, createModelAdapter } from './model.mjs';
 import { BOARDS, ROLES } from './roles.mjs';
@@ -359,4 +359,90 @@ test('a whole game runs through a real HTTP connection to a simulated provider',
   } finally {
     await new Promise(resolve => server.close(resolve));
   }
+});
+
+test('extracts JSON from reasoning wrappers, softly trims slightly long speeches, and carries private notes & board ledger', () => {
+  const speakAction = { kind: 'speak', maxLength: 30 };
+  const wrapped = '<think>我需要先盘一下昨天的票型。</think>\n好的，发言如下：\n```json\n{"text":"我认为4号发言前后矛盾，今天建议先投4号。","suspect":4,"evidence":["p:2"],"note":"明天继续盯紧4号同伙"}\n```';
+  const parsed = parseDecision(wrapped, speakAction, { allowTrim: true });
+  assert.deepEqual(parsed, {
+    payload: { text: '我认为4号发言前后矛盾，今天建议先投4号。' },
+    suspect: 4,
+    evidence: ['p:2'],
+    note: '明天继续盯紧4号同伙',
+  });
+
+  const slightlyLong = JSON.stringify({ text: '第一句完整判断已经写清楚了。第二句稍微超出了三十字的限制一点点。' });
+  const trimmed = parseDecision(slightlyLong, speakAction, { allowTrim: true });
+  assert.ok(trimmed);
+  assert.ok(Array.from(trimmed.payload.text).length <= 30);
+  assert.equal(trimmed.payload.text, '第一句完整判断已经写清楚了。');
+
+  const state = newGame({ humanRole: 'villager', seed: 88 });
+  const view = observe(state, 2);
+  view.day = 2;
+  view.phase = 'day_discussion';
+  view.legal = { kind: 'speak', targets: [], maxLength: 320, allowPass: true };
+  view.events = [
+    { id: 'p:1', day: 1, kind: 'death', seat: 3, text: '3 号昨夜出局。' },
+    { id: 'p:2', day: 1, kind: 'speak', seat: 5, text: '我认预言家，昨晚查验4号是狼人。' },
+    { id: 'p:2b', day: 1, kind: 'speak', seat: 2, text: '5号跳预言家报4号查杀，你们认不认5号这个预言家？' },
+    { id: 'p:3', day: 1, kind: 'votes', revote: false, text: '首轮投票结果。', votes: [{ actor: 1, target: 4 }, { actor: 2, target: 4 }, { actor: 4, target: 5 }] },
+    { id: 'p:4', day: 1, kind: 'death', seat: 4, text: '4 号被投票放逐。' },
+  ];
+  assert.equal(compactBallotSummary(view.events[3]), 'D1首轮: 1,2→4号(2); 4→5号(1)');
+  const ledger = buildBoardLedger(view);
+  assert.deepEqual(ledger.casualties, ['D1夜出:3号', 'D1放逐:4号']);
+  assert.deepEqual(ledger.ballots, ['D1首轮: 1,2→4号(2); 4→5号(1)']);
+  assert.deepEqual(ledger.roleClaims, ['D1#5号称预言家']);
+
+  const mem = updateMemory(view, parsed, null);
+  assert.equal(mem.note, '明天继续盯紧4号同伙');
+  const [, userMsg] = buildRequest(view, mem);
+  const reqData = JSON.parse(userMsg.content);
+  assert.deepEqual(reqData.boardLedger, ledger);
+  assert.equal(reqData.previousJudgement.note, '明天继续盯紧4号同伙');
+});
+
+test('adapter retries transient 429 rate limits and scheduler stopOnError surfaces real failures with live progress', async () => {
+  let attempts = 0;
+  const adapter = createModelAdapter({
+    baseUrl: 'https://service.example/v1',
+    model: 'deepseek-chat',
+    key: 'ephemeral-key',
+    retries: 2,
+    retryDelayMs: 5,
+    fetchImpl: async () => {
+      attempts++;
+      if (attempts < 3) return new Response('rate limit', { status: 429 });
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":true}' } }] }));
+    },
+  });
+  const ok = await adapter.test();
+  assert.equal(ok.ok, true);
+  assert.equal(attempts, 3);
+
+  const progressUpdates = [];
+  const failingAdapter = {
+    async generate() {
+      const err = new Error('模型服务拒绝授权。');
+      err.code = 'authorization';
+      throw err;
+    },
+  };
+  let state = newGame({ spectator: true, size: 6, seed: 19 });
+  await assert.rejects(
+    runAI({
+      getState: () => state,
+      adapter: failingAdapter,
+      memory: createMemory(),
+      usage: createUsage(),
+      stopOnError: true,
+      onProgress: info => progressUpdates.push(info),
+      commit(action, payload) { state = submit(state, action, payload); },
+    }),
+    { code: 'authorization' },
+  );
+  assert.ok(progressUpdates.some(item => item.busy && item.actors.length > 0));
+  assert.deepEqual(progressUpdates.at(-1), { busy: false, actors: [], kind: null });
 });
