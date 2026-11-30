@@ -5,7 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>&#36138;&#21507;&#34503;&#23567;&#28216;&#25103; - Little Fluctuating Cat _(:&#1079;&#12293;&#8736;)_~</title>
     <link rel="shortcut icon" href="../../images/main.png">
-    <link rel="stylesheet" href="../../css/styles.css">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('site-theme');
+                var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                if (d) document.documentElement.dataset.theme = 'dark';
+            } catch (e) {}
+        })();
+    </script>
+    <link rel="stylesheet" href="../../css/styles.css?v=20261130b">
     <style>
         .snake-page .page-content {
             max-width: 760px;
@@ -60,18 +69,35 @@
 
         .game-note {
             margin-top: 16px;
-            color: #556070;
+            color: var(--muted);
             font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
             font-size: 0.92rem;
+        }
+
+        html[data-theme="dark"] #gameCanvas {
+            background: #0f1b2e;
+            border-color: rgba(148, 179, 224, 0.18);
+            box-shadow: none;
+        }
+
+        html[data-theme="dark"] .game-controls button,
+        html[data-theme="dark"] .game-controls select {
+            background: rgba(24, 39, 66, 0.9);
+            border-color: rgba(148, 179, 224, 0.24);
+            color: #e3ebf6;
+        }
+
+        html[data-theme="dark"] .game-controls button:hover {
+            background: rgba(36, 57, 94, 0.95);
         }
     </style>
 </head>
 <body class="site-page snake-page">
-    <header class="hero header-bg">
+    <header class="hero header-bg" style="background-image: url('../../images/header-bg2.webp');">
         <script>
             var page_index = 2;
         </script>
-        <script defer src="../../js/script.js?v=20261130"></script>
+        <script defer src="../../js/script.js?v=20261130b"></script>
         <button class="carousel-button btn-left" id="prev-btn" aria-label="Previous image">&#10094;</button>
         <button class="carousel-button btn-right" id="next-btn" aria-label="Next image">&#10095;</button>
     </header>
@@ -84,6 +110,12 @@
                 <a class="nav_item" href="../../notes.html">Notes</a>
                 <a class="nav_item" href="../../featured.html">Featured</a>
                 <a class="nav_item" href="../../contact.html">Contact</a>
+            </li>
+            <li class="nav-actions">
+                <button class="theme-toggle" type="button" aria-label="切换至夜间模式" title="切换至夜间模式" aria-pressed="false">
+                    <svg class="theme-icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"></circle><path d="M12 2.4v2.2M12 19.4v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.4 12h2.2M19.4 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"></path></svg>
+                    <svg class="theme-icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a8.5 8.5 0 1 0 11 11Z"></path></svg>
+                </button>
             </li>
         </ul>
     </nav>
@@ -127,21 +159,23 @@
         let isPaused = false;
 
         function drawGame() {
-            ctx.fillStyle = 'white';
+            const dark = document.documentElement.dataset.theme === 'dark';
+            ctx.fillStyle = dark ? '#0f1b2e' : 'white';
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-            ctx.fillStyle = '#2b8a3e';
+            ctx.fillStyle = dark ? '#40c057' : '#2b8a3e';
             snake.forEach((segment) => {
                 ctx.fillRect(segment.x * gridSize, segment.y * gridSize, gridSize - 2, gridSize - 2);
             });
 
-            ctx.fillStyle = '#c92a2a';
+            ctx.fillStyle = dark ? '#ff6b6b' : '#c92a2a';
             ctx.fillRect(food.x * gridSize, food.y * gridSize, gridSize - 2, gridSize - 2);
 
-            ctx.fillStyle = '#172033';
+            ctx.fillStyle = dark ? '#e3ebf6' : '#172033';
             ctx.font = '18px Segoe UI';
             ctx.fillText(`\u5f97\u5206: ${score}`, 12, 28);
         }
+        window.addEventListener('site-theme-change', drawGame);
 
         function moveSnake() {
             const head = { x: snake[0].x + dx, y: snake[0].y + dy };

@@ -5,7 +5,16 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Rigidity Pebble Game Demo - Little Fluctuating Cat _(:&#1079;&#12293;&#8736;)_~</title>
   <link rel="shortcut icon" href="../../images/main.png">
-  <link rel="stylesheet" href="../../css/styles.css">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/styles.css?v=20261130b">
   <style>
     .feature-demo-page .page-content { max-width: 980px; }
     .demo-toolbar { display:flex; justify-content:center; gap:12px; margin-bottom:16px; }
@@ -14,12 +23,18 @@
       background: rgba(255,255,255,.92); color:#172033; font-family:"Segoe UI","PingFang SC","Noto Sans SC",sans-serif; font-weight:600; cursor:pointer;
     }
     #canvas { display:block; width:min(100%,700px); height:auto; margin:0 auto; background:#f7fafc; border:1px solid rgba(15,23,42,.12); border-radius:18px; }
-    #status { margin-top: 16px; text-align:center; color:#556070; font-family:"Segoe UI","PingFang SC","Noto Sans SC",sans-serif; }
+    #status { margin-top: 16px; text-align:center; color:var(--muted); font-family:"Segoe UI","PingFang SC","Noto Sans SC",sans-serif; }
+    html[data-theme="dark"] .demo-toolbar button {
+      background: rgba(24, 39, 66, 0.9); border-color: rgba(148, 179, 224, 0.24); color: #e3ebf6;
+    }
+    html[data-theme="dark"] #canvas {
+      background: #0f1b2e; border-color: rgba(148, 179, 224, 0.18);
+    }
   </style>
 </head>
 <body class="site-page feature-demo-page">
-  <header class="hero header-bg"><script>var page_index = 2;</script><script defer src="../../js/script.js?v=20261130"></script><button class="carousel-button btn-left" id="prev-btn" aria-label="Previous image">&#10094;</button><button class="carousel-button btn-right" id="next-btn" aria-label="Next image">&#10095;</button></header>
-  <nav class="navbar"><ul class="nav-list"><li class="logo"><img src="../../images/main_full.jpg" alt="Logo" /><span>Tensofermi</span></li><li class="nav-links"><a class="nav_item" href="../../index.html">Home</a><a class="nav_item" href="../../notes.html">Notes</a><a class="nav_item" href="../../featured.html">Featured</a><a class="nav_item" href="../../contact.html">Contact</a></li></ul></nav>
+  <header class="hero header-bg" style="background-image: url('../../images/header-bg2.webp');"><script>var page_index = 2;</script><script defer src="../../js/script.js?v=20261130b"></script><button class="carousel-button btn-left" id="prev-btn" aria-label="Previous image">&#10094;</button><button class="carousel-button btn-right" id="next-btn" aria-label="Next image">&#10095;</button></header>
+  <nav class="navbar"><ul class="nav-list"><li class="logo"><img src="../../images/main_full.jpg" alt="Logo" /><span>Tensofermi</span></li><li class="nav-links"><a class="nav_item" href="../../index.html">Home</a><a class="nav_item" href="../../notes.html">Notes</a><a class="nav_item" href="../../featured.html">Featured</a><a class="nav_item" href="../../contact.html">Contact</a></li><li class="nav-actions"><button class="theme-toggle" type="button" aria-label="切换至夜间模式" title="切换至夜间模式" aria-pressed="false"><svg class="theme-icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"></circle><path d="M12 2.4v2.2M12 19.4v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.4 12h2.2M19.4 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"></path></svg><svg class="theme-icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a8.5 8.5 0 1 0 11 11Z"></path></svg></button></li></ul></nav>
   <main class="page-content"><section class="content-panel"><h2>Rigidity Pebble Game Demo</h2><div class="demo-toolbar"><button onclick="addEdge()">Add Edge</button><button onclick="reset()">Reset</button></div><canvas id="canvas" width="700" height="450"></canvas><div id="status"></div></section></main>
   <footer class="site-footer"><p>&copy; 2024 Little Fluctuating Cat _(:&#1079;&#12293;&#8736;)_~. All rights reserved.</p></footer>
 <script>
@@ -34,9 +49,10 @@ let nodes = [
 let edges = [];
 
 function draw() {
+  const dark = document.documentElement.dataset.theme === 'dark';
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   for (const edge of edges) {
-    ctx.strokeStyle = edge.redundant ? "#d6497a" : "#12315c";
+    ctx.strokeStyle = edge.redundant ? (dark ? "#f06595" : "#d6497a") : (dark ? "#8ab8f8" : "#12315c");
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.moveTo(nodes[edge.a].x, nodes[edge.a].y);
@@ -48,21 +64,22 @@ function draw() {
     const node = nodes[i];
     ctx.beginPath();
     ctx.arc(node.x, node.y, 20, 0, 2 * Math.PI);
-    ctx.fillStyle = "#e8eef6";
+    ctx.fillStyle = dark ? "#1c3152" : "#e8eef6";
     ctx.fill();
-    ctx.strokeStyle = '#12315c';
+    ctx.strokeStyle = dark ? '#8ab8f8' : '#12315c';
     ctx.stroke();
-    ctx.fillStyle = "#172033";
+    ctx.fillStyle = dark ? "#e3ebf6" : "#172033";
     ctx.fillText(`N${i}`, node.x - 10, node.y - 28);
     for (let p = 0; p < node.pebbles; p += 1) {
       ctx.beginPath();
       ctx.arc(node.x - 10 + p * 10, node.y + 5, 4, 0, 2 * Math.PI);
-      ctx.fillStyle = "#3f7edb";
+      ctx.fillStyle = dark ? "#69a7ff" : "#3f7edb";
       ctx.fill();
     }
   }
   updateStatus();
 }
+window.addEventListener('site-theme-change', draw);
 
 function addEdge() {
   let a = Math.floor(Math.random() * nodes.length);

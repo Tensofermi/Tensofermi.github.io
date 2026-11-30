@@ -8,7 +8,16 @@
     
     <link rel="shortcut icon" href="images/main.png">
     <link rel="preload" as="image" href="images/header-bg0.webp">
-    <link rel="stylesheet" href="css/styles.css?v=20261130">
+    <script>
+        (function () {
+            try {
+                var t = localStorage.getItem('site-theme');
+                var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                if (d) document.documentElement.dataset.theme = 'dark';
+            } catch (e) {}
+        })();
+    </script>
+    <link rel="stylesheet" href="css/styles.css?v=20261130b">
 
     
 </head>
@@ -18,7 +27,7 @@
         <script>
             var page_index = 0;
             </script>
-        <script defer src="js/script.js?v=20261130"></script>  
+        <script defer src="js/script.js?v=20261130b"></script>  
         <button class="carousel-button btn-left" id="prev-btn" aria-label="Previous image">&#10094;</button>
         <button class="carousel-button btn-right" id="next-btn" aria-label="Next image">&#10095;</button>
     </header>
@@ -36,6 +45,17 @@
                 <a class="nav_item" href="notes.html">Notes</a>
                 <a class="nav_item" href="featured.html">Featured</a>
                 <a class="nav_item" href="contact.html">Contact</a>
+            </li>
+            <li class="nav-actions">
+                <button class="theme-toggle" type="button" aria-label="切换至夜间模式" title="切换至夜间模式" aria-pressed="false">
+                    <svg class="theme-icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="4.2"></circle>
+                        <path d="M12 2.4v2.2M12 19.4v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.4 12h2.2M19.4 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"></path>
+                    </svg>
+                    <svg class="theme-icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a8.5 8.5 0 1 0 11 11Z"></path>
+                    </svg>
+                </button>
             </li>
         </ul>
     </nav>
