@@ -6,14 +6,17 @@ function seatName(view, id) {
   return seat ? id + ' 号 ' + seat.name : id + ' 号';
 }
 
-function voteSummary(event) {
+function voteSummary(event, view) {
   const votes = new Map();
   for (const { target } of event.votes ?? []) {
     if (target != null) votes.set(target, (votes.get(target) ?? 0) + 1);
   }
   return Array.from(votes, ([target, count]) => ({ target, count }))
     .sort((left, right) => right.count - left.count || left.target - right.target)
-    .map(({ target, count }) => target + ' 号 ' + count + ' 票').join(' · ');
+    .map(({ target, count }) => {
+      const name = view?.seats?.find(seat => seat.id === target)?.name;
+      return (name ? name + ' · ' : '') + target + ' 号 ' + count + ' 票';
+    }).join('  |  ');
 }
 
 function tallyMap(event) {
@@ -163,7 +166,7 @@ function cueFor(events, view, privateChannel = false) {
     };
   }
   if (event.kind === 'votes') {
-    const summary = voteSummary(event) || event.text;
+    const summary = voteSummary(event, view) || event.text;
     return {
       title: event.revote ? '加投结果' : '首轮票型',
       detail: summary,

@@ -141,8 +141,11 @@ function timelineEntry(event, seats, privately, drawPortrait) {
         const ballots = element('ul', undefined, 'vote-grid')
         ballots.setAttribute('aria-label', '逐席投票')
         for (const vote of event.votes) {
-            const target = vote.target == null ? '弃权' : vote.target + ' 号'
-            const item = element('li', vote.actor + ' 号 → ' + target)
+            const actorPlayer = seats.find(seat => seat.id === vote.actor)
+            const targetPlayer = vote.target == null ? null : seats.find(seat => seat.id === vote.target)
+            const actorText = actorPlayer?.name || (vote.actor + ' 号')
+            const targetText = vote.target == null ? '弃权' : (targetPlayer?.name || (vote.target + ' 号'))
+            const item = element('li', actorText + ' → ' + targetText)
             item.title = seatLabel(seats, vote.actor) + ' 投给 ' + seatLabel(seats, vote.target)
             ballots.append(item)
         }

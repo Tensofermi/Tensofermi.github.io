@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { buildBoardLedger, buildRequest, compactBallotSummary, localDecision, parseDecision, updateMemory } from './ai.mjs';
-import { CHARACTERS, HUMAN_AVATARS, characterById, characterLine } from './characters.mjs';
+import { buildBoardLedger, buildRequest, compactBallotSummary, localDecision, parseDecision, stripSeatNumbersInSpeech, updateMemory } from './ai.mjs';
+import { CHARACTER_FEWSHOTS, CHARACTERS, HUMAN_AVATARS, characterById, characterFewShots, characterLine } from './characters.mjs';
 import { completionEndpoint, createModelAdapter } from './model.mjs';
 import { BOARDS, ROLES } from './roles.mjs';
 import { createMemory, createUsage, runAI } from './scheduler.mjs';
@@ -391,10 +391,16 @@ test('extracts JSON from reasoning wrappers, softly trims slightly long speeches
     { id: 'p:4', day: 1, kind: 'death', seat: 4, text: '4 号被投票放逐。' },
   ];
   assert.equal(compactBallotSummary(view.events[3]), 'D1首轮: 1,2→4号(2); 4→5号(1)');
+  const n1 = view.seats[0].name;
+  const n2 = view.seats[1].name;
+  const n3 = view.seats[2].name;
+  const n4 = view.seats[3].name;
+  const n5 = view.seats[4].name;
+  assert.equal(compactBallotSummary(view.events[3], view.seats), `D1首轮: ${n1},${n2}→${n4}(2); ${n4}→${n5}(1)`);
   const ledger = buildBoardLedger(view);
-  assert.deepEqual(ledger.casualties, ['D1夜出:3号', 'D1放逐:4号']);
-  assert.deepEqual(ledger.ballots, ['D1首轮: 1,2→4号(2); 4→5号(1)']);
-  assert.deepEqual(ledger.roleClaims, ['D1#5号称预言家']);
+  assert.deepEqual(ledger.casualties, [`D1夜出:${n3}`, `D1放逐:${n4}`]);
+  assert.deepEqual(ledger.ballots, [`D1首轮: ${n1},${n2}→${n4}(2); ${n4}→${n5}(1)`]);
+  assert.deepEqual(ledger.roleClaims, [`D1${n5}称预言家`]);
 
   const mem = updateMemory(view, parsed, null);
   assert.equal(mem.note, '明天继续盯紧4号同伙');
@@ -402,6 +408,38 @@ test('extracts JSON from reasoning wrappers, softly trims slightly long speeches
   const reqData = JSON.parse(userMsg.content);
   assert.deepEqual(reqData.boardLedger, ledger);
   assert.equal(reqData.previousJudgement.note, '明天继续盯紧4号同伙');
+});
+
+test('injects canon per-character few-shots and strips seat numbers into character names', () => {
+  const state = newGame({ spectator: true, size: 6, seed: 303 });
+  const seats = state.seats.map(seat => ({ id: seat.id, name: seat.name }));
+  const sampleRaw = JSON.stringify({
+    text: `我觉得2号${seats[1].name}和4号玩家发言矛盾，先投4号位。`,
+    note: `盯紧2号和4号`,
+  });
+  const parsed = parseDecision(sampleRaw, { kind: 'speak', maxLength: 120 }, { allowTrim: true, seats });
+  assert.equal(parsed.payload.text, `我觉得${seats[1].name}和${seats[3].name}发言矛盾，先投${seats[3].name}。`);
+  assert.equal(parsed.note, `盯紧${seats[1].name}和${seats[3].name}`);
+  assert.equal(/\d\s*号/.test(parsed.payload.text), false);
+
+  for (const ch of [...CHARACTERS, HUMAN_AVATARS.lumine]) {
+    const shots = characterFewShots({ characterId: ch.id, name: ch.name });
+    assert.ok(shots.canon.length >= 2, ch.id);
+    assert.ok(shots.day.length >= 2, ch.id);
+    assert.ok(shots.wolfChat.length > 10, ch.id);
+    const allLines = [...shots.canon, ...shots.day, shots.wolfChat].join('\n');
+    assert.equal(/\d\s*号/.test(allLines), false, `${ch.id} few-shots should not use numeric seat labels`);
+    assert.equal(allLines.includes('猎人'), false, `${ch.id} few-shots must not leak hunter role into 6-seat boards`);
+  }
+
+  const view = observe(state, 2);
+  view.phase = 'day_discussion';
+  view.legal = { kind: 'speak', targets: [], maxLength: 320, allowPass: true };
+  const [sysMsg] = buildRequest(view);
+  const expectedShots = CHARACTER_FEWSHOTS[view.self.characterId];
+  assert.ok(sysMsg.content.includes(expectedShots.canon[0]));
+  assert.ok(sysMsg.content.includes(expectedShots.day[0]));
+  assert.ok(sysMsg.content.includes('严禁叫“几号”'));
 });
 
 test('adapter retries transient 429 rate limits and scheduler stopOnError surfaces real failures with live progress', async () => {
