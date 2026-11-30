@@ -3,7 +3,7 @@ import { observe } from './visibility.mjs';
 import { buildRequest, localDecision, parseDecision, updateMemory } from './ai.mjs';
 
 export const DEFAULT_LIMITS = Object.freeze({
-  calls: 160, concurrency: 3, maxInputChars: 12500, maxOutputTokens: 560, repairAttempts: 1,
+  calls: 160, concurrency: 3, maxInputChars: 11500, maxOutputTokens: 560, repairAttempts: 1,
 });
 
 export const createMemory = () => ({ bySeat: {} });
