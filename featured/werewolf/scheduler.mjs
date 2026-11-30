@@ -95,7 +95,7 @@ export async function runAI({
         const reply = await adapter.generate(messages, { signal, maxTokens: options.maxOutputTokens });
         recordUsage(reply?.usage);
         if (!currentAction(action)) return null;
-        const decision = parseDecision(reply?.text, action, { allowTrim: true });
+        const decision = parseDecision(reply?.text, action, { allowTrim: true, seats: view.seats });
         if (decision && validate(state, action, decision.payload)) return { decision, meta: { mode: 'model' } };
       } catch (error) {
         if (!currentAction(action) || error?.code === 'cancelled') return null;
