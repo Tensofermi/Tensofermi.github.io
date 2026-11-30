@@ -3,11 +3,22 @@
     const scriptTag = document.querySelector('script[src*="js/script.js"]');
     const assetBaseUrl = scriptTag ? new URL('../images/', scriptTag.src).href : './images/';
     const images_bg = [
-        new URL('header-bg0.jpg', assetBaseUrl).href,
-        new URL('header-bg1.jpg', assetBaseUrl).href,
-        new URL('header-bg2.jpg', assetBaseUrl).href,
-        new URL('header-bg3.jpg', assetBaseUrl).href
+        new URL('header-bg0.webp', assetBaseUrl).href,
+        new URL('header-bg1.webp', assetBaseUrl).href,
+        new URL('header-bg2.webp', assetBaseUrl).href,
+        new URL('header-bg3.webp', assetBaseUrl).href
     ];
+
+    function syncNavOffset() {
+        const navbar = document.querySelector('.navbar');
+        if (!navbar) {
+            return;
+        }
+        const h = Math.ceil(navbar.getBoundingClientRect().height);
+        if (h > 0) {
+            document.documentElement.style.setProperty('--nav-height', `${h}px`);
+        }
+    }
 
     function linkLogoAvatars() {
         document.querySelectorAll('.logo > img').forEach((avatar) => {
@@ -53,5 +64,7 @@
     }
 
     linkLogoAvatars();
+    syncNavOffset();
     updateBackgroundImage();
+    window.addEventListener('resize', syncNavOffset);
 })();
