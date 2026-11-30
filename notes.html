@@ -7,27 +7,36 @@
     <title>Notes - Little Fluctuating Cat _(:з」∠)_~</title>
     
     <link rel="shortcut icon" href="images/main.png">
-    <link rel="stylesheet" href="css/styles.css">
-
-    
+    <link rel="preload" as="image" href="images/header-bg1.webp">
+    <link rel="stylesheet" href="css/styles.css?v=20261130">
 </head>
 
 <body class="site-page page-notes">
-    <header class="hero header-bg">
+    <header class="hero header-bg" style="background-image: url('images/header-bg1.webp');">
         <script>
             var page_index = 1;
-            </script>
-        <script defer src="js/script.js?v=20260615"></script>  
-        <button class="carousel-button btn-left" id="prev-btn">&#10094;</button>
-        <button class="carousel-button btn-right" id="next-btn">&#10095;</button>
+        </script>
+        <script defer src="js/script.js?v=20261130"></script>
+        <div class="hero-inner">
+            <span class="hero-kicker">Knowledge Base</span>
+            <h1 class="hero-title">Notes &amp; Papers</h1>
+            <p class="hero-subtitle">Study notes on numerical methods, computer science, statistical physics, and curated physics papers.</p>
+        </div>
+        <button class="carousel-button btn-left" id="prev-btn" aria-label="Previous image">&#10094;</button>
+        <button class="carousel-button btn-right" id="next-btn" aria-label="Next image">&#10095;</button>
     </header>
 
     <nav class="navbar">
         <ul class="nav-list">
-            <li class="logo"><img src="images/main_full.jpg" alt="Logo" /><span>Tensofermi</span></li>
+            <li class="logo">
+                <a class="logo-avatar-link" href="https://github.com/Tensofermi" target="_blank" rel="noopener noreferrer" aria-label="Open Tensofermi GitHub profile">
+                    <img src="images/main_full.jpg" alt="Tensofermi avatar" />
+                </a>
+                <span>Tensofermi</span>
+            </li>
             <li class="nav-links">
                 <a class="nav_item" href="index.html">Home</a>
-                <a class="nav_item" href="notes.html">Notes</a>
+                <a class="nav_item active" href="notes.html" aria-current="page">Notes</a>
                 <a class="nav_item" href="featured.html">Featured</a>
                 <a class="nav_item" href="contact.html">Contact</a>
             </li>
