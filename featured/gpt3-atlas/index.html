@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="GPT-3 175B（Brown et al., 2020）交互式架构图谱：96 层 Pre-LayerNorm、绝对位置嵌入、偶数 Dense 与奇数局部带状稀疏交替注意力、4× 稠密 GELU 与权重绑定输出头原子算子有向图。">
+  <meta name="theme-color" content="#fbfcfe">
+  <title>GPT-3 175B · 架构图谱 | Tensofermi</title>
+  <link rel="shortcut icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var q = new URLSearchParams(window.location.search).get('theme');
+        var saved = q === 'dark' || q === 'light' ? q : localStorage.getItem('site-theme');
+        if (saved === 'dark') {
+          document.documentElement.dataset.theme = 'dark';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', '#111622');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="toolbar">
+    <div class="identity">
+      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">← Featured</a>
+      <span class="sep" aria-hidden="true"></span>
+      <svg class="brandmark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <polygon points="16,3 27,9.5 27,22.5 16,29 5,22.5 5,9.5" fill="none" stroke="var(--brand-stroke)" stroke-width="2.2" stroke-linejoin="round"/>
+        <circle cx="16" cy="16" r="4" fill="var(--surface)" stroke="var(--brand-ink)" stroke-width="2"/>
+      </svg>
+      <h1>GPT-3 <em>175B</em></h1>
+    </div>
+
+    <nav aria-label="计算路径">
+      <button type="button" data-mode="overview" aria-pressed="true">架构总览</button>
+      <button type="button" data-mode="prefill" aria-pressed="false">Prefill</button>
+      <button type="button" data-mode="decode" aria-pressed="false">Decode</button>
+    </nav>
+
+    <div class="tools">
+      <button type="button" id="reset" title="收起全部展开模块" aria-label="收起全部模块" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v4H4m16 0h-4V4M4 16h4v4m8 0v-4h4"/></svg>
+        <span>收起全部</span>
+      </button>
+      <button type="button" id="share" title="复制当前展开状态链接" aria-label="分享当前视图">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.93M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 1 0 7.07 7.07L13 19.07"/></svg>
+        <span id="share-label">分享</span>
+      </button>
+      <button type="button" id="refs" aria-label="模型资料" title="模型资料">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zm9 1v15"/></svg>
+      </button>
+      <button type="button" id="theme-toggle" aria-label="切换浅色或深色主题" title="切换浅色 / 深色模式">
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2.5 12h2M19.5 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a8.5 8.5 0 1 0 11 11Z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="map-head">
+      <div class="map-head-copy">
+        <h2 id="title">模型计算图</h2>
+        <p id="guide">点击任意节点在原位展开至单个原子公式。对照观察 2020 经典 Pre-LN + 绝对位置 + 全稠密 4× GELU + 交替带状注意力设计。</p>
+        <div class="spec-line" aria-label="核心规格">
+          <span><b>175B</b> 全稠密</span>
+          <span><b>2,048</b> 上下文</span>
+          <span><b>96</b> 层 (48 Dense + 48 Banded)</span>
+          <span><b>d = 12,288</b></span>
+          <span><b>96 × 128</b> MHA</span>
+          <span><b>4.50 MiB/tok</b> 全量 KV</span>
+        </div>
+      </div>
+      <div id="phase"></div>
+    </section>
+
+    <section id="mode-metrics" class="mode-metrics" hidden aria-live="polite"></section>
+
+    <details id="token-guide">
+      <summary>
+        <span class="guide-summary-left">
+          <strong>跟着一个 token 读图</strong>
+          <small>文本主路径 · 10 步从「猫｜看｜猫」走完 96 层经典 Pre-LN 解码器</small>
+        </span>
+        <span class="guide-summary-symbols" id="summary-symbols" aria-hidden="true"></span>
+      </summary>
+      <div class="trace-inner">
+        <div class="trace-conventions" aria-label="语言主干统一记号"></div>
+        <div class="trace-bar">
+          <div class="trace-stages" id="token-stages" role="group" aria-label="前向计算阶段"></div>
+          <div class="trace-stepper">
+            <button type="button" id="trace-prev" aria-label="上一步">‹</button>
+            <span id="trace-count">1 / 10</span>
+            <button type="button" id="trace-next" aria-label="下一步">›</button>
+          </div>
+        </div>
+        <div id="token-stage" aria-live="polite"></div>
+      </div>
+    </details>
+
+    <section id="canvas" aria-label="交互架构图">
+      <svg id="edges" aria-hidden="true"></svg>
+      <div id="diagram"></div>
+    </section>
+  </main>
+
+  <aside id="floating-dock" class="floating-dock" hidden aria-label="快捷导航">
+    <span id="dock-status">已展开 1 个模块</span>
+    <button type="button" id="dock-top" title="回到顶部">↑ 顶部</button>
+    <button type="button" id="dock-reset" title="收起全部展开模块">收起全部</button>
+  </aside>
+
+  <dialog id="sources" aria-labelledby="ref-title">
+    <button type="button" class="close" aria-label="关闭">×</button>
+    <h2 id="ref-title">GPT-3 175B 论文资料</h2>
+    <p>OpenAI · GPT-3 175B（Brown et al., 2020）：96 层 Pre-LayerNorm 解码器，d_model = 12,288，96 头 × 128 维，交替使用全因果与局部带状稀疏注意力，4× 稠密 GELU 前馈，50,257 BPE 绑定词表，2,048 绝对位置上下文。</p>
+    <a href="https://arxiv.org/abs/2005.14165" target="_blank" rel="noopener">GPT-3 原论文 <small>Language Models are Few-Shot Learners (2020)</small></a>
+    <a href="https://arxiv.org/abs/1904.10509" target="_blank" rel="noopener">Sparse Transformer <small>局部带状稀疏注意力出处 (Child et al., 2019)</small></a>
+    <a href="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf" target="_blank" rel="noopener">GPT-2 报告 <small>Pre-LN 与 Byte-level BPE 架构基础 (2019)</small></a>
+  </dialog>
+
+  <script src="data.js"></script>
+  <script src="math.js"></script>
+  <script src="lessons.js"></script>
+  <script src="math-rendered.js"></script>
+  <script src="operators.js"></script>
+  <script src="notation.js"></script>
+  <script src="atomic.js"></script>
+  <script src="flow-view.js"></script>
+  <script src="atlas.js"></script>
+  <script src="token-guide.js"></script>
+</body>
+</html>
