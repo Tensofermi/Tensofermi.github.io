@@ -100,11 +100,11 @@ guideBox.addEventListener('click', event => {
     sample: [['output'], 'head-op2']
   };
   const [parents, port] = locations[key];
-  parents.forEach(p => state.open.add(p));
+  [...parents, port].forEach(p => state.open.add(p));
   render();
   const graph = graphFor(key);
   const target = graph.nodes.find(n => n.step.name === name) || graph.nodes[0];
-  const element = target && document.getElementById(port + '-a' + target.id);
+  const element = target && document.getElementById(port + '-dag-a' + target.id);
   if (element) {
     element.scrollIntoView({ behavior: 'smooth', block: 'center' });
     element.focus({ preventScroll: true });

@@ -134,13 +134,20 @@ function matrixExample(id,f){
  return '<details class="demo" data-demo="'+id+'"'+(value.open?' open':'')+'><summary>手算一个输出元素</summary><div class="example"><p>缩维示例 · 点选输出元素，查看对应行和列。示例用 Y 表示输出矩阵，两个下标分别是行和列。</p><div class="sampleflow">'+
  matrix('左矩阵',left,'lhs',(i)=>i===value.row,false)+'<span>×</span>'+matrix('右矩阵',right,'rhs',(_,j)=>j===value.col,false)+'<span>=</span>'+matrix('输出',product,'res',(i,j)=>i===value.row&&j===value.col,true)+'</div><output>'+typeset(toyTex(value.row,value.col,selected))+'</output></div></details>';
 }
-function opNode(id,key,theme,title){
- return renderFlow(id,key,theme,title);
+function opNode(id,key,theme,title,sub=''){
+ const count=graphFor(key).nodes.length;
+ const hint=sub?sub+' · '+count+' 步':book[key].title+' · '+count+' 步原子运算';
+ return node(id,theme,()=>renderFlow(id+'-dag',key,theme,title),hint,title);
 }
 function opChain(id,items,theme){
- return seq(...items.map(([key,title,sub],i)=>{
-   const pos=id+'-op'+i;
-   if(i)line(id+'-op'+(i-1),pos);
+ const childIds=items.map((_,i)=>id+'-op'+i);
+ const allOpen=childIds.length>1 && childIds.every(cid=>state.open.has(cid));
+ const bar=childIds.length>1
+   ?'<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="'+childIds.join(',')+'" data-expand-state="'+(allOpen?'open':'closed')+'">'+(allOpen?'收起本组公式':'展开本组全部 '+childIds.length+' 步公式')+'</button></div>'
+   :'';
+ return bar+seq(...items.map(([key,title,sub],i)=>{
+   const pos=childIds[i];
+   if(i)line(childIds[i-1],pos);
    return row(opNode(pos,key,theme,title,sub));
  }));
 }

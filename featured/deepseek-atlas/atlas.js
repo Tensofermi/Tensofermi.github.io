@@ -106,15 +106,20 @@ function basic(id, type) {
   return node(id, type, () => opChain(id, moduleOps[type], type) + (note ? '<p class="caption">' + note + '</p>' : '') + facts(type));
 }
 
+function groupExpandBar(childIds) {
+  const allOpen = childIds.every(cid => state.open.has(cid));
+  return '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? '收起本块公式' : '展开本块全部公式') + '</button></div>';
+}
+
 function moe(id) {
   return node(id, 'moe', () => {
     const x = id + '-x', router = id + '-router', shared = id + '-shared', routed = id + '-routed', sum = id + '-sum';
     line(x, shared); line(x, router); line(x, routed); line(router, routed); line(shared, sum); line(routed, sum);
-    return seq(
-      row(opNode(x, 'subnorm', 'moe', '子块输入')),
-      row(opNode(shared, 'shared', 'moe', '共享专家', 'gate / up / down · 每个 token'), opNode(router, 'router', 'moe', '路由器', '5120 × 384 · Top-6')),
-      row(opNode(routed, 'routed', 'moe', '被选中的路由专家', 'gate / up / down · 每个专家自己的权重')),
-      row(opNode(sum, 'scatter', 'moe', '按 token 汇合'))
+    return groupExpandBar([x, shared, router, routed, sum]) + seq(
+      row(opNode(x, 'subnorm', 'moe', '子块输入', '4 路残差读出 + RMSNorm')),
+      row(opNode(shared, 'shared', 'moe', '共享专家', 'gate / up / down · 全 token'), opNode(router, 'router', 'moe', '路由器', '5120 × 384 · Top-6')),
+      row(opNode(routed, 'routed', 'moe', '被选中的路由专家', '独立 SwiGLU × 路由权重')),
+      row(opNode(sum, 'scatter', 'moe', '按 token 汇合', '共享 + 6 路路由贡献相加'))
     ) + facts('moe');
   });
 }
@@ -127,9 +132,11 @@ function attention(id, i) {
     line(input, q); line(input, w); line(q, join); line(w, join); line(join, project);
     const branches = [
       opNode(q, 'q', theme, '本层查询 Q', '5120 → 1280 → 64 × 512'),
-      opNode(w, 'window', 'local', '局部 KV', '5120 → 512 · 最近 128 个位置')
+      opNode(w, 'window', 'local', '局部 KV', '5120 → 512 · 最近 128 位置')
     ];
+    const allIds = [input, q, w, join, project];
     if (sparse) {
+      allIds.push(g);
       line(input, g, true); line(g, join, true);
       const ops = kind === 'Full'
         ? [[i === 20 ? 'full1' : 'full2', '生成主 KV'], ['write', '派生索引键并存储 KV']]
@@ -138,8 +145,8 @@ function attention(id, i) {
       if (i === 20) ops.push(['candidates', '为后续层构造候选池']);
       branches.push(node(g, 'cache', () => opChain(g, ops, 'cache'), 'KV ' + source + ' · 索引 ' + indices, '全局稀疏读取'));
     }
-    return seq(
-      row(opNode(input, 'subnorm', theme, '注意力输入')),
+    return groupExpandBar(allIds) + seq(
+      row(opNode(input, 'subnorm', theme, '注意力输入', '4 路残差读出 + RMSNorm')),
       row(...branches),
       row(opNode(join, 'weight', theme, sparse ? '联合注意力' : '窗口注意力', 'Q × KVᵀ · 归一化 · P × KV')),
       row(opNode(project, 'out', theme, '分组输出投影', '8 × (4096 → 1024) → 5120'))
@@ -204,7 +211,7 @@ function stage() {
   return first +
     row(basic('embed', 'embed')) +
     row(node('encoder', 'encoder', () => layerBlock('encoder'), enc)) +
-    row(node('hidden', 'encoder', () => opNode('hidden-read', 'boundary', 'encoder', '四路残差读出'), 'L19 → L20 · 4 路残差读出', '末层隐状态'), basic('kv', 'cache')) +
+    row(node('hidden', 'encoder', () => renderFlow('hidden-read-dag', 'boundary', 'encoder', '四路残差读出'), 'L19 → L20 · 4 路残差读出', '末层隐状态'), basic('kv', 'cache')) +
     row(node('decoder', 'decoder', () => layerBlock('decoder'), dec)) +
     row(output()) +
     row(term('next', '下一 token', '', 'end'));
@@ -393,6 +400,14 @@ document.addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
   if (b.dataset.toggle) { toggle(b); return; }
+  if (b.dataset.expandGroup) {
+    const ids = b.dataset.expandGroup.split(',').filter(Boolean);
+    const collapse = b.dataset.expandState === 'open';
+    keepPlace(b, '[data-expand-group="' + b.dataset.expandGroup + '"]', () => {
+      ids.forEach(cid => { if (collapse) state.open.delete(cid); else state.open.add(cid); });
+    });
+    return;
+  }
   if (b.dataset.mode) { state.mode = b.dataset.mode; render(); window.scrollTo(0, 0); return; }
   if (b.dataset.length) { state.length = Number(b.dataset.length); render(); return; }
   if (b.dataset.step) { const s = b.dataset.side; keepPlace(b, '#pick-' + s, () => { state[s] += Number(b.dataset.step); }); return; }

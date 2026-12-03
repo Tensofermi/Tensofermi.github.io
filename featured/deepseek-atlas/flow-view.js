@@ -1,4 +1,4 @@
-// Inline atomic operator DAG renderer & orthogonal SVG wire router.
+// Inline atomic operator DAG renderer & compact card layout
 const graphs = new Map();
 
 function graphFor(key) {
@@ -14,6 +14,15 @@ function graphFor(key) {
   return graphs.get(key);
 }
 
+function compactGlossary(terms) {
+  if (!terms.length) return '';
+  return '<div class="unit-gloss" aria-label="本步符号含义">' +
+    terms.map(([source, description]) =>
+      '<span class="g-item"><span class="g-sym">' + typeset(source) + '</span><span class="g-desc">' + htmlEscape(description) + '</span></span>'
+    ).join('') +
+  '</div>';
+}
+
 function renderUnit(id, node, graph) {
   const address = id + '-a' + node.id;
   const step = node.step;
@@ -24,29 +33,38 @@ function renderUnit(id, node, graph) {
   const source = node.equivalent ? [node.formula, node.equivalent] : [node.formula];
   const rawTex = source.map(s => '\\[\n' + s + '\n\\]').join('\n\n');
 
-  const shapeBox = node.product
-    ? '<div class="unit-dims" aria-label="矩阵乘法形状">' + htmlEscape(shape(node.product.factors[1], node.product.factors[2]) + ' · ' + shape(node.product.factors[2], node.product.factors[4]) + ' → ' + shape(node.product.factors[1], node.product.factors[4])) + '</div>'
-    : (node.shape ? '<div class="unit-dims">' + htmlEscape(node.shape) + '</div>' : '');
+  const shapeText = node.product
+    ? shape(node.product.factors[1], node.product.factors[2]) + ' · ' + shape(node.product.factors[2], node.product.factors[4]) + ' → ' + shape(node.product.factors[1], node.product.factors[4])
+    : (node.shape || '');
 
   const axes = node.product ? shapeTerms(node.product) : (node.shape ? shapeTerms({ shape: node.shape }) : []);
   const used = new Set(node.terms.map(([s]) => s));
   const allTerms = node.terms.concat(axes.filter(([s]) => !used.has(s)));
 
   const example = node.example && node.example.length
-    ? '<details class="unit-example"><summary>缩维示例 · ' + (step.exampleTitle === '路由' ? '4 个专家选 2 个' : '一个 token 的两个通道') + '</summary>' + node.example.map(typeset).join('') + '</details>'
+    ? '<details class="unit-example"><summary>缩维示例 · ' + (step.exampleTitle === '路由' ? '4 个专家选 2 个' : '单个 token 的两通道') + '</summary><div class="unit-example-body">' + node.example.map(typeset).join('') + '</div></details>'
     : '';
 
   return '<article class="unit-card" tabindex="-1" id="' + address + '" data-unit="' + node.id + '" data-parents="' + node.parents.join(',') + '">' +
-    '<header><span class="unit-number">' + node.number + '</span><h4>' + htmlEscape(node.name) + '</h4></header>' +
+    '<header>' +
+      '<span class="unit-number">' + node.number + '</span>' +
+      '<h4>' + htmlEscape(node.name) + '</h4>' +
+      '<span class="unit-meta">' +
+        (shapeText ? '<span class="unit-dims" title="张量形状">' + htmlEscape(shapeText) + '</span>' : '') +
+        (from ? '<span class="unit-from">← ' + from + '</span>' : '') +
+      '</span>' +
+    '</header>' +
     '<div class="unit-math">' + typeset(node.formula) + '</div>' +
-    (node.equivalent ? '<div class="unit-equivalent"><span>' + (node.product ? '单个输出元素' : (node.equivalenceLabel || '等价写法')) + '</span>' + typeset(node.equivalent) + '</div>' : '') +
-    shapeBox +
-    (from ? '<div class="unit-from">输入来自 ' + from + '</div>' : '') +
-    (allTerms.length ? '<div class="unit-gloss"><h5>本步符号</h5>' + symbolList(allTerms) + '</div>' : '') +
+    (node.equivalent
+      ? '<div class="unit-equivalent"><span>' + (node.product ? '单元素' : (node.equivalenceLabel || '等价')) + '</span>' + typeset(node.equivalent) + '</div>'
+      : '') +
+    compactGlossary(allTerms) +
     (node.note ? '<p class="unit-note">' + htmlEscape(node.note) + '</p>' : '') +
-    (node.product ? matrixExample(address, node.product.factors) : example) +
-    '<details class="tex-source"><summary><span>LaTeX 源码</span><button type="button" class="copy-tex" data-copy-tex="' + htmlEscape(rawTex) + '">复制</button></summary><pre><code>' + htmlEscape(rawTex) + '</code></pre></details>' +
-    '</article>';
+    '<div class="unit-extras">' +
+      (node.product ? matrixExample(address, node.product.factors) : example) +
+      '<details class="tex-source"><summary><span>LaTeX</span><button type="button" class="copy-tex" data-copy-tex="' + htmlEscape(rawTex) + '">复制</button></summary><pre><code>' + htmlEscape(rawTex) + '</code></pre></details>' +
+    '</div>' +
+  '</article>';
 }
 
 function renderFlow(id, key, theme, title) {
@@ -54,16 +72,21 @@ function renderFlow(id, key, theme, title) {
   const graph = graphFor(key);
   const tone = (typeof themes !== 'undefined' && themes[theme]) || theme || 'blue';
   return '<section class="formula-group ' + tone + '" data-port="' + id + '" id="group-' + id + '">' +
-    '<header class="group-head"><h3>' + htmlEscape(title || group.title) + '</h3><span>' + graph.nodes.length + ' 个运算</span></header>' +
-    '<p class="group-purpose">' + htmlEscape(groupContext[key] || '') + '</p>' +
+    '<header class="group-head">' +
+      '<div><h3>' + htmlEscape(title || group.title) + '</h3><p class="group-purpose">' + htmlEscape(groupContext[key] || '') + '</p></div>' +
+      '<div class="group-right">' +
+        '<span class="op-badge">' + graph.nodes.length + ' 步原子运算</span>' +
+        '<a class="op-source" href="' + sourceHref(group.source) + '" target="_blank" rel="noopener">' + (group.source.startsWith('report') ? '技术报告' : '源码') + ' · ' + htmlEscape(group.source) + '</a>' +
+      '</div>' +
+    '</header>' +
     '<div class="unit-graph" data-flow="' + id + '"><svg class="unit-wires" aria-hidden="true"></svg>' +
-    '<div class="unit-origin" data-origin>模块输入</div>' +
+    '<div class="unit-origin" data-origin>输入</div>' +
     graph.levels.map(level =>
       '<div class="unit-level" style="--count:' + Math.min(2, level.length) + '">' +
         level.map(node => renderUnit(id, node, graph)).join('') +
       '</div>'
     ).join('') +
-    '</div><a class="op-source" href="' + sourceHref(group.source) + '" target="_blank" rel="noopener">' + (group.source.startsWith('report') ? '技术报告' : '参考实现') + ' · ' + htmlEscape(group.source) + '</a></section>';
+    '</div></section>';
 }
 
 // Consecutive levels use the gap between cards; skip connections route along the outer left rail.
@@ -77,7 +100,7 @@ function drawUnitWires() {
     const cards = Array.from(flow.querySelectorAll('[data-unit]'));
     const rects = new Map(cards.map(el => [el.dataset.unit, el.getBoundingClientRect()]));
     const marker = 'arrow-' + flow.dataset.flow;
-    let lines = '<defs><marker id="' + marker + '" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L8 4 L0 8 Z"/></marker></defs>';
+    let lines = '<defs><marker id="' + marker + '" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0 L8 4 L0 8 Z"/></marker></defs>';
     for (const el of cards) {
       const to = rects.get(el.dataset.unit);
       const parents = el.dataset.parents ? el.dataset.parents.split(',') : ['origin'];
@@ -91,8 +114,8 @@ function drawUnitWires() {
         const mid = (ty + y) / 2;
         const rail = 4 + ((Number(parent) || 0) % 4) * 3;
         let d;
-        if (ty - y < 52 && ty > y) d = 'M' + x + ' ' + y + ' V' + mid + ' H' + tx + ' V' + ty;
-        else d = 'M' + x + ' ' + y + ' v7 H' + rail + ' V' + (ty - 9 - i * 3) + ' H' + tx + ' V' + ty;
+        if (ty - y < 48 && ty > y) d = 'M' + x + ' ' + y + ' V' + mid + ' H' + tx + ' V' + ty;
+        else d = 'M' + x + ' ' + y + ' v6 H' + rail + ' V' + (ty - 8 - i * 3) + ' H' + tx + ' V' + ty;
         lines += '<path class="wire" d="' + d + '" marker-end="url(#' + marker + ')"/>';
       });
     }
