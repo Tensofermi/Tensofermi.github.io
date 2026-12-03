@@ -1,23 +1,14 @@
-// DeepSeek V4.1 Flash Architecture Atlas — Split-Pane Interactive Engine
 const $ = selector => document.querySelector(selector);
+const state = { mode: 'overview', open: new Set(), encoder: 2, decoder: 20, length: 4096 };
+let routes = [];
 
-const state = {
-  mode: 'overview',
-  length: 4096,
-  encoder: 2,
-  decoder: 20,
-  selected: null,
-  sub: null,
-  op: null,
-  globalOp: null,
-  showAllOps: false,
-  focusWide: false,
-  highlightAtom: null,
-  traceOpen: false,
-  traceIndex: 0
-};
-
-let macroRoutes = [];
+const LENGTH_PRESETS = [
+  { val: 64, label: '64' },
+  { val: 128, label: '128' },
+  { val: 4096, label: '4K' },
+  { val: 65536, label: '64K' },
+  { val: 1048576, label: '1M' }
+];
 
 const paths = {
   text: 'M3 5h18M12 5v14M8 19h8',
@@ -38,90 +29,31 @@ const paths = {
 };
 
 const themes = {
-  text: 'blue', vision: 'mint', embed: 'blue', encoder: 'blue',
-  decoder: 'violet', cache: 'violet', hidden: 'blue', output: 'mint',
-  attention: 'blue', local: 'mint', mhc: 'violet', moe: 'gold',
-  engram: 'pink', indexer: 'violet', replay: 'mint', dspark: 'gold'
+  text: 'blue', vision: 'mint', embed: 'blue', encoder: 'blue', decoder: 'violet',
+  cache: 'violet', output: 'mint', attention: 'blue', local: 'mint', mhc: 'violet',
+  moe: 'gold', engram: 'pink', indexer: 'violet', replay: 'mint', dspark: 'gold'
 };
 
 const titles = {
-  text: '文本嵌入', vision: '视觉编码器', embed: '多模态嵌入',
-  encoder: '因果编码器', hidden: '末层隐状态', kv: '全局 KV 投影',
-  decoder: '因果解码器', output: 'LM Head', attention: 'CSA2 注意力',
-  local: '滑窗注意力', moe: 'DeepSeekMoE', engram: 'Engram 条件记忆',
-  mhc: 'Single-Pass mHC', indexer: '分层索引', replay: 'SWA 有界重放',
-  dspark: 'DSpark 推测解码'
+  text: '文本嵌入', vision: '视觉编码器', embed: '多模态嵌入', encoder: '因果编码器',
+  decoder: '因果解码器', cache: '全局 KV 投影', output: 'LM Head', attention: 'CSA2 注意力',
+  local: '滑窗注意力', moe: 'DeepSeekMoE', engram: 'Engram', mhc: 'Single-Pass mHC',
+  indexer: '分层索引', replay: 'SWA 有界重放', dspark: 'DSpark'
 };
 
 const secondary = {
-  text: 'Token Embedding',
-  vision: 'DeepSeek-ViT · 32L',
-  embed: 'd = 5,120 · 4 路残差',
-  encoder: 'L00–L19 · 20 层',
-  hidden: 'L19 4 路读出',
-  kv: 'L19 → L20 全局 KV',
-  decoder: 'L20–L39 · 20 层',
-  output: '5,120 → 129,280'
+  text: 'Token Embedding', vision: 'DeepSeek-ViT · 32 层', embed: 'd = 5,120',
+  encoder: 'L00–L19 · 20 层', decoder: 'L20–L39 · 20 层', cache: 'L19 输出 → L20',
+  output: '5,120 → 129,280', attention: '局部窗口 + 全局稀疏读取', local: 'window = 128',
+  moe: '共享 × 1 · 路由 6 / 384', engram: '2 / 3 / 4-gram', mhc: '4 路残差流',
+  indexer: '最多 16,384 个候选位置', replay: '末尾 min(N, 128)', dspark: '可选推测解码'
 };
-
-const moduleOps = {
-  text: [['ids', '分词与索引', '文本 → int[B, S]'], ['lookup', '词表查找', '129,280 × 5,120']],
-  vision: [
-    ['patch', '图像分块与投影', '14×14 RGB → 1024'],
-    ['vit', '视觉 Transformer 块', '32 层 · 16 头 × 64 维'],
-    ['unshuffle', '3×3 空间降采样', '1024 → 9216'],
-    ['align', '两层对齐 MLP', '9216 → 5120']
-  ],
-  embed: [['merge', '写入视觉向量', '替换图像槽位'], ['streams', '初始化 4 路残差', '[B,S,5120] → [B,S,4,5120]']],
-  hidden: [['boundary', '四路残差读出', 'L19 末态 → L20 入口']],
-  kv: [
-    ['boundary', '读取编码器边界状态', 'L19 四路读出 + RMSNorm'],
-    ['full1', 'L20 主 KV 投影', '1:1 逐位置 5120 → 512'],
-    ['write', '索引键与主 KV 缓存', 'FP4 量化 · 890 B/tok']
-  ],
-  engram: [
-    ['ngram', '取 n-gram 并哈希', '2 / 3 / 4-gram · 24 头'],
-    ['table', '记忆表查找', '196B 稀疏 FP8 表'],
-    ['inject', '投影与门控注入', '带符号 √ 门控写回 4 路']
-  ],
-  mhc: [
-    ['mix', '按流预测混合系数', '20 轮 Sinkhorn 双随机矩阵'],
-    ['subnorm', '四路读出与归一化', '加权求和 + RMSNorm'],
-    ['post', '混合残差并写回', '旧四路融合 + 外积增量']
-  ],
-  replay: [
-    ['tail', '截取尾部隐藏状态', '末尾 min(N, 128) 位置'],
-    ['replayKV', '重建局部 KV', '逐层恢复 128 滑窗缓存'],
-    ['startDecode', '启动逐 token 生成', '切换至 40 层自回归']
-  ],
-  outputMain: [
-    ['readout', '残差读出与归一化', 'L39 四路读出取末位置'],
-    ['logits', '词表投影', '[B, 5120] × [5120, 129280]'],
-    ['sample', '选择下一 token', '贪心 / 温度采样']
-  ],
-  dspark: [
-    ['draftIn', '融合主干特征', 'L37–L39 三层拼接条件'],
-    ['draftAttention', '草稿块注意力', '3 层 · 主干窗口 + 5 草稿位'],
-    ['draftExpert', '草稿块专家', '共享 1 · 路由 3 / 128'],
-    ['draftNet', '五位置词表与 Markov 头', '基础 logits + 前位修正'],
-    ['conf', '置信度与调度', '预测前缀存活概率'],
-    ['verify', '主模型验证草稿', '保留连续通过前缀']
-  ]
-};
-
-const LENGTH_PRESETS = [
-  { val: 64, label: '64' },
-  { val: 128, label: '128' },
-  { val: 4096, label: '4K' },
-  { val: 65536, label: '64K' },
-  { val: 1048576, label: '1M' }
-];
 
 const layerLabel = n => 'L' + String(n).padStart(2, '0');
-
-function layerMode(i) {
-  return i < 2 ? 'SWA' : config.full.includes(i) ? 'Full' : config.index.includes(i) ? 'Reindex' : 'Reuse';
-}
+const layerMode = i => i < 2 ? 'SWA' : config.full.includes(i) ? 'Full' : config.index.includes(i) ? 'Reindex' : 'Reuse';
+const row = (...parts) => '<div class="row' + (parts.length > 1 ? ' split' : '') + '">' + parts.join('') + '</div>';
+const seq = (...parts) => '<div class="internal">' + parts.join('') + '</div>';
+function line(a, b, alt = false) { routes.push({ a, b, alt }); }
 
 function formatBytes(bytes) {
   if (bytes < 1024) return bytes + ' B';
@@ -130,183 +62,180 @@ function formatBytes(bytes) {
   return (bytes / (1024 * 1024 * 1024)).toFixed(2) + ' GiB';
 }
 
-function globalOpsForLayer(i) {
-  const layer = layerInfo(i);
-  const kind = layerMode(i);
-  const source = layer.rows[0][1];
-  const indices = layer.rows[1][1];
-  const ops = kind === 'Full'
-    ? [[i === 20 ? 'full1' : 'full2', i === 20 ? '生成 1:1 主 KV' : '生成 2:1 压缩主 KV'], ['write', '派生索引键并存储 KV']]
-    : [['reuseKV', '复用 ' + source + ' 的主 KV']];
-  ops.push(kind === 'Reuse' ? ['reuseIdx', '复用 ' + indices + ' 的 Top-512'] : ['idx', '索引打分与 Top-512 选址']);
-  if (i === 20) ops.push(['candidates', '构建 16,384 块级候选池']);
-  return ops;
+function term(id, name, sub = '', style = '') {
+  return '<div class="terminal ' + style + '" data-port="' + id + '"><strong>' + name + '</strong>' + (sub ? '<small>' + sub + '</small>' : '') + '</div>';
 }
 
-function ensureValidSubState() {
-  if (!state.selected) {
-    state.sub = null;
-    state.op = null;
-    state.globalOp = null;
-    return;
-  }
-  if (state.selected === 'vision' && state.mode === 'decode') {
-    state.selected = 'text';
-    state.op = 'ids';
-  }
-  if (state.selected === 'encoder' || state.selected === 'decoder') {
-    const i = state[state.selected];
-    const hasEngram = config.engram.includes(i);
-    const validSubs = ['att', 'moe', 'mhc'];
-    if (hasEngram) validSubs.unshift('engram');
-    if (state.selected === 'decoder') validSubs.push('replay');
-    if (!validSubs.includes(state.sub)) state.sub = 'att';
+function node(id, type, body, sub = secondary[type], title = titles[type]) {
+  const open = state.open.has(id);
+  const traced = window.activeTraceTarget && window.activeTraceTarget() === id;
+  return '<div class="box ' + themes[type] + (open ? ' open' : '') + (traced ? ' traced' : '') + '" data-port="' + id + '">' +
+    '<button type="button" class="cap" data-toggle="' + id + '" aria-expanded="' + open + '">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + (paths[type] || paths.attention) + '"/></svg>' +
+      '<span><b>' + title + '</b><small>' + sub + '</small></span>' +
+      '<span aria-hidden="true" class="mark">' + (open ? '−' : '+') + '</span>' +
+    '</button>' +
+    (open ? '<div class="body">' + body() + '</div>' : '') +
+  '</div>';
+}
 
-    if (state.sub === 'att') {
-      const sparse = i >= 2;
-      const validAttOps = sparse ? ['subnorm', 'q', 'window', 'global', 'weight', 'out'] : ['subnorm', 'q', 'window', 'weight', 'out'];
-      if (!validAttOps.includes(state.op)) state.op = 'q';
-      if (state.op === 'global') {
-        const gOps = globalOpsForLayer(i).map(([k]) => k);
-        if (!gOps.includes(state.globalOp)) state.globalOp = gOps[0];
-      } else {
-        state.globalOp = null;
-      }
-    } else if (state.sub === 'moe') {
-      const validMoeOps = ['subnorm', 'shared', 'router', 'routed', 'scatter'];
-      if (!validMoeOps.includes(state.op)) state.op = 'router';
-      state.globalOp = null;
-    } else if (state.sub === 'engram' || state.sub === 'mhc' || state.sub === 'replay') {
-      const list = moduleOps[state.sub].map(([k]) => k);
-      if (!list.includes(state.op)) state.op = list[0];
-      state.globalOp = null;
+function facts(key) {
+  return '<div class="metrics">' + info[key].rows.map(([k, v]) => '<span>' + k + ' <strong>' + v + '</strong></span>').join('') + '</div>';
+}
+
+const moduleOps = {
+  text: [['ids', '分词与索引'], ['lookup', '词表查找']],
+  vision: [['patch', '图像分块与投影'], ['vit', '单个视觉 Transformer 块', '32 层 · 16 头 × 64 维'], ['unshuffle', '空间降采样'], ['align', '两层 MLP']],
+  embed: [['merge', '写入视觉向量'], ['streams', '初始化 4 路残差']],
+  cache: [['boundary', '读取编码器边界状态'], ['full1', 'L20 主 KV 投影'], ['write', '索引键与主 KV 缓存']],
+  engram: [['ngram', '取 n-gram 并哈希'], ['table', '记忆表查找'], ['inject', '投影与门控注入']],
+  mhc: [['mix', '按流预测系数'], ['subnorm', '混合与归一化'], ['post', '混合残差并写回']],
+  replay: [['tail', '截取尾部隐藏状态'], ['replayKV', '重建局部 KV'], ['startDecode', '生成下一 token']],
+  dspark: [
+    ['draftIn', '融合主干特征'],
+    ['draftAttention', '草稿块注意力', '3 层 · 主干窗口与块内 5 个位置'],
+    ['draftExpert', '草稿块专家', '每层共享 1 个、路由 3 / 128'],
+    ['draftNet', '五位置词表投影与 Markov 头'],
+    ['conf', '置信度与调度'],
+    ['verify', '验证草稿前缀']
+  ]
+};
+
+function basic(id, type) {
+  const note = type === 'cache' ? '890 B/token 是全模型的全局 KV 合计。' : type === 'replay' ? info.replay.note : '';
+  return node(id, type, () => opChain(id, moduleOps[type], type) + (note ? '<p class="caption">' + note + '</p>' : '') + facts(type));
+}
+
+function moe(id) {
+  return node(id, 'moe', () => {
+    const x = id + '-x', router = id + '-router', shared = id + '-shared', routed = id + '-routed', sum = id + '-sum';
+    line(x, shared); line(x, router); line(x, routed); line(router, routed); line(shared, sum); line(routed, sum);
+    return seq(
+      row(opNode(x, 'subnorm', 'moe', '子块输入')),
+      row(opNode(shared, 'shared', 'moe', '共享专家', 'gate / up / down · 每个 token'), opNode(router, 'router', 'moe', '路由器', '5120 × 384 · Top-6')),
+      row(opNode(routed, 'routed', 'moe', '被选中的路由专家', 'gate / up / down · 每个专家自己的权重')),
+      row(opNode(sum, 'scatter', 'moe', '按 token 汇合'))
+    ) + facts('moe');
+  });
+}
+
+function attention(id, i) {
+  const sparse = i >= 2, layer = layerInfo(i), kind = layer.name.split(' · ')[1];
+  const source = layer.rows[0][1], indices = layer.rows[1][1], theme = sparse ? 'attention' : 'local';
+  return node(id, theme, () => {
+    const input = id + '-x', q = id + '-q', w = id + '-s', g = id + '-g', join = id + '-out', project = id + '-proj';
+    line(input, q); line(input, w); line(q, join); line(w, join); line(join, project);
+    const branches = [
+      opNode(q, 'q', theme, '本层查询 Q', '5120 → 1280 → 64 × 512'),
+      opNode(w, 'window', 'local', '局部 KV', '5120 → 512 · 最近 128 个位置')
+    ];
+    if (sparse) {
+      line(input, g, true); line(g, join, true);
+      const ops = kind === 'Full'
+        ? [[i === 20 ? 'full1' : 'full2', '生成主 KV'], ['write', '派生索引键并存储 KV']]
+        : [['reuseKV', '读取 ' + source + ' 的 KV']];
+      ops.push(kind === 'Reuse' ? ['reuseIdx', '读取 ' + indices + ' 的 Top-K'] : ['idx', '索引查询与选址']);
+      if (i === 20) ops.push(['candidates', '为后续层构造候选池']);
+      branches.push(node(g, 'cache', () => opChain(g, ops, 'cache'), 'KV ' + source + ' · 索引 ' + indices, '全局稀疏读取'));
     }
-    return;
-  }
-
-  if (state.selected === 'output') {
-    if (state.sub !== 'dspark') state.sub = 'main';
-    const list = (state.sub === 'dspark' ? moduleOps.dspark : moduleOps.outputMain).map(([k]) => k);
-    if (!list.includes(state.op)) state.op = list[0];
-    state.globalOp = null;
-    return;
-  }
-
-  state.sub = null;
-  state.globalOp = null;
-  const list = (moduleOps[state.selected] || []).map(([k]) => k);
-  if (list.length && !list.includes(state.op)) state.op = list[0];
+    return seq(
+      row(opNode(input, 'subnorm', theme, '注意力输入')),
+      row(...branches),
+      row(opNode(join, 'weight', theme, sparse ? '联合注意力' : '窗口注意力', 'Q × KVᵀ · 归一化 · P × KV')),
+      row(opNode(project, 'out', theme, '分组输出投影', '8 × (4096 → 1024) → 5120'))
+    ) + facts(theme);
+  }, kind + (sparse ? ' · ' + (i < 20 ? '2 : 1' : '1 : 1') : ' · window 128'));
 }
 
-// ── Macro Graph (Left Column) ──────────────────────────────────────────────
-
-function addMacroEdge(a, b, alt = false) {
-  macroRoutes.push({ a, b, alt });
-}
-
-function macroNode(id, type, subText, customTitle) {
-  const isSelected = state.selected === id;
-  const isTraceTarget = state.traceOpen && window.activeTraceNode && window.activeTraceNode() === id;
-  const tone = themes[type] || 'blue';
-  const title = customTitle || titles[id] || titles[type];
-  return '<button type="button" class="m-node ' + tone + (isSelected ? ' is-selected' : '') + (isTraceTarget ? ' is-traced' : '') + '" data-select="' + id + '" data-port="' + id + '" aria-pressed="' + isSelected + '">' +
-    '<span class="m-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + (paths[type] || paths.attention) + '"/></svg></span>' +
-    '<span class="m-text"><b>' + title + '</b><small>' + subText + '</small></span>' +
-    (isTraceTarget ? '<span class="trace-ping" title="当前 Token 所在位置">●</span>' : '<span class="m-arrow" aria-hidden="true">›</span>') +
-  '</button>';
-}
-
-function renderMacroDiagram() {
-  macroRoutes = [];
-  const decode = state.mode === 'decode';
-  const prefill = state.mode === 'prefill';
-
-  const firstRow = decode
-    ? '<div class="m-row">' + macroNode('text', 'text', secondary.text) + '</div>'
-    : '<div class="m-row split">' + macroNode('text', 'text', secondary.text) + macroNode('vision', 'vision', secondary.vision) + '</div>';
-
-  addMacroEdge('text', 'embed');
-  if (!decode) addMacroEdge('vision', 'embed');
-  addMacroEdge('embed', 'encoder');
-  addMacroEdge('encoder', 'hidden');
-  addMacroEdge('encoder', 'kv', true);
-  addMacroEdge('hidden', 'decoder');
-  addMacroEdge('kv', 'decoder', true);
-  addMacroEdge('decoder', 'output');
-  addMacroEdge('output', 'next');
-
-  const encSub = prefill
-    ? state.length.toLocaleString() + ' 位置 · L00–L19'
-    : decode ? '当前 token · L00–L19' : 'L00–L19 · 2:1 压缩 KV';
-
-  const decSub = prefill
-    ? '尾窗 ' + Math.min(state.length, config.window) + ' 位置 · L20–L39'
-    : decode ? '当前 token · L20–L39' : 'L20–L39 · 1:1 全局 KV';
-
-  const html = firstRow +
-    '<div class="m-row">' + macroNode('embed', 'embed', secondary.embed) + '</div>' +
-    '<div class="m-row">' + macroNode('encoder', 'encoder', encSub) + '</div>' +
-    '<div class="m-row split">' +
-      macroNode('hidden', 'encoder', secondary.hidden, '末层隐状态') +
-      macroNode('kv', 'cache', secondary.kv, '全局 KV 投影') +
-    '</div>' +
-    '<div class="m-row">' + macroNode('decoder', 'decoder', decSub) + '</div>' +
-    '<div class="m-row">' + macroNode('output', 'output', secondary.output) + '</div>' +
-    '<div class="m-row"><div class="m-terminal" data-port="next">下一 token</div></div>';
-
-  $('#macro-diagram').innerHTML = html;
-  drawMacroEdges();
-}
-
-function drawMacroEdges() {
-  const canvas = $('#macro-canvas');
-  const svg = $('#macro-edges');
-  if (!canvas || !svg) return;
-  const base = canvas.getBoundingClientRect();
-  if (!base.width) return;
-
-  const ports = new Map(
-    Array.from(canvas.querySelectorAll('[data-port]'), el => [el.dataset.port, el.getBoundingClientRect()])
-  );
-
-  const defs = '<defs>' +
-    '<marker id="m-tip-regular" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" orient="auto"><polygon points="0,0 8,4 0,8 2,4" class="tip-regular"/></marker>' +
-    '<marker id="m-tip-alt" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" orient="auto"><polygon points="0,0 8,4 0,8 2,4" class="tip-alt"/></marker>' +
-    '<marker id="m-tip-hot" viewBox="0 0 8 8" refX="7" refY="4" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" orient="auto"><polygon points="0,0 8,4 0,8 2,4" class="tip-hot"/></marker>' +
-  '</defs>';
-
-  const activeId = state.selected;
-  const markup = macroRoutes.map(({ a, b, alt }) => {
-    const from = ports.get(a);
-    const to = ports.get(b);
-    if (!from || !to) return '';
-    const x1 = from.left + from.width / 2 - base.left;
-    const y1 = from.bottom - base.top;
-    const x2 = to.left + to.width / 2 - base.left;
-    const y2 = to.top - base.top - 1;
-    const mid = (y1 + y2) / 2;
-    const hot = activeId && (a === activeId || b === activeId);
-    const cls = (alt ? 'alt' : '') + (hot ? ' hot' : '');
-    const tip = hot ? 'hot' : (alt ? 'alt' : 'regular');
-    return '<path class="' + cls.trim() + '" marker-end="url(#m-tip-' + tip + ')" d="M ' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + mid + ', ' + x2 + ' ' + mid + ', ' + x2 + ' ' + y2 + '"/>';
+function layerStrip(side, start, current) {
+  const pills = Array.from({ length: 20 }, (_, j) => {
+    const n = start + j;
+    const m = layerMode(n);
+    const hasEngram = config.engram.includes(n);
+    return '<button type="button" class="l-pill m-' + m.toLowerCase() + (n === current ? ' active' : '') + (hasEngram ? ' engram' : '') + '" data-pick="' + side + ':' + n + '" title="' + layerLabel(n) + ' · ' + m + (hasEngram ? ' + Engram' : '') + '">' + String(n).padStart(2, '0') + '</button>';
   }).join('');
-
-  svg.innerHTML = defs + markup;
+  return '<div class="layer-strip-wrap">' +
+    '<div class="layer-strip" role="group" aria-label="20 层稀疏模式速览">' + pills + '</div>' +
+    '<div class="strip-legend"><span><i class="sw swa"></i>SWA</span><span><i class="sw full"></i>Full</span><span><i class="sw reindex"></i>Reindex</span><span><i class="sw reuse"></i>Reuse</span><span><i class="sw eng"></i>Engram</span></div>' +
+  '</div>';
 }
 
-// ── Mode Telemetry & Prefill / Decode Quantitative Bar ────────────────────
+function layerBlock(side) {
+  const i = state[side], start = side === 'encoder' ? 0 : 20, desc = layerInfo(i);
+  const options = Array.from({ length: 20 }, (_, j) => {
+    const n = start + j;
+    return '<option value="' + n + '" ' + (i === n ? 'selected' : '') + '>' + layerInfo(n).name + (config.engram.includes(n) ? ' + Engram' : '') + '</option>';
+  }).join('');
+  const controls = '<div class="controls"><label for="pick-' + side + '">查看层</label>' +
+    '<button type="button" data-step="-1" data-side="' + side + '" aria-label="上一层" ' + (i === start ? 'disabled' : '') + '>‹</button>' +
+    '<select id="pick-' + side + '" data-layer="' + side + '">' + options + '</select>' +
+    '<button type="button" data-step="1" data-side="' + side + '" aria-label="下一层" ' + (i === start + 19 ? 'disabled' : '') + '>›</button>' +
+    '<span class="layer-facts-inline">KV ' + desc.rows[0][1] + ' · 索引 ' + desc.rows[1][1] + '</span></div>';
+  const p = side + '-' + i, a = p + '-att', m = p + '-moe';
+  const components = [];
+  if (config.engram.includes(i)) { components.push(row(basic(p + '-engram', 'engram'))); line(p + '-engram', a); }
+  components.push(row(attention(a, i)), row(moe(m))); line(a, m);
+  return controls + layerStrip(side, start, i) + '<p>' + desc.desc + '</p>' +
+    '<div class="frame"><p>' + layerLabel(i) + ' · 子块计算顺序</p>' + seq(...components) + '</div>' +
+    row(basic(p + '-mhc', 'mhc')) +
+    (side === 'decoder' && state.mode === 'prefill' ? row(basic('replay', 'replay')) : '');
+}
 
-function renderTelemetry() {
-  const tel = $('#mode-telemetry');
-  const bar = $('#prefill-bar');
+function output() {
+  return node('output', 'output', () => {
+    const s = opChain('head', [
+      ['readout', '残差读出与归一化'],
+      ['logits', '词表投影', '[B,5120] × [5120,129280]'],
+      ['sample', '选择下一 token']
+    ], 'output');
+    return s + '<div class="frame"><p>可选生成路径</p>' + row(basic('draft', 'dspark')) + '</div>';
+  });
+}
 
+function stage() {
+  routes = [];
+  const decode = state.mode === 'decode', prefill = state.mode === 'prefill';
+  const first = decode ? row(basic('text', 'text')) : row(basic('text', 'text'), basic('vision', 'vision'));
+  line('text', 'embed'); if (!decode) line('vision', 'embed');
+  line('embed', 'encoder'); line('encoder', 'hidden'); line('encoder', 'kv', true);
+  line('hidden', 'decoder'); line('kv', 'decoder', true); line('decoder', 'output'); line('output', 'next');
+  const enc = prefill ? state.length.toLocaleString() + ' 个位置 · 20 层' : decode ? '当前 token · L00–L19' : secondary.encoder;
+  const dec = prefill ? '末尾 ' + Math.min(state.length, config.window) + ' 个位置 · 20 层' : decode ? '当前 token · L20–L39' : secondary.decoder;
+  return first +
+    row(basic('embed', 'embed')) +
+    row(node('encoder', 'encoder', () => layerBlock('encoder'), enc)) +
+    row(node('hidden', 'encoder', () => opNode('hidden-read', 'boundary', 'encoder', '四路残差读出'), 'L19 → L20 · 4 路残差读出', '末层隐状态'), basic('kv', 'cache')) +
+    row(node('decoder', 'decoder', () => layerBlock('decoder'), dec)) +
+    row(output()) +
+    row(term('next', '下一 token', '', 'end'));
+}
+
+function draw() {
+  const base = $('#canvas').getBoundingClientRect(), edges = $('#edges');
+  if (!base.width) return;
+  const defs = '<defs>' +
+    '<marker id="tip-regular" viewBox="0 0 8 8" refX="7.5" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><polygon points="0,0 8,4 0,8 2,4" class="tip-regular"/></marker>' +
+    '<marker id="tip-alt" viewBox="0 0 8 8" refX="7.5" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><polygon points="0,0 8,4 0,8 2,4" class="tip-alt"/></marker>' +
+  '</defs>';
+  const ports = new Map(Array.from(document.querySelectorAll('[data-port]'), el => [el.dataset.port, el.getBoundingClientRect()]));
+  const markup = routes.map(({ a, b, alt }) => {
+    const from = ports.get(a), to = ports.get(b);
+    if (!from || !to) return '';
+    const x1 = from.left + from.width / 2 - base.left, y1 = from.bottom - base.top;
+    const x2 = to.left + to.width / 2 - base.left, y2 = to.top - base.top - 1, mid = (y1 + y2) / 2;
+    return '<path class="' + (alt ? 'alt' : '') + '" marker-end="url(#tip-' + (alt ? 'alt' : 'regular') + ')" d="M ' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + mid + ', ' + x2 + ' ' + mid + ', ' + x2 + ' ' + y2 + '"/>';
+  }).join('');
+  edges.innerHTML = defs + markup;
+  drawUnitWires();
+}
+
+function renderModeMetrics() {
+  const box = $('#mode-metrics');
   if (state.mode === 'overview') {
-    tel.innerHTML = '<span class="tel-chip">模式：<b>全架构静态图谱</b></span>';
-    bar.hidden = true;
-    bar.innerHTML = '';
+    box.hidden = true;
+    box.innerHTML = '';
     return;
   }
-
   if (state.mode === 'prefill') {
     const N = state.length;
     const tail = Math.min(N, config.window);
@@ -315,533 +244,131 @@ function renderTelemetry() {
     const kvBytes = N * 890;
     const encEntries = Math.floor(N / 2);
     const avgActive = (8 + 8 * (tail / N)).toFixed(1);
-
-    tel.innerHTML = '<span class="tel-chip accent">Prefill <b>' + N.toLocaleString() + '</b> tok · 全局 KV <b>' + formatBytes(kvBytes) + '</b></span>';
-    bar.hidden = false;
-    bar.innerHTML =
-      '<div class="prefill-head">' +
-        '<span class="prefill-title">输入长度 N</span>' +
-        '<div class="len-pills" role="group" aria-label="选择 Prefill 输入长度">' +
-          LENGTH_PRESETS.map(p =>
-            '<button type="button" data-length="' + p.val + '" aria-pressed="' + (p.val === N) + '">' + p.label + '</button>'
-          ).join('') +
-        '</div>' +
-      '</div>' +
-      '<div class="quant-grid">' +
-        '<div class="quant-card"><small>全局 KV 合计</small><strong>' + formatBytes(kvBytes) + '</strong><span>890 B × ' + N.toLocaleString() + '</span></div>' +
-        '<div class="quant-card"><small>解码器尾窗重放</small><strong>' + tail + ' tok</strong><span>占输入 ' + ratioText + '</span></div>' +
-        '<div class="quant-card"><small>编码器压缩 KV</small><strong>' + encEntries.toLocaleString() + ' 条</strong><span>2:1 池化 · 约 ' + avgActive + 'B/tok 激活</span></div>' +
-      '</div>' +
-      '<div class="ratio-track" aria-label="编码器全量与解码器尾窗对比">' +
-        '<div class="ratio-labels"><span>编码器覆盖 100%</span><span>解码器尾窗 ' + ratioText + '</span></div>' +
-        '<div class="ratio-rail"><span class="ratio-fill" style="width:' + Math.max(2, Math.min(100, ratio)) + '%"></span></div>' +
-      '</div>';
+    box.hidden = false;
+    box.innerHTML =
+      '<div class="mm-item"><span>全局 KV 合计</span><strong>' + formatBytes(kvBytes) + '</strong><small>890 B × ' + N.toLocaleString() + '</small></div>' +
+      '<div class="mm-item"><span>解码器尾窗重放</span><strong>' + tail + ' / ' + N.toLocaleString() + '</strong><small>仅覆盖 ' + ratioText + ' · 约 ' + avgActive + 'B/tok 激活</small>' +
+        '<div class="mm-bar"><i style="width:' + Math.max(2, Math.min(100, ratio)) + '%"></i></div></div>' +
+      '<div class="mm-item"><span>编码器 2:1 压缩 KV</span><strong>' + encEntries.toLocaleString() + ' 条</strong><small>L02 / L08 / L14 写入 · FP4 存储</small></div>';
     return;
   }
-
-  // Decode mode
-  tel.innerHTML = '<span class="tel-chip violet">Decode · 每步 40 层 · <b>~16B</b> 激活量</span>';
-  bar.hidden = false;
-  bar.innerHTML =
-    '<div class="quant-grid decode-grid">' +
-      '<div class="quant-card"><small>单步激活参数</small><strong>~16B</strong><span>经过 L00–L39 全层</span></div>' +
-      '<div class="quant-card"><small>局部滑窗上限</small><strong>128 tok</strong><span>环形缓存 FP8</span></div>' +
-      '<div class="quant-card"><small>全局稀疏读取</small><strong>Top-512</strong><span>解码候选池 ≤16,384</span></div>' +
-    '</div>';
+  box.hidden = false;
+  box.innerHTML =
+    '<div class="mm-item"><span>单步计算深度</span><strong>40 层全主干</strong><small>L00–L39 · 每 token 约 16B 激活量</small></div>' +
+    '<div class="mm-item"><span>局部滑窗缓存</span><strong>≤ 128 tokens</strong><small>每层环形覆盖 · FP8</small></div>' +
+    '<div class="mm-item"><span>全局稀疏读取</span><strong>Top-512</strong><small>解码器在 ≤16,384 块级候选池内重选</small></div>';
 }
 
-// ── Inspector Pane (Right Column) ─────────────────────────────────────────
-
-function renderLayerHeatmap(side, start, count, compact) {
-  const activeLayer = state.selected === side ? state[side] : -1;
-  let cells = '';
-  for (let offset = 0; offset < count; offset++) {
-    const idx = start + offset;
-    const mode = layerMode(idx);
-    const engram = config.engram.includes(idx);
-    const cls = 'l-cell mode-' + mode.toLowerCase() + (idx === activeLayer ? ' is-active' : '') + (engram ? ' has-engram' : '');
-    cells += '<button type="button" class="' + cls + '" data-pick-layer="' + side + ':' + idx + '" title="' + layerLabel(idx) + ' · ' + mode + (engram ? ' + Engram' : '') + '">' +
-      '<span>' + String(idx).padStart(2, '0') + '</span>' +
-      (compact ? '' : '<em>' + (mode === 'Reindex' ? 'Re' : mode === 'Reuse' ? 'Ru' : mode) + '</em>') +
-    '</button>';
+function updateDock() {
+  const dock = $('#floating-dock');
+  const show = state.open.size > 0 && window.scrollY > 300;
+  dock.hidden = !show;
+  if (show) {
+    $('#dock-status').textContent = '已展开 ' + state.open.size + ' 个模块';
   }
-  return '<div class="layer-strip' + (compact ? ' compact' : '') + '">' + cells + '</div>';
-}
-
-function renderOverviewWelcome() {
-  return '<div class="welcome-panel">' +
-    '<div class="welcome-hero">' +
-      '<span class="kicker">CAUSAL ENCODER–DECODER · INTERACTIVE ATLAS</span>' +
-      '<h2>从宏观计算图直达可手算的原子算子</h2>' +
-      '<p>DeepSeek V4.1 Flash 将 40 层主干分为 20 层因果编码器（L00–L19）与 20 层因果解码器（L20–L39）。点击左侧任意模块、下方任意层号，或启动 10 步 Token 导览，即可在右侧深入微架构与原生 MathML 算子有向图。</p>' +
-      '<div class="welcome-cta">' +
-        '<button type="button" class="btn-primary" data-action="start-trace">▶ 跟着一个 token 读图（10 步联动）</button>' +
-        '<button type="button" class="btn-ghost" data-jump="encoder:2:att:q">从 L02 CSA2 注意力看起</button>' +
-      '</div>' +
-    '</div>' +
-
-    '<section class="card-block">' +
-      '<div class="block-head">' +
-        '<div><h3>40 层稀疏注意力与 Engram 全景分布</h3><p>点击任意层号直接跳转至该层微架构（L01、L14 含 Engram 条件记忆）</p></div>' +
-        '<div class="heat-legend">' +
-          '<span><i class="swatch swa"></i>SWA 滑窗</span>' +
-          '<span><i class="swatch full"></i>Full 主KV+索引</span>' +
-          '<span><i class="swatch reindex"></i>Reindex 重选</span>' +
-          '<span><i class="swatch reuse"></i>Reuse 复用</span>' +
-          '<span><i class="swatch engram"></i>Engram</span>' +
-        '</div>' +
-      '</div>' +
-      '<div class="heatmap-group">' +
-        '<div class="heatmap-row"><span class="hm-label">编码器 L00–L19<small>2:1 全局 KV</small></span>' + renderLayerHeatmap('encoder', 0, 20, false) + '</div>' +
-        '<div class="heatmap-row"><span class="hm-label">解码器 L20–L39<small>1:1 + 分层索引</small></span>' + renderLayerHeatmap('decoder', 20, 20, false) + '</div>' +
-      '</div>' +
-    '</section>' +
-
-    '<section class="card-block">' +
-      '<div class="block-head"><div><h3>六大核心机制直达</h3><p>直接展开关键创新模块的内部算子有向图与缩维手算矩阵</p></div></div>' +
-      '<div class="shortcut-grid">' +
-        '<button type="button" class="shortcut-card blue" data-jump="encoder:2:att:global">' +
-          '<span class="sc-tag">CSA2 · L02 / L08 / L14</span>' +
-          '<strong>编码器 2:1 压缩全局 KV</strong>' +
-          '<p>相邻两位置逐通道门控池化，量化至 FP4 存储，全局缓存低至 890 B/tok。</p>' +
-        '</button>' +
-        '<button type="button" class="shortcut-card violet" data-jump="decoder:20:att:global:candidates">' +
-          '<span class="sc-tag">HIERARCHICAL INDEX · L20</span>' +
-          '<strong>解码器分层稀疏索引</strong>' +
-          '<p>L20 筛出 Top-2048 块（16,384 位置候选池），L24/28/32/36 仅在池内重选 Top-512。</p>' +
-        '</button>' +
-        '<button type="button" class="shortcut-card violet" data-jump="encoder:2:mhc:mix">' +
-          '<span class="sc-tag">RESIDUAL · 4 STREAMS</span>' +
-          '<strong>Single-Pass mHC 四路残差</strong>' +
-          '<p>每个 token 维护 4 条 5120 维残差流，经 20 轮 Sinkhorn 双随机矩阵动态混合。</p>' +
-        '</button>' +
-        '<button type="button" class="shortcut-card pink" data-jump="encoder:14:engram:ngram">' +
-          '<span class="sc-tag">MEMORY · 196B PARAMS</span>' +
-          '<strong>Engram 条件记忆注入</strong>' +
-          '<p>在 L01 与 L14 沿 2/3/4-gram 多头哈希查表，由当前隐状态带符号 √ 门控写回。</p>' +
-        '</button>' +
-        '<button type="button" class="shortcut-card gold" data-jump="encoder:2:moe:router">' +
-          '<span class="sc-tag">DEEPSEEKMOE · 6 / 384</span>' +
-          '<strong>共享 + 路由专家混合</strong>' +
-          '<p>每层 1 个共享专家 + 384 选 6 路由专家，Softplus 平方根打分并按 1.5 权重归一化。</p>' +
-        '</button>' +
-        '<button type="button" class="shortcut-card gold" data-jump="output:dspark:draftNet">' +
-          '<span class="sc-tag">SPECULATIVE · 5 TOKENS</span>' +
-          '<strong>DSpark 推测解码</strong>' +
-          '<p>三层轻量草稿网络结合 Markov 头一次预测 5 个草稿位，按置信度动态决定验证前缀。</p>' +
-        '</button>' +
-      '</div>' +
-    '</section>' +
-  '</div>';
-}
-
-function renderBreadcrumb(crumbs) {
-  return '<div class="inspector-topbar">' +
-    '<nav class="breadcrumbs" aria-label="当前路径">' +
-      crumbs.map((c, idx) => {
-        const last = idx === crumbs.length - 1;
-        if (last) return '<span class="crumb current">' + htmlEscape(c.label) + '</span>';
-        return '<button type="button" class="crumb" data-crumb="' + htmlEscape(c.action) + '">' + htmlEscape(c.label) + '</button><span class="crumb-sep" aria-hidden="true">›</span>';
-      }).join('') +
-    '</nav>' +
-    '<div class="inspector-tools">' +
-      '<button type="button" class="mini-btn quiet" id="toggle-all-ops" aria-pressed="' + state.showAllOps + '" title="在当前子块中切换单步聚焦或全部展开">' + (state.showAllOps ? '单步聚焦' : '展开全部算子') + '</button>' +
-      '<button type="button" class="mini-btn quiet hide-mobile" id="toggle-wide" aria-pressed="' + state.focusWide + '" title="切换全宽专注阅读模式">' + (state.focusWide ? '显示左侧主图' : '全宽阅读') + '</button>' +
-    '</div>' +
-  '</div>';
-}
-
-function renderFactPills(rows) {
-  if (!rows || !rows.length) return '';
-  return '<div class="fact-pills">' + rows.map(([k, v]) => '<span>' + htmlEscape(k) + ' <strong>' + htmlEscape(v) + '</strong></span>').join('') + '</div>';
-}
-
-function renderOpTabs(items, activeKey, tone, isGlobal = false) {
-  const attr = isGlobal ? 'data-global-op' : 'data-op';
-  return '<div class="op-rail" role="tablist">' +
-    items.map(([key, label, sub], idx) => {
-      const active = key === activeKey;
-      const stepNo = String(idx + 1).padStart(2, '0');
-      return (idx ? '<span class="rail-arrow" aria-hidden="true">→</span>' : '') +
-        '<button type="button" role="tab" class="op-pill ' + tone + (active ? ' is-active' : '') + '" ' + attr + '="' + key + '" aria-selected="' + active + '">' +
-          '<span class="op-pill-num">' + stepNo + '</span>' +
-          '<span class="op-pill-text"><b>' + htmlEscape(label) + '</b>' + (sub ? '<small>' + htmlEscape(sub) + '</small>' : '') + '</span>' +
-        '</button>';
-    }).join('') +
-  '</div>';
-}
-
-function renderAttentionTopology(i) {
-  const sparse = i >= 2;
-  const layer = layerInfo(i);
-  const kind = layerMode(i);
-  const source = layer.rows[0][1];
-  const indices = layer.rows[1][1];
-  const theme = sparse ? 'blue' : 'mint';
-  const btn = (key, title, sub, tone) =>
-    '<button type="button" class="topo-node ' + tone + (state.op === key ? ' is-active' : '') + '" data-op="' + key + '" aria-pressed="' + (state.op === key) + '">' +
-      '<b>' + title + '</b><small>' + sub + '</small>' +
-    '</button>';
-
-  const branches = [
-    btn('q', '本层查询 Q', '5120 → 1280 → 64×512', theme),
-    btn('window', '局部 KV', '最近 128 位置 · FP8', 'mint')
-  ];
-  if (sparse) {
-    branches.push(btn('global', '全局稀疏读取', 'KV ' + source + ' · 索引 ' + indices + ' (' + kind + ')', 'violet'));
-  }
-
-  return '<div class="topo-box">' +
-    '<div class="topo-label">注意力子块内部计算拓扑（点击任一环节检视原子算子）</div>' +
-    '<div class="topo-flow">' +
-      '<div class="topo-row">' + btn('subnorm', '注意力输入', '4 路残差读出 + RMSNorm', theme) + '</div>' +
-      '<div class="topo-down" aria-hidden="true">↓ 分支并行</div>' +
-      '<div class="topo-row branches">' + branches.join('') + '</div>' +
-      '<div class="topo-down" aria-hidden="true">↓ 汇合计算</div>' +
-      '<div class="topo-row">' + btn('weight', sparse ? '联合注意力' : '窗口注意力', 'Q × KVᵀ · 带 sink Softmax · P × KV', theme) + '</div>' +
-      '<div class="topo-down" aria-hidden="true">↓</div>' +
-      '<div class="topo-row">' + btn('out', '分组输出投影', '8 × (4096 → 1024) → 5120', theme) + '</div>' +
-    '</div>' +
-  '</div>';
-}
-
-function renderMoeTopology() {
-  const btn = (key, title, sub, tone) =>
-    '<button type="button" class="topo-node ' + tone + (state.op === key ? ' is-active' : '') + '" data-op="' + key + '" aria-pressed="' + (state.op === key) + '">' +
-      '<b>' + title + '</b><small>' + sub + '</small>' +
-    '</button>';
-
-  return '<div class="topo-box">' +
-    '<div class="topo-label">DeepSeekMoE 内部计算拓扑（点击任一环节检视原子算子）</div>' +
-    '<div class="topo-flow">' +
-      '<div class="topo-row">' + btn('subnorm', '子块输入', '4 路残差读出 + RMSNorm', 'gold') + '</div>' +
-      '<div class="topo-down" aria-hidden="true">↓ 共享与路由并行</div>' +
-      '<div class="topo-row branches">' +
-        btn('shared', '共享专家 × 1', 'gate / up / down · 全 token', 'gold') +
-        '<div class="topo-chain">' +
-          btn('router', '路由器', '5120 × 384 · Top-6', 'gold') +
-          '<span class="topo-down inline" aria-hidden="true">↓ 分配 token</span>' +
-          btn('routed', '被选中的 6 个路由专家', '独立 SwiGLU × 路由权重', 'gold') +
-        '</div>' +
-      '</div>' +
-      '<div class="topo-down" aria-hidden="true">↓ Scatter-add</div>' +
-      '<div class="topo-row">' + btn('scatter', '按 token 汇合', '共享专家 + 6 路路由贡献相加', 'gold') + '</div>' +
-    '</div>' +
-  '</div>';
-}
-
-function renderLayerInspector(side) {
-  const i = state[side];
-  const start = side === 'encoder' ? 0 : 20;
-  const desc = layerInfo(i);
-  const mode = layerMode(i);
-  const hasEngram = config.engram.includes(i);
-  const sparse = i >= 2;
-  const sideTitle = side === 'encoder' ? '因果编码器' : '因果解码器';
-  const sideTheme = themes[side];
-
-  const subItems = [];
-  if (hasEngram) subItems.push({ id: 'engram', title: 'Engram 条件记忆', sub: '2/3/4-gram 查表', tone: 'pink' });
-  subItems.push({ id: 'att', title: sparse ? 'CSA2 注意力' : '滑窗注意力', sub: mode + (sparse ? (i < 20 ? ' · 2:1' : ' · 1:1') : ' · win 128'), tone: sparse ? 'blue' : 'mint' });
-  subItems.push({ id: 'moe', title: 'DeepSeekMoE', sub: '共享 1 + 路由 6/384', tone: 'gold' });
-  subItems.push({ id: 'mhc', title: 'Single-Pass mHC', sub: '4 路残差读写', tone: 'violet' });
-  if (side === 'decoder') subItems.push({ id: 'replay', title: 'SWA 有界重放', sub: state.mode === 'prefill' ? 'Prefill 尾窗激活' : 'Prefill 尾窗机制', tone: 'mint' });
-
-  const activeSubObj = subItems.find(s => s.id === state.sub) || subItems[0];
-  const crumbs = [
-    { label: '全模型', action: 'home' },
-    { label: sideTitle, action: 'none' },
-    { label: layerLabel(i) + ' (' + mode + ')', action: 'none' },
-    { label: activeSubObj.title, action: 'none' }
-  ];
-
-  // Layer selector bar + 20-layer heatmap
-  const options = Array.from({ length: 20 }, (_, j) => {
-    const n = start + j;
-    return '<option value="' + n + '"' + (i === n ? ' selected' : '') + '>' + layerInfo(n).name + (config.engram.includes(n) ? ' + Engram' : '') + '</option>';
-  }).join('');
-
-  const layerHeader =
-    '<section class="inspector-hero ' + sideTheme + '">' +
-      '<div class="hero-row">' +
-        '<div>' +
-          '<span class="kicker">' + desc.tag + '</span>' +
-          '<h2>' + sideTitle + ' · ' + layerLabel(i) + ' <span class="mode-badge mode-' + mode.toLowerCase() + '">' + mode + '</span>' + (hasEngram ? '<span class="mode-badge mode-engram">Engram</span>' : '') + '</h2>' +
-          '<p>' + htmlEscape(desc.desc) + '</p>' +
-        '</div>' +
-        '<div class="layer-stepper">' +
-          '<button type="button" class="step-btn" data-layer-step="' + side + ':-1" aria-label="上一层"' + (i === start ? ' disabled' : '') + '>‹</button>' +
-          '<select id="pick-' + side + '" data-layer-select="' + side + '" aria-label="选择层号">' + options + '</select>' +
-          '<button type="button" class="step-btn" data-layer-step="' + side + ':1" aria-label="下一层"' + (i === start + 19 ? ' disabled' : '') + '>›</button>' +
-        '</div>' +
-      '</div>' +
-      renderLayerHeatmap(side, start, 20, true) +
-      renderFactPills(desc.rows) +
-    '</section>';
-
-  // Sub-block selector strip
-  const subStrip =
-    '<div class="subblock-strip" role="tablist" aria-label="本层子块">' +
-      subItems.map((s, idx) =>
-        '<button type="button" role="tab" class="sub-tab ' + s.tone + (state.sub === s.id ? ' is-active' : '') + '" data-sub="' + s.id + '" aria-selected="' + (state.sub === s.id) + '">' +
-          '<span class="sub-idx">' + (idx + 1) + '</span>' +
-          '<span><b>' + s.title + '</b><small>' + s.sub + '</small></span>' +
-        '</button>'
-      ).join('') +
-    '</div>';
-
-  // Sub-block body + atomic DAG
-  let bodyHtml = '';
-  const portPrefix = side + '-' + i + '-' + state.sub;
-
-  if (state.sub === 'att') {
-    const attTheme = sparse ? 'attention' : 'local';
-    bodyHtml += renderAttentionTopology(i);
-    if (state.showAllOps) {
-      const attAll = [
-        ['subnorm', '注意力输入', attTheme],
-        ['q', '本层查询 Q', attTheme],
-        ['window', '局部 KV', 'local']
-      ];
-      if (sparse) {
-        globalOpsForLayer(i).forEach(([k, label]) => attAll.push([k, '全局稀疏 · ' + label, 'cache']));
-      }
-      attAll.push(['weight', sparse ? '联合注意力' : '窗口注意力', attTheme]);
-      attAll.push(['out', '分组输出投影', attTheme]);
-      bodyHtml += '<div class="dag-stack">' + attAll.map(([k, title, th]) =>
-        renderFlow(portPrefix + '-' + k, k, th, title, { highlightAtom: state.highlightAtom })
-      ).join('') + '</div>';
-    } else if (state.op === 'global' && sparse) {
-      const gOps = globalOpsForLayer(i);
-      const activeG = gOps.find(([k]) => k === state.globalOp) || gOps[0];
-      bodyHtml += '<div class="sub-rail-wrap"><div class="sub-rail-title">全局稀疏读取内部步骤（' + mode + ' 层）</div>' +
-        renderOpTabs(gOps, activeG[0], 'violet', true) + '</div>' +
-        renderFlow(portPrefix + '-g-' + activeG[0], activeG[0], 'cache', activeG[1], { highlightAtom: state.highlightAtom });
-    } else {
-      const labelMap = { subnorm: '注意力输入', q: '本层查询 Q', window: '局部 KV', weight: sparse ? '联合注意力' : '窗口注意力', out: '分组输出投影' };
-      const opTheme = state.op === 'window' ? 'local' : attTheme;
-      bodyHtml += renderFlow(portPrefix + '-' + state.op, state.op, opTheme, labelMap[state.op], { highlightAtom: state.highlightAtom });
-    }
-    bodyHtml += renderFactPills(info[attTheme].rows);
-  } else if (state.sub === 'moe') {
-    bodyHtml += renderMoeTopology();
-    if (state.showAllOps) {
-      const moeAll = [['subnorm', '子块输入'], ['shared', '共享专家'], ['router', '路由器'], ['routed', '被选中的路由专家'], ['scatter', '按 token 汇合']];
-      bodyHtml += '<div class="dag-stack">' + moeAll.map(([k, title]) =>
-        renderFlow(portPrefix + '-' + k, k, 'moe', title, { highlightAtom: state.highlightAtom })
-      ).join('') + '</div>';
-    } else {
-      const labelMap = { subnorm: '子块输入', shared: '共享专家', router: '路由器', routed: '被选中的路由专家', scatter: '按 token 汇合' };
-      bodyHtml += renderFlow(portPrefix + '-' + state.op, state.op, 'moe', labelMap[state.op], { highlightAtom: state.highlightAtom });
-    }
-    bodyHtml += renderFactPills(info.moe.rows);
-  } else {
-    // engram | mhc | replay
-    const items = moduleOps[state.sub];
-    const tone = themes[state.sub];
-    const meta = info[state.sub];
-    bodyHtml += '<div class="sub-summary"><p>' + htmlEscape(meta.desc) + (meta.note ? ' ' + htmlEscape(meta.note) : '') + '</p>' + renderFactPills(meta.rows) + '</div>';
-    if (state.showAllOps) {
-      bodyHtml += '<div class="dag-stack">' + items.map(([k, title]) =>
-        renderFlow(portPrefix + '-' + k, k, state.sub, title, { highlightAtom: state.highlightAtom })
-      ).join('') + '</div>';
-    } else {
-      const activeItem = items.find(([k]) => k === state.op) || items[0];
-      bodyHtml += renderOpTabs(items, activeItem[0], tone, false) +
-        renderFlow(portPrefix + '-' + activeItem[0], activeItem[0], state.sub, activeItem[1], { highlightAtom: state.highlightAtom });
-    }
-  }
-
-  return renderBreadcrumb(crumbs) + layerHeader + subStrip + '<div class="inspector-body">' + bodyHtml + '</div>';
-}
-
-function renderOutputInspector() {
-  const isDraft = state.sub === 'dspark';
-  const items = isDraft ? moduleOps.dspark : moduleOps.outputMain;
-  const meta = isDraft ? info.dspark : info.output;
-  const tone = isDraft ? 'gold' : 'mint';
-  const crumbs = [
-    { label: '全模型', action: 'home' },
-    { label: 'LM Head', action: 'none' },
-    { label: isDraft ? 'DSpark 推测解码' : '主词表输出路径', action: 'none' }
-  ];
-
-  const header =
-    '<section class="inspector-hero ' + tone + '">' +
-      '<span class="kicker">' + meta.tag + '</span>' +
-      '<h2>' + (isDraft ? 'DSpark 推测解码' : 'LM Head · 语言模型输出头') + '</h2>' +
-      '<p>' + htmlEscape(meta.desc) + '</p>' +
-      renderFactPills(meta.rows) +
-    '</section>' +
-    '<div class="subblock-strip" role="tablist">' +
-      '<button type="button" role="tab" class="sub-tab mint' + (!isDraft ? ' is-active' : '') + '" data-sub="main" aria-selected="' + (!isDraft) + '">' +
-        '<span class="sub-idx">1</span><span><b>标准输出路径</b><small>末位置读出 → 词表投影 → 采样</small></span>' +
-      '</button>' +
-      '<button type="button" role="tab" class="sub-tab gold' + (isDraft ? ' is-active' : '') + '" data-sub="dspark" aria-selected="' + isDraft + '">' +
-        '<span class="sub-idx">⚡</span><span><b>可选：DSpark 推测解码</b><small>3 层草稿网络 · 一次 5 位置</small></span>' +
-      '</button>' +
-    '</div>';
-
-  const activeItem = items.find(([k]) => k === state.op) || items[0];
-  const body = state.showAllOps
-    ? '<div class="dag-stack">' + items.map(([k, title]) => renderFlow('output-' + k, k, isDraft ? 'dspark' : 'output', title, { highlightAtom: state.highlightAtom })).join('') + '</div>'
-    : renderOpTabs(items, activeItem[0], tone, false) +
-      renderFlow('output-' + activeItem[0], activeItem[0], isDraft ? 'dspark' : 'output', activeItem[1], { highlightAtom: state.highlightAtom });
-
-  return renderBreadcrumb(crumbs) + header + '<div class="inspector-body">' + body + '</div>';
-}
-
-function renderSimpleInspector(id) {
-  const infoKey = id === 'kv' ? 'cache' : id === 'hidden' ? 'encoder' : id;
-  const meta = info[infoKey];
-  const items = moduleOps[id] || [];
-  const tone = themes[id] || 'blue';
-  const crumbs = [
-    { label: '全模型', action: 'home' },
-    { label: titles[id], action: 'none' }
-  ];
-
-  const descText = id === 'hidden'
-    ? '编码器 L19 结束后的四路残差边界表示。一方面直接传入 L20 延续残差流，另一方面经加权读出与 RMSNorm 生成 L20 的全局主 KV。'
-    : meta.desc;
-
-  const extraNote = id === 'kv' ? '<p class="inline-callout">注：890 B/token 是全模型编码器（2:1）与解码器（1:1）全局 KV 的总计，1M 上下文约 890 MiB。</p>' : '';
-
-  const header =
-    '<section class="inspector-hero ' + tone + '">' +
-      '<span class="kicker">' + meta.tag + '</span>' +
-      '<h2>' + titles[id] + '</h2>' +
-      '<p>' + htmlEscape(descText) + '</p>' +
-      extraNote +
-      renderFactPills(meta.rows) +
-    '</section>';
-
-  const activeItem = items.find(([k]) => k === state.op) || items[0];
-  const body = state.showAllOps
-    ? '<div class="dag-stack">' + items.map(([k, title]) => renderFlow(id + '-' + k, k, id, title, { highlightAtom: state.highlightAtom })).join('') + '</div>'
-    : (items.length > 1 ? renderOpTabs(items, activeItem[0], tone, false) : '') +
-      renderFlow(id + '-' + activeItem[0], activeItem[0], id, activeItem[1], { highlightAtom: state.highlightAtom });
-
-  return renderBreadcrumb(crumbs) + header + '<div class="inspector-body">' + body + '</div>';
-}
-
-function renderInspector() {
-  const box = $('#inspector-content');
-  if (!state.selected) {
-    box.innerHTML = renderOverviewWelcome();
-    return;
-  }
-  if (state.selected === 'encoder' || state.selected === 'decoder') {
-    box.innerHTML = renderLayerInspector(state.selected);
-  } else if (state.selected === 'output') {
-    box.innerHTML = renderOutputInspector();
-  } else {
-    box.innerHTML = renderSimpleInspector(state.selected);
-  }
-}
-
-// ── URL Hash State Persistence ────────────────────────────────────────────
-
-function serializeState() {
-  const p = new URLSearchParams();
-  if (state.mode !== 'overview') p.set('mode', state.mode);
-  if (state.mode === 'prefill' && state.length !== 4096) p.set('len', String(state.length));
-  if (state.selected) p.set('node', state.selected);
-  if (state.selected === 'encoder' && state.encoder !== 2) p.set('enc', String(state.encoder));
-  if (state.selected === 'decoder' && state.decoder !== 20) p.set('dec', String(state.decoder));
-  if (state.sub) p.set('sub', state.sub);
-  if (state.op) p.set('op', state.op);
-  if (state.globalOp) p.set('gop', state.globalOp);
-  if (state.traceOpen) p.set('trace', String(state.traceIndex));
-  const str = p.toString();
-  return str ? '#' + str : '';
 }
 
 function syncHash() {
-  const next = serializeState();
+  const p = new URLSearchParams();
+  if (state.mode !== 'overview') p.set('mode', state.mode);
+  if (state.mode === 'prefill' && state.length !== 4096) p.set('len', String(state.length));
+  if (state.encoder !== 2) p.set('enc', String(state.encoder));
+  if (state.decoder !== 20) p.set('dec', String(state.decoder));
+  if (state.open.size) p.set('open', [...state.open].join(','));
+  const next = p.toString() ? '#' + p.toString() : '';
   if (window.location.hash !== next) {
-    try {
-      history.replaceState(null, '', next || window.location.pathname + window.location.search);
-    } catch (e) {}
+    try { history.replaceState(null, '', next || window.location.pathname + window.location.search); } catch (e) {}
   }
 }
 
-function loadFromHash() {
+function loadHash() {
   const raw = window.location.hash.replace(/^#/, '');
   if (!raw) return;
   const p = new URLSearchParams(raw);
   const mode = p.get('mode');
   if (['overview', 'prefill', 'decode'].includes(mode)) state.mode = mode;
-  const len = Number(p.get('len'));
-  if (LENGTH_PRESETS.some(x => x.val === len)) state.length = len;
-  const enc = Number(p.get('enc'));
-  if (Number.isInteger(enc) && enc >= 0 && enc <= 19) state.encoder = enc;
-  const dec = Number(p.get('dec'));
-  if (Number.isInteger(dec) && dec >= 20 && dec <= 39) state.decoder = dec;
-  const node = p.get('node');
-  if (['text', 'vision', 'embed', 'encoder', 'hidden', 'kv', 'decoder', 'output'].includes(node)) state.selected = node;
-  if (p.get('sub')) state.sub = p.get('sub');
-  if (p.get('op')) state.op = p.get('op');
-  if (p.get('gop')) state.globalOp = p.get('gop');
-  if (p.has('trace')) {
-    const t = Number(p.get('trace'));
-    if (Number.isInteger(t) && t >= 0 && t < 10) {
-      state.traceOpen = true;
-      state.traceIndex = t;
-    }
+  if (p.has('len')) {
+    const len = Number(p.get('len'));
+    if (LENGTH_PRESETS.some(x => x.val === len)) state.length = len;
+  }
+  if (p.has('enc')) {
+    const enc = Number(p.get('enc'));
+    if (Number.isInteger(enc) && enc >= 0 && enc <= 19) state.encoder = enc;
+  }
+  if (p.has('dec')) {
+    const dec = Number(p.get('dec'));
+    if (Number.isInteger(dec) && dec >= 20 && dec <= 39) state.decoder = dec;
+  }
+  const open = p.get('open');
+  if (open) {
+    state.open.clear();
+    open.split(',').filter(Boolean).forEach(id => state.open.add(id));
   }
 }
 
-// ── Main Render Orchestrator ──────────────────────────────────────────────
-
-function render(options = {}) {
-  ensureValidSubState();
-
-  document.querySelectorAll('[data-mode]').forEach(el => {
-    el.setAttribute('aria-pressed', String(el.dataset.mode === state.mode));
-  });
-
-  const ws = $('#workspace');
-  ws.classList.toggle('is-wide', state.focusWide && Boolean(state.selected));
-
-  $('#map-title').textContent = {
-    overview: '模型计算图',
-    prefill: 'Prefill · 预填充路径',
-    decode: 'Decode · 逐步生成路径'
+function render() {
+  document.querySelectorAll('[data-mode]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.mode === state.mode)));
+  $('#reset').disabled = !state.open.size;
+  $('#title').textContent = { overview: '模型计算图', prefill: 'Prefill · 预填充', decode: 'Decode · 逐步生成' }[state.mode];
+  $('#guide').textContent = {
+    overview: '点击任意节点即可在原位展开完整算子图。每个卡片对应一步原子运算，箭头指向使用该结果的下一步。',
+    prefill: '编码器处理完整输入序列，解码器仅重放末尾滑窗（≤ 128 位置）。',
+    decode: '新 token 依次经过全部 40 层并追加缓存，最后从词表中选择下一个 token。'
   }[state.mode];
-
-  $('#map-guide').textContent = {
-    overview: '点击任意节点，右侧立即展开微架构与原子算子图。',
-    prefill: '编码器处理完整序列，解码器仅重放末尾滑窗。',
-    decode: '新 token 依次经过全部 40 层并追加缓存。'
-  }[state.mode];
-
-  $('#clear-selection').hidden = !state.selected;
-  $('#toggle-trace').setAttribute('aria-expanded', String(state.traceOpen));
-  $('#toggle-trace').classList.toggle('is-active', state.traceOpen);
-
-  renderTelemetry();
-  renderMacroDiagram();
-  renderInspector();
-  if (window.renderTraceUI) window.renderTraceUI();
+  $('#phase').innerHTML = state.mode === 'prefill'
+    ? '<div class="len-group" role="group" aria-label="输入长度"><span>输入长度</span>' +
+        LENGTH_PRESETS.map(p => '<button type="button" data-length="' + p.val + '" aria-pressed="' + (p.val === state.length) + '">' + p.label + '</button>').join('') +
+      '</div>'
+    : '';
+  renderModeMetrics();
+  $('#diagram').innerHTML = stage();
+  draw();
+  updateDock();
   syncHash();
-
-  requestAnimationFrame(() => {
-    drawMacroEdges();
-    drawUnitWires();
-    if (options.scrollToAtom) {
-      const target = document.getElementById(options.scrollToAtom);
-      if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        pulseHighlight(target);
-      }
-    } else if (options.scrollInspector && window.innerWidth < 1080) {
-      $('#inspector-pane').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  });
 }
 
-// ── Theme Toggle (Synced with main site `site-theme`) ─────────────────────
+let motionFrame;
+function movingNodes(anchor) {
+  const scope = anchor.closest('.internal') || document.querySelector('#diagram');
+  return Array.from(scope.querySelectorAll(':scope > .row > [data-port]'));
+}
+
+function easeRelayout(anchor, old) {
+  if (document.querySelector('#diagram .unit-graph')) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const animations = [];
+  for (const n of movingNodes(anchor)) {
+    const before = old.get(n.dataset.port);
+    if (!before) continue;
+    const after = n.getBoundingClientRect(), dx = before.left - after.left, dy = before.top - after.top;
+    if (Math.abs(dx) + Math.abs(dy) < 2 || Math.abs(dy) > 80) continue;
+    animations.push(n.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { transform: 'translate(0,0)' }], { duration: 210, easing: 'ease-out' }));
+  }
+  cancelAnimationFrame(motionFrame);
+  const tick = () => { draw(); if (animations.some(a => a.playState === 'running' || a.pending)) motionFrame = requestAnimationFrame(tick); };
+  tick();
+}
+
+function keepPlace(anchor, selector, mutate) {
+  const old = new Map(movingNodes(anchor).map(n => [n.dataset.port, n.getBoundingClientRect()]));
+  const y = anchor.getBoundingClientRect().top;
+  mutate(); render();
+  const next = document.querySelector(selector);
+  if (next) {
+    const newY = next.getBoundingClientRect().top;
+    window.scrollBy(0, newY - y);
+    next.focus({ preventScroll: true });
+    easeRelayout(next, old);
+  }
+}
+
+function toggle(el) {
+  const id = el.dataset.toggle;
+  keepPlace(el, '[data-toggle="' + id + '"]', () => {
+    if (state.open.has(id)) state.open.delete(id);
+    else state.open.add(id);
+  });
+}
 
 function toggleTheme() {
   const isDark = document.documentElement.dataset.theme === 'dark';
@@ -849,152 +376,41 @@ function toggleTheme() {
   if (next === 'dark') document.documentElement.dataset.theme = 'dark';
   else delete document.documentElement.dataset.theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', next === 'dark' ? '#0e131d' : '#f8fafd');
+  if (meta) meta.setAttribute('content', next === 'dark' ? '#111622' : '#fbfcfe');
   try { localStorage.setItem('site-theme', next); } catch (e) {}
 }
 
-// ── Global Event Delegation ───────────────────────────────────────────────
+function resetAll() {
+  state.open.clear();
+  examples.clear();
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  const first = document.querySelector('[data-toggle]');
+  if (first) first.focus({ preventScroll: true });
+}
 
 document.addEventListener('click', e => {
-  const modeBtn = e.target.closest('[data-mode]');
-  if (modeBtn) {
-    state.mode = modeBtn.dataset.mode;
-    state.highlightAtom = null;
-    render();
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.toggle) { toggle(b); return; }
+  if (b.dataset.mode) { state.mode = b.dataset.mode; render(); window.scrollTo(0, 0); return; }
+  if (b.dataset.length) { state.length = Number(b.dataset.length); render(); return; }
+  if (b.dataset.step) { const s = b.dataset.side; keepPlace(b, '#pick-' + s, () => { state[s] += Number(b.dataset.step); }); return; }
+  if (b.dataset.pick) {
+    const [s, n] = b.dataset.pick.split(':');
+    keepPlace(b, '#pick-' + s, () => { state[s] = Number(n); });
     return;
   }
-
-  const lenBtn = e.target.closest('[data-length]');
-  if (lenBtn) {
-    state.length = Number(lenBtn.dataset.length);
-    render();
-    return;
-  }
-
-  const selBtn = e.target.closest('[data-select]');
-  if (selBtn) {
-    const id = selBtn.dataset.select;
-    if (state.selected !== id) {
-      state.selected = id;
-      state.sub = null;
-      state.op = null;
-      state.globalOp = null;
-      state.highlightAtom = null;
-    }
-    render({ scrollInspector: true });
-    return;
-  }
-
-  const pickLayer = e.target.closest('[data-pick-layer]');
-  if (pickLayer) {
-    const [side, idxStr] = pickLayer.dataset.pickLayer.split(':');
-    state.selected = side;
-    state[side] = Number(idxStr);
-    state.highlightAtom = null;
-    render({ scrollInspector: true });
-    return;
-  }
-
-  const stepBtn = e.target.closest('[data-layer-step]');
-  if (stepBtn) {
-    const [side, deltaStr] = stepBtn.dataset.layerStep.split(':');
-    state[side] += Number(deltaStr);
-    state.highlightAtom = null;
-    render();
-    return;
-  }
-
-  const subBtn = e.target.closest('[data-sub]');
-  if (subBtn) {
-    state.sub = subBtn.dataset.sub;
-    state.op = null;
-    state.globalOp = null;
-    state.highlightAtom = null;
-    render();
-    return;
-  }
-
-  const opBtn = e.target.closest('[data-op]');
-  if (opBtn) {
-    state.op = opBtn.dataset.op;
-    state.globalOp = null;
-    state.showAllOps = false;
-    state.highlightAtom = null;
-    render();
-    return;
-  }
-
-  const gOpBtn = e.target.closest('[data-global-op]');
-  if (gOpBtn) {
-    state.globalOp = gOpBtn.dataset.globalOp;
-    state.highlightAtom = null;
-    render();
-    return;
-  }
-
-  const jumpBtn = e.target.closest('[data-jump]');
-  if (jumpBtn) {
-    const parts = jumpBtn.dataset.jump.split(':');
-    state.highlightAtom = null;
-    if (parts[0] === 'encoder' || parts[0] === 'decoder') {
-      state.selected = parts[0];
-      state[parts[0]] = Number(parts[1]);
-      state.sub = parts[2] || 'att';
-      state.op = parts[3] || null;
-      state.globalOp = parts[4] || null;
-    } else if (parts[0] === 'output') {
-      state.selected = 'output';
-      state.sub = parts[1] || 'main';
-      state.op = parts[2] || null;
-    } else {
-      state.selected = parts[0];
-      state.op = parts[1] || null;
-    }
-    render({ scrollInspector: true });
-    return;
-  }
-
-  const crumb = e.target.closest('[data-crumb]');
-  if (crumb && crumb.dataset.crumb === 'home') {
-    state.selected = null;
-    state.focusWide = false;
-    state.highlightAtom = null;
-    render();
-    return;
-  }
-
-  const actionBtn = e.target.closest('[data-action="start-trace"]');
-  if (actionBtn) {
-    if (window.openTokenTrace) window.openTokenTrace(0);
-    return;
-  }
-
-  const btn = e.target.closest('button');
-  if (!btn) return;
-  if (btn.id === 'clear-selection') {
-    state.selected = null;
-    state.focusWide = false;
-    state.highlightAtom = null;
-    render();
-  } else if (btn.id === 'toggle-all-ops') {
-    state.showAllOps = !state.showAllOps;
-    render();
-  } else if (btn.id === 'toggle-wide') {
-    state.focusWide = !state.focusWide;
-    render();
-  } else if (btn.id === 'theme-btn') {
-    toggleTheme();
-  } else if (btn.id === 'refs-btn') {
-    $('#sources').showModal();
-  } else if (btn.classList.contains('dialog-close')) {
-    $('#sources').close();
-  } else if (btn.id === 'share-link') {
-    const url = window.location.href;
-    const label = $('#share-label');
+  if (b.id === 'reset' || b.id === 'dock-reset') { resetAll(); return; }
+  if (b.id === 'dock-top') { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  if (b.id === 'theme-toggle') { toggleTheme(); return; }
+  if (b.id === 'refs') { $('#sources').showModal(); return; }
+  if (b.classList.contains('close')) { $('#sources').close(); return; }
+  if (b.id === 'share') {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(url).then(() => {
-        label.textContent = '已复制链接';
-        setTimeout(() => { label.textContent = '分享视图'; }, 1600);
+      navigator.clipboard.writeText(window.location.href).then(() => {
+        $('#share-label').textContent = '已复制';
+        setTimeout(() => { $('#share-label').textContent = '分享'; }, 1400);
       }).catch(() => {});
     }
   }
@@ -1002,48 +418,23 @@ document.addEventListener('click', e => {
 
 document.addEventListener('change', e => {
   const el = e.target;
-  if (el.dataset.layerSelect) {
-    const side = el.dataset.layerSelect;
-    state[side] = Number(el.value);
-    state.highlightAtom = null;
-    render();
+  if (el.dataset.layer) {
+    const s = el.dataset.layer;
+    keepPlace(el, '#pick-' + s, () => { state[s] = Number(el.value); });
   }
 });
 
 document.addEventListener('keydown', e => {
-  if ($('#sources').open) return;
-  if (e.target.matches('select, input, textarea')) return;
-
-  if (e.key === 'Escape') {
-    if (state.focusWide) {
-      state.focusWide = false;
-      render();
-    } else if (state.traceOpen) {
-      state.traceOpen = false;
-      render();
-    } else if (state.selected) {
-      state.selected = null;
-      render();
-    }
-    return;
-  }
-
-  if (state.traceOpen && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
-    e.preventDefault();
-    const delta = e.key === 'ArrowRight' ? 1 : -1;
-    if (window.stepTokenTrace) window.stepTokenTrace(delta);
-  }
+  if (e.key !== 'Escape' || $('#sources').open || e.target.matches('select')) return;
+  const parent = e.target.closest('.box.open');
+  if (!parent) return;
+  e.preventDefault();
+  toggle(parent.querySelector(':scope > .cap'));
 });
 
-window.addEventListener('hashchange', () => {
-  loadFromHash();
-  render();
-});
+window.addEventListener('scroll', updateDock, { passive: true });
+window.addEventListener('hashchange', () => { loadHash(); render(); });
+new ResizeObserver(draw).observe($('#diagram'));
 
-new ResizeObserver(() => {
-  drawMacroEdges();
-  scheduleUnitWires();
-}).observe($('#workspace'));
-
-loadFromHash();
+loadHash();
 render();

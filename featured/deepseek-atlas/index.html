@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="DeepSeek V4.1 Flash 交互式架构图谱：双栏联动计算图、40 层稀疏注意力热力图谱、Token 步进追踪、Prefill/Decode 定量面板与可手算原子算子有向图。">
-  <meta name="theme-color" content="#f8fafd">
+  <meta name="description" content="DeepSeek V4.1 Flash 交互式架构图谱：单画布原位逐层展开至可手算原子算子有向图，完整支持 Prefill / Decode、40 层稀疏注意力与 10 步 Token 导览。">
+  <meta name="theme-color" content="#fbfcfe">
   <title>DeepSeek V4.1 Flash · 架构图谱 | Tensofermi</title>
   <link rel="shortcut icon" href="../../images/main.png">
   <script>
@@ -12,11 +12,10 @@
       try {
         var q = new URLSearchParams(window.location.search).get('theme');
         var saved = q === 'dark' || q === 'light' ? q : localStorage.getItem('site-theme');
-        var dark = saved ? saved === 'dark' : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        if (dark) {
+        if (saved === 'dark') {
           document.documentElement.dataset.theme = 'dark';
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', '#0e131d');
+          if (meta) meta.setAttribute('content', '#111622');
         }
       } catch (e) {}
     })();
@@ -24,39 +23,39 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-left">
+  <header class="toolbar">
+    <div class="identity">
       <a class="back-link" href="../../featured.html" title="返回 Featured 页面">← Featured</a>
-      <span class="divider" aria-hidden="true"></span>
-      <div class="brand">
-        <svg class="brandmark" width="24" height="24" viewBox="0 0 32 32" aria-hidden="true">
-          <path d="M9 5v12a6 6 0 006 6h7M9 13h6a6 6 0 016 6v7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
-          <rect x="4" y="2" width="9" height="7" rx="2" fill="var(--surface)" stroke="var(--accent)" stroke-width="2"/>
-          <rect x="17" y="22" width="10" height="7" rx="2" fill="var(--surface)" stroke="var(--accent)" stroke-width="2"/>
-        </svg>
-        <h1>DeepSeek V4.1 <em>Flash</em></h1>
-      </div>
+      <span class="sep" aria-hidden="true"></span>
+      <svg class="brandmark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M9 5v12a6 6 0 006 6h7M9 13h6a6 6 0 016 6v7" fill="none" stroke="var(--brand-stroke)" stroke-width="2.5" stroke-linecap="round"/>
+        <g fill="var(--surface)" stroke="var(--brand-ink)" stroke-width="2">
+          <rect x="4" y="2" width="9" height="7" rx="2"/>
+          <rect x="17" y="22" width="10" height="7" rx="2"/>
+        </g>
+      </svg>
+      <h1>DeepSeek V4.1 <em>Flash</em></h1>
     </div>
 
-    <nav class="mode-switch" aria-label="计算路径模式">
+    <nav aria-label="计算路径">
       <button type="button" data-mode="overview" aria-pressed="true">架构总览</button>
       <button type="button" data-mode="prefill" aria-pressed="false">Prefill</button>
       <button type="button" data-mode="decode" aria-pressed="false">Decode</button>
     </nav>
 
-    <div class="topbar-actions">
-      <button type="button" id="toggle-trace" class="tool-btn" aria-expanded="false" title="沿着一个 token 逐步跟踪前向计算">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h12m0 0-4-4m4 4-4 4M20 6v12"/></svg>
-        <span>Token 导览</span>
+    <div class="tools">
+      <button type="button" id="reset" title="收起全部展开模块" aria-label="收起全部模块" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v4H4m16 0h-4V4M4 16h4v4m8 0v-4h4"/></svg>
+        <span>收起全部</span>
       </button>
-      <button type="button" id="share-link" class="tool-btn" title="复制当前视图的直达链接">
+      <button type="button" id="share" title="复制当前展开状态链接" aria-label="分享当前视图">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.93M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 1 0 7.07 7.07L13 19.07"/></svg>
-        <span id="share-label">分享视图</span>
+        <span id="share-label">分享</span>
       </button>
-      <button type="button" id="refs-btn" class="tool-btn icon-only" title="模型论文与参考实现" aria-label="模型资料">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5q5-2 9 1 4-3 9-1v14q-5-2-9 1-4-3-9-1zm9 1v14"/></svg>
+      <button type="button" id="refs" aria-label="模型资料" title="模型资料">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zm9 1v15"/></svg>
       </button>
-      <button type="button" id="theme-btn" class="tool-btn icon-only" title="切换浅色 / 深色模式" aria-label="切换主题">
+      <button type="button" id="theme-toggle" aria-label="切换浅色或深色主题" title="切换浅色 / 深色模式">
         <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="4"/>
           <path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2.5 12h2M19.5 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
@@ -68,95 +67,66 @@
     </div>
   </header>
 
-  <section class="spec-strip" aria-label="模型核心规格">
-    <div class="spec-inner">
-      <div class="spec-items">
-        <span class="spec-pill"><b>552B</b> 主干参数</span>
-        <span class="spec-pill"><b>196B</b> Engram 记忆</span>
-        <span class="spec-pill"><b>1M</b> 上下文</span>
-        <span class="spec-pill"><b>20 + 20</b> 因果编解码层</span>
-        <span class="spec-pill"><b>890 B/tok</b> 全局 KV</span>
-        <span class="spec-pill"><b>6 / 384</b> 路由专家</span>
+  <main>
+    <section class="map-head">
+      <div class="map-head-copy">
+        <h2 id="title">模型计算图</h2>
+        <p id="guide">点击任意节点，沿连线在原位逐层展开至单个原子公式与矩阵运算。</p>
+        <div class="spec-line" aria-label="核心规格">
+          <span><b>552B</b> 主干</span>
+          <span><b>196B</b> Engram</span>
+          <span><b>1M</b> 上下文</span>
+          <span><b>20+20</b> 层</span>
+          <span><b>890 B/tok</b> 全局 KV</span>
+          <span><b>6/384</b> MoE</span>
+        </div>
       </div>
-      <div id="mode-telemetry" class="mode-telemetry" aria-live="polite"></div>
-    </div>
-  </section>
+      <div id="phase"></div>
+    </section>
 
-  <section id="trace-drawer" class="trace-drawer" hidden aria-label="跟着一个 token 读图">
-    <div class="trace-drawer-inner">
-      <div class="trace-head">
-        <div class="trace-title-group">
-          <span class="trace-badge">10 步联动导览</span>
+    <section id="mode-metrics" class="mode-metrics" hidden aria-live="polite"></section>
+
+    <details id="token-guide">
+      <summary>
+        <span class="guide-summary-left">
           <strong>跟着一个 token 读图</strong>
-          <small>示例序列「猫｜看｜猫」· 跟踪末位“猫”（t = 2）</small>
+          <small>文本主路径 · 10 步从「猫｜看｜猫」走到下一词元</small>
+        </span>
+        <span class="guide-summary-symbols" id="summary-symbols" aria-hidden="true"></span>
+      </summary>
+      <div class="trace-inner">
+        <div class="trace-conventions" aria-label="语言主干统一记号"></div>
+        <div class="trace-bar">
+          <div class="trace-stages" id="token-stages" role="group" aria-label="前向计算阶段"></div>
+          <div class="trace-stepper">
+            <button type="button" id="trace-prev" aria-label="上一步">‹</button>
+            <span id="trace-count">1 / 10</span>
+            <button type="button" id="trace-next" aria-label="下一步">›</button>
+          </div>
         </div>
-        <div class="trace-nav-actions">
-          <button type="button" id="trace-prev" class="mini-btn" aria-label="上一步">‹ 上一步</button>
-          <span id="trace-counter" class="trace-counter">1 / 10</span>
-          <button type="button" id="trace-next" class="mini-btn" aria-label="下一步">下一步 ›</button>
-          <button type="button" id="trace-close" class="mini-btn quiet" aria-label="收起导览">收起</button>
-        </div>
+        <div id="token-stage" aria-live="polite"></div>
       </div>
-      <div class="trace-conventions" id="trace-conventions" aria-label="语言主干统一记号"></div>
-      <div class="trace-stages" id="trace-stages" role="tablist" aria-label="前向计算十个阶段"></div>
-      <div class="trace-stage-bar" id="trace-stage-bar" aria-live="polite"></div>
-    </div>
-  </section>
+    </details>
 
-  <main id="workspace" class="workspace">
-    <aside class="map-pane" aria-label="宏观计算图">
-      <div class="pane-head">
-        <div>
-          <h2 id="map-title">模型计算图</h2>
-          <p id="map-guide">点击任意节点，在右侧展开内部结构与原子算子。</p>
-        </div>
-        <button type="button" id="clear-selection" class="mini-btn quiet" hidden>回到总览</button>
-      </div>
-
-      <div id="prefill-bar" class="prefill-bar" hidden></div>
-
-      <div id="macro-canvas" class="macro-canvas">
-        <svg id="macro-edges" class="macro-edges" aria-hidden="true"></svg>
-        <div id="macro-diagram" class="macro-diagram"></div>
-      </div>
-
-      <div class="map-legend" aria-label="连线与色彩图例">
-        <span><i class="leg-line solid"></i>残差 / 主前向流</span>
-        <span><i class="leg-line dashed"></i>全局 KV 投影路径</span>
-        <span><i class="leg-dot engram"></i>Engram (L01/L14)</span>
-      </div>
-    </aside>
-
-    <section id="inspector-pane" class="inspector-pane" aria-label="模块与算子检视台" aria-live="polite">
-      <div id="inspector-content" class="inspector-content"></div>
+    <section id="canvas" aria-label="交互架构图">
+      <svg id="edges" aria-hidden="true"></svg>
+      <div id="diagram"></div>
     </section>
   </main>
 
+  <aside id="floating-dock" class="floating-dock" hidden aria-label="快捷导航">
+    <span id="dock-status">已展开 1 个模块</span>
+    <button type="button" id="dock-top" title="回到顶部">↑ 顶部</button>
+    <button type="button" id="dock-reset" title="收起全部展开模块">收起全部</button>
+  </aside>
+
   <dialog id="sources" aria-labelledby="ref-title">
-    <div class="dialog-head">
-      <h2 id="ref-title">模型资料与溯源</h2>
-      <button type="button" class="dialog-close" aria-label="关闭">×</button>
-    </div>
-    <p class="dialog-desc">
-      DeepSeek-V4.1-Flash · 主干 552B 参数，另有 196B Engram 条件记忆，支持 1M 上下文。层号与官方配置一致，从 L00 开始至 L39。
-    </p>
-    <div class="dialog-links">
-      <a href="https://arxiv.org/html/2609.19969v1" target="_blank" rel="noopener">
-        <strong>技术报告</strong>
-        <small>计算图、CSA2 稀疏注意力与推理路径</small>
-      </a>
-      <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/config.json" target="_blank" rel="noopener">
-        <strong>推理配置 (config.json)</strong>
-        <small>40 层主干维度与稀疏层分布参数</small>
-      </a>
-      <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py" target="_blank" rel="noopener">
-        <strong>参考实现 (model.py)</strong>
-        <small>算子精确行号与前向计算代码</small>
-      </a>
-    </div>
-    <p class="dialog-footnote">
-      提示：使用方向键可在 Token 导览中步进；按 <kbd>Esc</kbd> 可返回上一层级或关闭弹窗；右上角「分享视图」可复制包含当前层与算子的直达链接。
-    </p>
+    <button type="button" class="close" aria-label="关闭">×</button>
+    <h2 id="ref-title">模型资料</h2>
+    <p>DeepSeek-V4.1-Flash · 主干 552B 参数，另有 196B Engram 条件记忆。支持 1M 上下文。层号与官方配置一致，从 L00 开始。</p>
+    <a href="https://arxiv.org/html/2609.19969v1" target="_blank" rel="noopener">技术报告 <small>计算图与推理路径</small></a>
+    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/config.json" target="_blank" rel="noopener">推理配置 <small>40 层主干的参数</small></a>
+    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py" target="_blank" rel="noopener">参考实现 <small>模块与前向计算</small></a>
   </dialog>
 
   <script src="data.js"></script>
