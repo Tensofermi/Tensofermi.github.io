@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Kimi K3（2.8T 总参 / 104B 激活）交互式架构图谱：93 层 3:1 KDA+MLA 混合注意力、Block AttnRes 深度残差、896 选 16 Stable LatentMoE 与 SiTU-GLU 原子算子有向图。">
+  <meta name="theme-color" content="#fbfcfe">
+  <title>Kimi K3 · 架构图谱 | Tensofermi</title>
+  <link rel="shortcut icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var q = new URLSearchParams(window.location.search).get('theme');
+        var saved = q === 'dark' || q === 'light' ? q : localStorage.getItem('site-theme');
+        if (saved === 'dark') {
+          document.documentElement.dataset.theme = 'dark';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', '#111622');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="toolbar">
+    <div class="identity">
+      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">← Featured</a>
+      <span class="sep" aria-hidden="true"></span>
+      <svg class="brandmark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M9 5v22M22 6L10 16l12 10" fill="none" stroke="var(--brand-stroke)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="23" cy="6" r="2.5" fill="var(--brand-ink)"/>
+      </svg>
+      <h1>Kimi <em>K3</em></h1>
+    </div>
+
+    <nav aria-label="计算路径">
+      <button type="button" data-mode="overview" aria-pressed="true">架构总览</button>
+      <button type="button" data-mode="prefill" aria-pressed="false">Prefill</button>
+      <button type="button" data-mode="decode" aria-pressed="false">Decode</button>
+    </nav>
+
+    <div class="tools">
+      <button type="button" id="reset" title="收起全部展开模块" aria-label="收起全部模块" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v4H4m16 0h-4V4M4 16h4v4m8 0v-4h4"/></svg>
+        <span>收起全部</span>
+      </button>
+      <button type="button" id="share" title="复制当前展开状态链接" aria-label="分享当前视图">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.93M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 1 0 7.07 7.07L13 19.07"/></svg>
+        <span id="share-label">分享</span>
+      </button>
+      <button type="button" id="refs" aria-label="模型资料" title="模型资料">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zm9 1v15"/></svg>
+      </button>
+      <button type="button" id="theme-toggle" aria-label="切换浅色或深色主题" title="切换浅色 / 深色模式">
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2.5 12h2M19.5 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a8.5 8.5 0 1 0 11 11Z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="map-head">
+      <div class="map-head-copy">
+        <h2 id="title">模型计算图</h2>
+        <p id="guide">点击任意节点即可在原位逐层展开至单个原子公式。L00–L92 以 3 KDA : 1 MLA 交替，并由 Block AttnRes 跨深度聚合。</p>
+        <div class="spec-line" aria-label="核心规格">
+          <span><b>2.8T</b> 总参数</span>
+          <span><b>~104B</b> 激活</span>
+          <span><b>1M</b> 上下文</span>
+          <span><b>93</b> 层 (69 KDA + 24 MLA)</span>
+          <span><b>16/896</b> LatentMoE</span>
+          <span><b>AttnRes</b> 每 12 层归档</span>
+        </div>
+      </div>
+      <div id="phase"></div>
+    </section>
+
+    <section id="mode-metrics" class="mode-metrics" hidden aria-live="polite"></section>
+
+    <details id="token-guide">
+      <summary>
+        <span class="guide-summary-left">
+          <strong>跟着一个 token 读图</strong>
+          <small>文本主路径 · 10 步从「猫｜看｜猫」穿过 KDA / MLA / AttnRes / LatentMoE</small>
+        </span>
+        <span class="guide-summary-symbols" id="summary-symbols" aria-hidden="true"></span>
+      </summary>
+      <div class="trace-inner">
+        <div class="trace-conventions" aria-label="语言主干统一记号"></div>
+        <div class="trace-bar">
+          <div class="trace-stages" id="token-stages" role="group" aria-label="前向计算阶段"></div>
+          <div class="trace-stepper">
+            <button type="button" id="trace-prev" aria-label="上一步">‹</button>
+            <span id="trace-count">1 / 10</span>
+            <button type="button" id="trace-next" aria-label="下一步">›</button>
+          </div>
+        </div>
+        <div id="token-stage" aria-live="polite"></div>
+      </div>
+    </details>
+
+    <section id="canvas" aria-label="交互架构图">
+      <svg id="edges" aria-hidden="true"></svg>
+      <div id="diagram"></div>
+    </section>
+  </main>
+
+  <aside id="floating-dock" class="floating-dock" hidden aria-label="快捷导航">
+    <span id="dock-status">已展开 1 个模块</span>
+    <button type="button" id="dock-top" title="回到顶部">↑ 顶部</button>
+    <button type="button" id="dock-reset" title="收起全部展开模块">收起全部</button>
+  </aside>
+
+  <dialog id="sources" aria-labelledby="ref-title">
+    <button type="button" class="close" aria-label="关闭">×</button>
+    <h2 id="ref-title">Kimi K3 官方资料</h2>
+    <p>Moonshot AI · Kimi-K3 原生多模态开源前沿模型：2.8T 总参数（~104B 激活），93 层 3:1 KDA+MLA 混合主干，Block AttnRes（每 12 层归档），896 选 16 Stable LatentMoE（SiTU-GLU），支持 1M 上下文。</p>
+    <a href="https://huggingface.co/moonshotai/Kimi-K3" target="_blank" rel="noopener">HuggingFace 模型页 <small>moonshotai/Kimi-K3</small></a>
+    <a href="https://huggingface.co/moonshotai/Kimi-K3/blob/main/config.json" target="_blank" rel="noopener">官方配置 config.json <small>93 层主干与 MoonViT-V2 参数</small></a>
+    <a href="https://huggingface.co/moonshotai/Kimi-K3/blob/main/modeling_kimi_linear.py" target="_blank" rel="noopener">语言主干参考实现 <small>KDA / MLA / AttnRes / LatentMoE / SiTU</small></a>
+    <a href="https://huggingface.co/moonshotai/Kimi-K3/blob/main/modeling_kimi_k3.py" target="_blank" rel="noopener">多模态视觉参考实现 <small>MoonViT-V2 与 PatchMergerMLPV2</small></a>
+  </dialog>
+
+  <script src="data.js"></script>
+  <script src="math.js"></script>
+  <script src="lessons.js"></script>
+  <script src="math-rendered.js"></script>
+  <script src="operators.js"></script>
+  <script src="notation.js"></script>
+  <script src="atomic.js"></script>
+  <script src="flow-view.js"></script>
+  <script src="atlas.js"></script>
+  <script src="token-guide.js"></script>
+</body>
+</html>
