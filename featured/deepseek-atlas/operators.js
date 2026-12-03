@@ -137,7 +137,7 @@ function matrixExample(id,f){
 function opNode(id,key,theme,title,sub=''){
  const count=graphFor(key).nodes.length;
  const hint=sub?sub+' · '+count+' 步':book[key].title+' · '+count+' 步原子运算';
- return node(id,theme,()=>renderFlow(id+'-dag',key,theme,title),hint,title);
+ return node(id,theme,()=>renderFlow(id+'-dag',key,theme,title,{hideTitle:true}),hint,title);
 }
 function opChain(id,items,theme){
  const childIds=items.map((_,i)=>id+'-op'+i);

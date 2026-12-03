@@ -211,7 +211,7 @@ function stage() {
   return first +
     row(basic('embed', 'embed')) +
     row(node('encoder', 'encoder', () => layerBlock('encoder'), enc)) +
-    row(node('hidden', 'encoder', () => renderFlow('hidden-read-dag', 'boundary', 'encoder', '四路残差读出'), 'L19 → L20 · 4 路残差读出', '末层隐状态'), basic('kv', 'cache')) +
+    row(node('hidden', 'encoder', () => renderFlow('hidden-read-dag', 'boundary', 'encoder', '四路残差读出', { hideTitle: true }), 'L19 → L20 · 4 路残差读出', '末层隐状态'), basic('kv', 'cache')) +
     row(node('decoder', 'decoder', () => layerBlock('decoder'), dec)) +
     row(output()) +
     row(term('next', '下一 token', '', 'end'));
@@ -221,16 +221,73 @@ function draw() {
   const base = $('#canvas').getBoundingClientRect(), edges = $('#edges');
   if (!base.width) return;
   const defs = '<defs>' +
-    '<marker id="tip-regular" viewBox="0 0 8 8" refX="7.5" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><polygon points="0,0 8,4 0,8 2,4" class="tip-regular"/></marker>' +
-    '<marker id="tip-alt" viewBox="0 0 8 8" refX="7.5" refY="4" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><polygon points="0,0 8,4 0,8 2,4" class="tip-alt"/></marker>' +
+    '<marker id="tip-regular" viewBox="0 0 8 8" refX="7.2" refY="4" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto"><polygon points="0,0.5 7.5,4 0,7.5 1.8,4" class="tip-regular"/></marker>' +
+    '<marker id="tip-alt" viewBox="0 0 8 8" refX="7.2" refY="4" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto"><polygon points="0,0.5 7.5,4 0,7.5 1.8,4" class="tip-alt"/></marker>' +
   '</defs>';
   const ports = new Map(Array.from(document.querySelectorAll('[data-port]'), el => [el.dataset.port, el.getBoundingClientRect()]));
-  const markup = routes.map(({ a, b, alt }) => {
-    const from = ports.get(a), to = ports.get(b);
-    if (!from || !to) return '';
-    const x1 = from.left + from.width / 2 - base.left, y1 = from.bottom - base.top;
-    const x2 = to.left + to.width / 2 - base.left, y2 = to.top - base.top - 1, mid = (y1 + y2) / 2;
-    return '<path class="' + (alt ? 'alt' : '') + '" marker-end="url(#tip-' + (alt ? 'alt' : 'regular') + ')" d="M ' + x1 + ' ' + y1 + ' C ' + x1 + ' ' + mid + ', ' + x2 + ' ' + mid + ', ' + x2 + ' ' + y2 + '"/>';
+
+  // Filter visible routes and group by source / target to spread fan-out & fan-in ports cleanly
+  const active = routes.filter(({ a, b }) => ports.has(a) && ports.has(b)).map(r => ({ ...r }));
+  const outBy = new Map(), inBy = new Map();
+  for (const r of active) {
+    if (!outBy.has(r.a)) outBy.set(r.a, []);
+    if (!inBy.has(r.b)) inBy.set(r.b, []);
+    outBy.get(r.a).push(r);
+    inBy.get(r.b).push(r);
+  }
+  for (const list of outBy.values()) {
+    list.sort((u, v) => (ports.get(u.b).left + ports.get(u.b).width / 2) - (ports.get(v.b).left + ports.get(v.b).width / 2));
+    list.forEach((r, i) => { r.outIdx = i; r.outN = list.length; });
+  }
+  for (const list of inBy.values()) {
+    list.sort((u, v) => (ports.get(u.a).left + ports.get(u.a).width / 2) - (ports.get(v.a).left + ports.get(v.a).width / 2));
+    list.forEach((r, i) => { r.inIdx = i; r.inN = list.length; });
+  }
+  const spread = (idx, n, w, step) => {
+    if (n <= 1) return 0;
+    const span = Math.min(w * 0.42, step * (n - 1));
+    return -span / 2 + (span * idx) / (n - 1);
+  };
+
+  const openBoxes = Array.from(document.querySelectorAll('#diagram .box.open'), el => ({
+    port: el.dataset.port,
+    rect: el.getBoundingClientRect()
+  }));
+
+  const markup = active.map(r => {
+    const from = ports.get(r.a), to = ports.get(r.b);
+    const x1 = from.left + from.width / 2 - base.left + spread(r.outIdx, r.outN, from.width, 28);
+    const y1 = from.bottom - base.top;
+    const x2 = to.left + to.width / 2 - base.left + spread(r.inIdx, r.inN, to.width, 28);
+    const y2 = to.top - base.top - 1.5;
+
+    // Avoid cutting through an expanded sibling box lying strictly between source and target rows
+    const blocker = y2 - y1 > 80 && openBoxes.find(o => {
+      if (o.port === r.a || o.port === r.b) return false;
+      const ot = o.rect.top - base.top, ob = o.rect.bottom - base.top;
+      const ol = o.rect.left - base.left, or = o.rect.right - base.left;
+      const midX = (x1 + x2) / 2;
+      return ot > y1 + 4 && ob < y2 - 4 && midX > ol + 6 && midX < or - 6;
+    });
+
+    let d;
+    if (blocker) {
+      const ol = blocker.rect.left - base.left, or = blocker.rect.right - base.left;
+      const ot = blocker.rect.top - base.top, ob = blocker.rect.bottom - base.top;
+      const goRight = (x1 + x2) / 2 >= (ol + or) / 2;
+      const sideX = goRight ? or + 14 : ol - 14;
+      d = roundedPolyline([
+        [x1, y1], [x1, Math.min(y1 + 10, ot - 8)], [sideX, Math.min(y1 + 10, ot - 8)],
+        [sideX, Math.max(y2 - 12, ob + 8)], [x2, Math.max(y2 - 12, ob + 8)], [x2, y2]
+      ], 10);
+    } else {
+      const dy = Math.max(18, Math.abs(y2 - y1));
+      const c1y = y1 + dy * 0.48;
+      const c2y = y2 - dy * 0.48;
+      d = 'M ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' C ' + x1.toFixed(1) + ' ' + c1y.toFixed(1) + ', ' +
+          x2.toFixed(1) + ' ' + c2y.toFixed(1) + ', ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
+    }
+    return '<path class="' + (r.alt ? 'alt' : '') + '" marker-end="url(#tip-' + (r.alt ? 'alt' : 'regular') + ')" d="' + d + '"/>';
   }).join('');
   edges.innerHTML = defs + markup;
   drawUnitWires();
