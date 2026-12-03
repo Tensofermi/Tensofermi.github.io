@@ -647,7 +647,7 @@ main { min-height: calc(100vh - 60px); padding-bottom: 52px; }
   border: 0;
   border-radius: 7px;
   background: var(--surface);
-  padding: 2px 4px 4px;
+  padding: 2px 4px 6px;
   text-align: left;
 }
 .group-head {
@@ -659,6 +659,11 @@ main { min-height: calc(100vh - 60px); padding-bottom: 52px; }
   border-bottom: 1px solid var(--line);
   padding-bottom: 7px;
 }
+.group-head.compact {
+  align-items: center;
+  padding-bottom: 6px;
+}
+.group-head.compact .group-purpose { margin: 0; }
 .group-head h3 { margin: 0; color: var(--tone); font-size: 15.5px; }
 .formula-group .group-purpose { font-size: 13px; line-height: 1.5; margin: 3px 0 0; color: var(--muted); }
 .group-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -674,8 +679,12 @@ main { min-height: calc(100vh - 60px); padding-bottom: 52px; }
   position: relative;
   isolation: isolate;
   container-type: inline-size;
-  margin-top: 10px;
-  padding: 0 2px 2px 19px;
+  margin: 12px auto 0;
+  max-width: 1120px;
+  padding: 2px 34px 6px 34px;
+}
+.formula-group.is-linear .unit-graph {
+  max-width: 820px;
 }
 .unit-wires {
   position: absolute;
@@ -689,12 +698,43 @@ main { min-height: calc(100vh - 60px); padding-bottom: 52px; }
 .unit-wires .wire {
   fill: none;
   stroke: var(--tone);
-  stroke-width: 1.4;
+  stroke-width: 1.55;
   stroke-linejoin: round;
-  opacity: 0.78;
+  stroke-linecap: round;
+  opacity: 0.72;
   vector-effect: non-scaling-stroke;
+  transition: opacity 0.16s, stroke-width 0.16s, stroke 0.16s;
 }
-.unit-wires marker path { fill: var(--tone); }
+.unit-wires .wire.skip {
+  stroke-dasharray: 5 3.5;
+  stroke-width: 1.4;
+  opacity: 0.58;
+}
+.unit-wires .wire-port {
+  fill: var(--tone);
+  opacity: 0.75;
+  transition: opacity 0.16s, r 0.16s, fill 0.16s;
+}
+.unit-wires .wire-port.skip { opacity: 0.6; }
+.unit-wires .tip-main { fill: var(--tone); opacity: 0.88; }
+.unit-wires .tip-skip { fill: var(--tone); opacity: 0.72; }
+
+/* Hover highlighting for DAG edges and connected cards */
+.unit-graph.is-hovering .wire { opacity: 0.18; }
+.unit-graph.is-hovering .wire-port { opacity: 0.15; }
+.unit-graph.is-hovering .unit-card { opacity: 0.72; transition: opacity 0.16s, border-color 0.16s, box-shadow 0.16s; }
+.unit-graph.is-hovering .unit-card.is-rel { opacity: 1; }
+.unit-graph.is-hovering .wire.is-in,
+.unit-graph.is-hovering .wire.is-out {
+  opacity: 1;
+  stroke-width: 2.2;
+  stroke: var(--accent);
+}
+.unit-graph.is-hovering .wire-port.is-in,
+.unit-graph.is-hovering .wire-port.is-out {
+  opacity: 1;
+  fill: var(--accent);
+}
 
 .unit-origin {
   position: relative;
@@ -705,15 +745,21 @@ main { min-height: calc(100vh - 60px); padding-bottom: 52px; }
   background: var(--soft);
   border: 1px solid var(--stroke);
   color: var(--tone);
-  padding: 1px 10px;
+  padding: 2px 12px;
   font-size: 12px;
+  font-weight: 550;
 }
 .unit-level {
   display: grid;
   grid-template-columns: repeat(var(--count), minmax(0, 1fr));
   align-items: start;
-  gap: 18px 12px;
-  margin-top: 22px;
+  gap: 20px 18px;
+  margin-top: 28px;
+}
+.unit-level.cols-1 {
+  max-width: 740px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .unit-card {
@@ -724,10 +770,15 @@ main { min-height: calc(100vh - 60px); padding-bottom: 52px; }
   background: var(--surface);
   border: 1px solid var(--line-strong);
   border-top: 2px solid var(--stroke);
-  border-radius: 7px;
-  padding: 9px 11px;
-  box-shadow: 0 1px 3px rgba(36, 52, 83, 0.04);
+  border-radius: 8px;
+  padding: 10px 12px;
+  box-shadow: 0 1px 4px rgba(36, 52, 83, 0.05);
   scroll-margin-top: 78px;
+  transition: border-color 0.15s, box-shadow 0.15s, opacity 0.15s;
+}
+.unit-card:hover {
+  border-color: var(--stroke);
+  box-shadow: 0 3px 10px rgba(36, 52, 83, 0.08);
 }
 .unit-card:target, .unit-card:focus-visible { outline: 2px solid var(--tone); outline-offset: 2px; }
 .unit-card.flash-hit {
