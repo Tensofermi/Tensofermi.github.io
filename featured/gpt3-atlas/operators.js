@@ -10,19 +10,19 @@ const book = {
   bpe: section('Byte-level BPE 分词', 'gpt2#encoder.py', [
     op('Byte-level BPE 分词', '文本 → int[B, S]', '沿用 GPT-2 词表（50,257 个 token），无未知词 <UNK>。')
   ]),
-  tokLookup: section('词嵌入查表', 'gpt2#model.py#L148', [
+  tokLookup: section('词嵌入查表', 'gpt2#model.py#L154', [
     op('词嵌入查表', '[B, S] → [B, S, 12288]', '词表嵌入矩阵 E_tok 约 6.18 亿参数；按 GPT-2 实现与最终输出头共享权重。')
   ]),
-  posLookup: section('可学习绝对位置嵌入', 'gpt2#model.py#L147', [
+  posLookup: section('可学习绝对位置嵌入', 'gpt2#model.py#L152', [
     op('按位置索引查表', '位置 0…2047 → [S, 12288]', '上下文窗口 2,048 由 GPT-3 §2.1 给出；绝对可学习位置表沿用 GPT-2 结构。')
   ]),
-  embAdd: section('嵌入相加初始化残差流', 'gpt2#model.py#L155', [
+  embAdd: section('嵌入相加初始化残差流', 'gpt2#model.py#L157', [
     op('词嵌入与位置嵌入相加', '[B, S, 12288] + [S, 12288] → [B, S, 12288]')
   ]),
   preLn: section('前置 LayerNorm (Pre-LN)', 'gpt2#model.py#L28', [
     layerNorm('Pre-LayerNorm', 'H', 'X', 12288)
   ]),
-  qkv: section('融合 QKV 投影与分头', 'gpt2#model.py#L64', [
+  qkv: section('融合 QKV 投影与分头', 'gpt2#model.py#L102', [
     mm('融合 QKV 线性投影', 'X', 'T', 12288, 'Wqkv', 36864, 'QKV', '96 头 × 128 维由 GPT-3 表 2.1 给出；融合投影与偏置项沿用 GPT-2 实现。'),
     op('加 QKV 偏置并拆为 96 头', '[T, 36864] → 3 × [T, 96, 128]')
   ]),
@@ -36,27 +36,27 @@ const book = {
     op('局部带状稀疏掩码与 Softmax', '[96, T, T] → [96, T, T]'),
     mm('按稀疏权重读取 Value', 'P', 'T', 'T', 'V', 128, 'O')
   ]),
-  attnOut: section('多头拼接与输出投影', 'gpt2#model.py#L102', [
+  attnOut: section('多头拼接与输出投影', 'gpt2#model.py#L111', [
     op('拼接 96 头输出', '[T, 96, 128] → [T, 12288]'),
     mm('注意力输出投影', 'Ocat', 'T', 12288, 'Wo', 12288, 'Y'),
     op('加输出偏置', '[T, 12288] + [12288] → [T, 12288]')
   ]),
-  resAdd: section('单路残差相加', 'gpt2#model.py#L123', [
-    op('单路残差相加', '[T, 12288] + [T, 12288] → [T, 12288]', '沿用 GPT-2 Pre-LN 架构，将子层更新直接加回未归一化的主残差流 H。')
+  resAdd: section('单路残差相加', 'gpt2#model.py#L127', [
+    op('单路残差相加', '[T, 12288] + [T, 12288] → [T, 12288]', '沿用 GPT-2 Pre-LN 架构，将子层更新直接加回未归一化的主残差流 H（FFN 后对应 L129）。')
   ]),
-  ffnUp: section('4× 升维与 GELU', 'gpt2#model.py#L112', [
+  ffnUp: section('4× 升维与 GELU', 'gpt2#model.py#L118', [
     mm('第一层 4× 升维投影', 'X', 'T', 12288, 'W1', 49152, 'A', '4× 宽（49,152）与单矩阵约 6.04 亿参数沿用 GPT-2 标准比例。'),
     op('加升维偏置与 GELU 激活', '[T, 49152] → [T, 49152]')
   ]),
-  ffnDown: section('降维投影回残差', 'gpt2#model.py#L114', [
+  ffnDown: section('降维投影回残差', 'gpt2#model.py#L119', [
     mm('第二层降维投影', 'F', 'T', 49152, 'W2', 12288, 'Y', '将 49,152 维中间表示映回 12,288 维。'),
     op('加降维偏置', '[T, 12288] + [12288] → [T, 12288]')
   ]),
-  finalLn: section('最终 LayerNorm 与末位读出', 'gpt2#model.py#L169', [
+  finalLn: section('最终 LayerNorm 与末位读出', 'gpt2#model.py#L167', [
     layerNorm('最终 LayerNorm', 'H', 'X', 12288),
     op('取序列末位置', '[B, T, 12288] → [B, 12288]')
   ]),
-  tiedHead: section('权重绑定词表投影', 'gpt2#model.py#L172', [
+  tiedHead: section('权重绑定词表投影', 'gpt2#model.py#L171', [
     mm('复用 E_tokᵀ 投影词表', 'Xlast', 'B', 12288, 'Etokᵀ', 50257, 'logits', '沿用 GPT-2 权重绑定实现，直接复用词嵌入矩阵转置。')
   ]),
   sample: section('选择下一词元', 'gpt2#sample.py', [
@@ -64,11 +64,12 @@ const book = {
   ])
 };
 
+const GPT2_SHA = '9b63575ef42771a015060c964af2c3da4cf7c8ab';
 const examples = new Map();
 function sourceHref(ref) {
   if (ref.startsWith('gpt2#')) {
     const sub = ref.slice(5);
-    return 'https://github.com/openai/gpt-2/blob/master/src/' + sub;
+    return 'https://github.com/openai/gpt-2/blob/' + GPT2_SHA + '/src/' + sub;
   }
   if (ref.startsWith('sparse#')) return 'https://arxiv.org/abs/1904.10509';
   return 'https://arxiv.org/abs/2005.14165';

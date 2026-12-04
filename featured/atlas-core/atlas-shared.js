@@ -1,4 +1,4 @@
-// Shared macro-wire obstacle-aware router, theme, history, glossary density toggle & 3-model comparison modal.
+// Shared macro-wire obstacle-aware router, theme, history, glossary density toggle & dynamic N-model comparison modal.
 function formatBytes(bytes) {
   if (bytes < 1024) return bytes + ' B';
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KiB';
@@ -27,8 +27,9 @@ function syncAtlasHash(params, push = false) {
   }
 }
 
-// Geometry-aware macro wire router shared across GPT-3, DeepSeek, and Kimi Atlases.
-// Automatically routes around ANY intervening sibling or expanded box so wires never cross card content.
+// Geometry-aware macro wire router shared across all Architecture Atlases.
+// Automatically routes around any intervening sibling or expanded box so wires never cross card content,
+// and aligns parallel-branch exits into clean side-by-side lanes when a split sibling is expanded.
 function drawMacroWires(routeList) {
   const canvas = document.querySelector('#canvas');
   const edges = document.querySelector('#edges');
@@ -62,7 +63,15 @@ function drawMacroWires(routeList) {
     list.forEach((r, i) => { r.outIdx = i; r.outN = list.length; });
   }
   for (const list of inBy.values()) {
-    list.sort((u, v) => (ports.get(u.a).left + ports.get(u.a).width / 2) - (ports.get(v.a).left + ports.get(v.a).width / 2));
+    list.sort((u, v) => {
+      const elU = portEls.get(u.a), elV = portEls.get(v.a);
+      // Preserve logical left/right order when siblings stack vertically in a split row
+      if (elU && elV && elU.parentElement === elV.parentElement) {
+        const kids = Array.from(elU.parentElement.children);
+        return kids.indexOf(elU) - kids.indexOf(elV);
+      }
+      return (ports.get(u.a).left + ports.get(u.a).width / 2) - (ports.get(v.a).left + ports.get(v.a).width / 2);
+    });
     list.forEach((r, i) => { r.inIdx = i; r.inN = list.length; });
   }
 
@@ -72,7 +81,6 @@ function drawMacroWires(routeList) {
     return -span / 2 + (span * idx) / (n - 1);
   };
 
-  // All visible boxes/terminals as potential obstacles (converted to canvas-local coordinates)
   const boxes = Array.from(document.querySelectorAll('#diagram .box, #diagram .terminal'), el => {
     const rc = el.getBoundingClientRect();
     return {
@@ -88,22 +96,39 @@ function drawMacroWires(routeList) {
   const markup = active.map(r => {
     const fromEl = portEls.get(r.a), toEl = portEls.get(r.b);
     const from = ports.get(r.a), to = ports.get(r.b);
-    const x1 = from.left + from.width / 2 - base.left + spread(r.outIdx, r.outN, from.width, 28);
+    let x1 = from.left + from.width / 2 - base.left + spread(r.outIdx, r.outN, from.width, 28);
     const y1 = from.bottom - base.top;
     const x2 = to.left + to.width / 2 - base.left + spread(r.inIdx, r.inN, to.width, 28);
     const y2 = to.top - base.top - 1.5;
 
-    // Collect obstacles strictly between y1 and y2 (excluding self, target, and any ancestor/descendant of source/target)
+    // If source is an expanded box in a split row with a collapsed parallel sibling shifted right/left below it,
+    // launch the wire cleanly from the open parallel side of the expanded box so both branches merge side-by-side.
+    const parentRow = fromEl.parentElement;
+    if (fromEl.classList.contains('open') && parentRow && parentRow.classList.contains('split')) {
+      const sibling = Array.from(parentRow.children).find(ch => ch !== fromEl && ch.classList.contains('box') && !ch.classList.contains('open'));
+      if (sibling) {
+        const sr = sibling.getBoundingClientRect();
+        const sLeft = sr.left - base.left, sRight = sr.right - base.left;
+        const fLeft = from.left - base.left, fRight = from.right - base.left;
+        const sCenter = (sLeft + sRight) / 2;
+        const fCenter = (fLeft + fRight) / 2;
+        if (sLeft - fLeft > 120 && sCenter >= fCenter) {
+          // Sibling is shifted right -> exit cleanly on the left parallel lane
+          x1 = Math.max(fLeft + 36, Math.min(x2 - 20, sLeft - 48));
+        } else if (fRight - sRight > 120 && sCenter < fCenter) {
+          // Sibling is shifted left -> exit cleanly on the right parallel lane
+          x1 = Math.min(fRight - 36, Math.max(x2 + 20, sRight + 48));
+        }
+      }
+    }
+
     const blocking = boxes.filter(o => {
       if (o.port === r.a || o.port === r.b) return false;
       if (o.el.contains(fromEl) || o.el.contains(toEl) || fromEl.contains(o.el) || toEl.contains(o.el)) return false;
-      // Only consider boxes sharing the same .internal container or top-level #diagram
       const fromScope = fromEl.closest('.internal') || document.querySelector('#diagram');
       const oScope = o.el.closest('.internal') || document.querySelector('#diagram');
       if (fromScope !== oScope) return false;
-      // Vertical overlap between source bottom and target top
       if (o.bottom <= y1 + 3 || o.top >= y2 - 3) return false;
-      // Horizontal overlap with the straight/bezier corridor between x1 and x2
       const minX = Math.min(x1, x2) - 8, maxX = Math.max(x1, x2) + 8;
       return o.right > minX && o.left < maxX;
     });
@@ -151,18 +176,23 @@ function drawMacroWires(routeList) {
   if (typeof drawUnitWires === 'function') drawUnitWires();
 }
 
-// Shared toolbar enhancements: glossary density toggle + 3-model comparison modal
+// Shared toolbar enhancements: glossary density toggle + dynamic N-model comparison modal driven by ATLAS_REGISTRY
 (function initAtlasChrome() {
   const modelId = document.body.dataset.model || '';
   const tools = document.querySelector('.toolbar .tools');
   if (!tools) return;
 
-  // 1. Glossary compact/detailed toggle button
+  // Keep secondary share button compact icon-only on desktop too so toolbar stays airy
+  const shareBtn = document.querySelector('#share');
+  if (shareBtn) shareBtn.classList.add('icon-only');
+
+  // 1. Glossary compact/detailed toggle button (compact icon-only with clear tooltip)
   const glossBtn = document.createElement('button');
   glossBtn.type = 'button';
   glossBtn.id = 'glossary-toggle';
+  glossBtn.className = 'icon-only';
   glossBtn.title = '切换公式卡片符号表：默认展开或简洁折叠';
-  glossBtn.setAttribute('aria-label', '切换符号表显示模式');
+  glossBtn.setAttribute('aria-label', '切换符号表简洁模式');
   glossBtn.innerHTML =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14M18 11l3 3-3 3"/></svg>' +
     '<span>简洁模式</span>';
@@ -170,8 +200,7 @@ function drawMacroWires(routeList) {
   const applyCompact = compact => {
     document.body.classList.toggle('compact-glossary', compact);
     glossBtn.setAttribute('aria-pressed', String(compact));
-    const sp = glossBtn.querySelector('span');
-    if (sp) sp.textContent = compact ? '详细符号' : '简洁模式';
+    glossBtn.title = compact ? '当前：简洁模式（点击恢复完整符号表）' : '当前：完整符号表（点击切换简洁模式）';
     if (typeof scheduleUnitWires === 'function') scheduleUnitWires();
     if (typeof draw === 'function') requestAnimationFrame(draw);
   };
@@ -186,15 +215,16 @@ function drawMacroWires(routeList) {
     try { localStorage.setItem('atlas-compact-glossary', next ? '1' : '0'); } catch (e) {}
   });
 
-  // 2. Three-model comparison modal trigger & dialog
+  // 2. Dynamic N-model comparison modal driven by ATLAS_REGISTRY
+  const models = Array.isArray(window.ATLAS_REGISTRY) ? window.ATLAS_REGISTRY : [];
   const compareBtn = document.createElement('button');
   compareBtn.type = 'button';
   compareBtn.id = 'compare-btn';
-  compareBtn.title = '横向对照 GPT-3 / DeepSeek / Kimi K3 核心架构差异';
-  compareBtn.setAttribute('aria-label', '三模型架构对照');
+  compareBtn.title = '横向对照图谱系列全部 ' + models.length + ' 个开源模型核心架构差异';
+  compareBtn.setAttribute('aria-label', '模型架构对照');
   compareBtn.innerHTML =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v14H4zM10 9h4v10h-4zM16 3h4v16h-4z"/></svg>' +
-    '<span>三模型对照</span>';
+    '<span>架构对照</span>';
 
   const refsBtn = document.querySelector('#refs');
   if (refsBtn) {
@@ -205,6 +235,20 @@ function drawMacroWires(routeList) {
     tools.appendChild(compareBtn);
   }
 
+  if (!models.length) {
+    compareBtn.hidden = true;
+    return;
+  }
+
+  const dims = [
+    ['params', '参数 / 激活'],
+    ['topology', '层数与拓扑'],
+    ['position', '位置编码'],
+    ['attentionKv', '注意力与 KV'],
+    ['ffn', '前馈 / MoE'],
+    ['residual', '残差结构']
+  ];
+
   const dlg = document.createElement('dialog');
   dlg.id = 'compare-dialog';
   dlg.className = 'compare-dialog';
@@ -212,28 +256,20 @@ function drawMacroWires(routeList) {
   const markCur = id => id === modelId ? ' <em class="cur-tag">当前</em>' : '';
   dlg.innerHTML =
     '<button type="button" class="close" aria-label="关闭">×</button>' +
-    '<h2 id="compare-title">三代 LLM 架构横向对照</h2>' +
-    '<p>三站共用同一例句「猫｜看｜猫」与原位逐层展开方式，可快速对照 2020 → 2026 的架构演进：</p>' +
+    '<h2 id="compare-title">LLM 架构图谱横向对照（' + models.length + ' 模型）</h2>' +
+    '<p>全系列共用同一例句「猫｜看｜猫」与原位逐层展开范式，由统一注册表驱动，新增模型自动纳入对照：</p>' +
     '<div class="compare-table-wrap"><table class="compare-table">' +
-      '<thead><tr>' +
-        '<th>维度</th>' +
-        '<th><a href="../gpt3-atlas/">GPT-3 175B</a>' + markCur('gpt3') + '</th>' +
-        '<th><a href="../deepseek-atlas/">DeepSeek V4.1 Flash</a>' + markCur('deepseek') + '</th>' +
-        '<th><a href="../kimi-k3-atlas/">Kimi K3</a>' + markCur('kimi') + '</th>' +
+      '<thead><tr><th>维度</th>' +
+        models.map(m => '<th><a href="' + m.path + '">' + m.name + '</a>' + markCur(m.id) + '</th>').join('') +
       '</tr></thead>' +
       '<tbody>' +
-        '<tr><td>参数 / 激活</td><td>175B 全稠密 (100%)</td><td>552B 主干 + 196B Engram（~16B/tok 激活）</td><td>2.8T 总参（~104B/tok 激活）</td></tr>' +
-        '<tr><td>层数与拓扑</td><td>96 层解码器</td><td>20 编码层 + 20 解码层（尾窗重放）</td><td>93 层 3:1 混合主干（69 KDA + 24 MLA）</td></tr>' +
-        '<tr><td>位置编码</td><td>绝对可学习表 W_pos（上限 2K）</td><td>RoPE（支持 1M 上下文）</td><td>KDA 短卷积隐式位置 + MLA 无位置 (NoPE)</td></tr>' +
-        '<tr><td>注意力与 KV</td><td>Dense / Banded 交替 · 4.50 MiB/tok</td><td>CSA2（SWA 128 + Top-512 索引）· 890 B/tok</td><td>KDA 恒定 FP32 414 MiB + MLA 27 KiB/tok</td></tr>' +
-        '<tr><td>前馈 / MoE</td><td>4× 稠密 MLP（tanh GELU）</td><td>6/384 路由 + 1 共享（SwiGLU）+ Engram</td><td>16/896 潜空间 MoE + 2 共享（SiTU-GLU）</td></tr>' +
-        '<tr><td>残差结构</td><td>单路 Pre-LayerNorm 相加</td><td>4 路流 Single-Pass mHC</td><td>Block AttnRes 深度注意力（每 12 层归档）</td></tr>' +
+        dims.map(([k, label]) =>
+          '<tr><td>' + label + '</td>' + models.map(m => '<td>' + (m.compare?.[k] || '—') + '</td>').join('') + '</tr>'
+        ).join('') +
       '</tbody>' +
     '</table></div>' +
     '<div class="compare-links">' +
-      '<a href="../gpt3-atlas/"' + (modelId === 'gpt3' ? ' aria-current="page"' : '') + '>GPT-3 175B · 入门基准 ↗</a>' +
-      '<a href="../deepseek-atlas/"' + (modelId === 'deepseek' ? ' aria-current="page"' : '') + '>DeepSeek V4.1 Flash · 稀疏与推测 ↗</a>' +
-      '<a href="../kimi-k3-atlas/"' + (modelId === 'kimi' ? ' aria-current="page"' : '') + '>Kimi K3 · 混合线性与深度残差 ↗</a>' +
+      models.map(m => '<a href="' + m.path + '"' + (m.id === modelId ? ' aria-current="page"' : '') + '>' + m.shortName + ' ↗</a>').join('') +
     '</div>';
   document.body.appendChild(dlg);
 

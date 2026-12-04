@@ -467,7 +467,7 @@ main { min-height: calc(100vh - 60px); padding-bottom: 52px; }
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  gap: 16px;
+  gap: 18px;
 }
 #diagram > .row.split:has(> .box.open) > .box.open {
   width: min(100%, 1032px);
@@ -477,6 +477,28 @@ main { min-height: calc(100vh - 60px); padding-bottom: 52px; }
 #diagram > .row.split:has(> .box.open) > .box:not(.open) {
   width: min(100%, 340px);
   order: 2;
+}
+#diagram > .row.split:has(> .box:first-child.open) > .box:last-child:not(.open) {
+  justify-self: end;
+  margin-right: clamp(0px, 6%, 80px);
+}
+#diagram > .row.split:has(> .box:last-child.open) > .box:first-child:not(.open) {
+  justify-self: start;
+  margin-left: clamp(0px, 6%, 80px);
+}
+#diagram > .row.split:has(> .box.open) > .box:not(.open)::before {
+  content: "并行支路";
+  position: absolute;
+  top: -10px;
+  left: 12px;
+  z-index: 3;
+  padding: 1px 7px;
+  border-radius: 99px;
+  font: 600 10.5px/1.5 var(--sans);
+  background: var(--surface);
+  color: var(--tone);
+  border: 1px solid var(--stroke);
+  box-shadow: 0 1px 3px rgba(20, 34, 62, 0.08);
 }
 .box.open > .cap {
   border: 0;
@@ -1254,6 +1276,9 @@ body.compact-glossary .unit-gloss-wrap:not(.peek-open) .unit-gloss { display: no
 .compare-links a:hover { border-color: var(--accent); color: var(--accent); }
 .compare-links a[aria-current="page"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
+.tools button.icon-only span { display: none; }
+.tools button.icon-only { min-width: 34px; padding: 0 8px; }
+
 @media (max-width: 1180px) {
   .tools button span { display: none; }
   .tools button { min-width: 34px; padding: 0 8px; }
@@ -1300,7 +1325,14 @@ body.compact-glossary .unit-gloss-wrap:not(.peek-open) .unit-gloss { display: no
   .row.split > .box, .row.split > .terminal { width: 47%; }
   .box.open, #diagram > .row > .box.open { width: 100%; }
   #diagram > .row.split:has(> .box.open) { display: grid; grid-template-columns: 1fr; }
-  #diagram > .row.split:has(> .box.open) > .box:not(.open) { justify-self: center; width: min(100%, 335px); }
+  #diagram > .row.split:has(> .box.open) > .box:not(.open),
+  #diagram > .row.split:has(> .box:first-child.open) > .box:last-child:not(.open),
+  #diagram > .row.split:has(> .box:last-child.open) > .box:first-child:not(.open) {
+    justify-self: center;
+    margin-left: 0;
+    margin-right: 0;
+    width: min(100%, 335px);
+  }
   .internal .row.split:has(> .box.open) { display: grid; grid-template-columns: 1fr; }
   .layer-strip { grid-template-columns: repeat(10, minmax(0, 1fr)); }
   .layer-facts-inline { margin-left: 0; }
