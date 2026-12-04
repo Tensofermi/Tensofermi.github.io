@@ -8,7 +8,7 @@ const tokenPath = [
   ['因果注意力读取', 'denseScore', '沿历史位置做 Softmax', 'backbone', '偶数层读取全部历史（0…t），奇数层按局部带状稀疏集合读取；按权重对 Value 加权求和，融入上下文。'],
   ['残差相加', 'resAdd', '单路残差相加', 'backbone', '拼接 96 头输出并投影回 12,288 维后，直接加回未归一化的单路主残差流 H。'],
   ['4× 升维与 GELU', 'ffnUp', '执行 tanh 近似 GELU', 'backbone', '经第二次 Pre-LN 后，通过全稠密 4× 升维（12,288 → 49,152）与单分支 GELU 激活——无 SwiGLU 门控也无 MoE 稀疏路由。'],
-  ['最终 LayerNorm', 'finalLn', '取序列末位置', 'backbone', '走完全部 96 层解码器块后，执行最终 LayerNorm 并取出末位“猫”对应的 12,288 维隐藏表示。'],
+  ['最终 LayerNorm', 'finalLn', '取序列末位置', 'output', '走完全部 96 层解码器块后，执行最终 LayerNorm 并取出末位“猫”对应的 12,288 维隐藏表示。'],
   ['绑定词表打分', 'tiedHead', '复用 E_tokᵀ 投影词表', 'output', '直接右乘输入词嵌入矩阵的转置 E_tok^T，产出 50,257 个候选词元分数，再贪心或按温度采样下一词元。']
 ];
 
