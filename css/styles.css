@@ -647,3 +647,8 @@ html.theme-transitioning .visitor-stats {
         right: 12px;
     }
 }
+
+.atlas-sub {
+    opacity: 0.72;
+    font-size: 0.9em;
+}

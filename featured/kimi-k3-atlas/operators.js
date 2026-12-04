@@ -14,7 +14,7 @@ const expertBody = (inSym, inDim, interDim) => [
 ];
 
 const book = {
-  ids: section('分词与整型 ID', 'modeling_kimi_linear.py#L1149', [
+  ids: section('分词与整型 ID', 'modeling_kimi_linear.py#L1158', [
     op('编码输入序列', '文本 → int[B, S]', '词表大小 163,840，含多模态媒体占位符。')
   ]),
   lookup: section('词表查表', 'modeling_kimi_linear.py#L1096', [
@@ -38,10 +38,10 @@ const book = {
     mm('视觉对齐第一层', 'U', 'P′', 4096, 'W1', 4096, 'A'),
     mm('视觉对齐第二层', 'F', 'P′', 4096, 'W2', 7168, 'Y', '对齐至语言主干隐藏宽度 7,168 并做后置 RMSNorm。')
   ]),
-  merge: section('写入多模态槽位', 'modeling_kimi_k3.py#L1140', [
+  merge: section('写入多模态槽位', 'modeling_kimi_k3.py#L1284', [
     op('替换媒体占位符', '[P′, 7168] → [B, S, 7168]')
   ]),
-  resInit: section('Block AttnRes 初始化', 'modeling_kimi_linear.py#L1185', [
+  resInit: section('Block AttnRes 初始化', 'modeling_kimi_linear.py#L1190', [
     op('初始化块残差池', 'B^(0): [T, 1, 7168], P^(0): [T, 7168]', '初始嵌入作为首个历史块锚点写入 B，随后每 12 层归档一次。')
   ]),
 
@@ -144,15 +144,16 @@ const book = {
     rms('最终 RMSNorm', 'h', 7168),
     op('取序列末位置', '[B, S, 7168] → [B, 7168]')
   ]),
-  logits: section('词表投影', 'modeling_kimi_linear.py#L1275', [
+  logits: section('词表投影', 'modeling_kimi_linear.py#L1301', [
     mm('投影到 163,840 词表', 'Xlast', 'B', 7168, 'Wlmᵀ', 163840, 'logits', '独立非绑定 lm_head 权重矩阵。')
   ]),
-  sample: section('选择下一词元', 'modeling_kimi_linear.py#L1280', [
+  sample: section('选择下一词元', 'modeling_kimi_linear.py#L1301', [
     op('采样或贪心选下一 ID', '[B, 163840] → int[B]')
   ])
 };
 
-const sourceRoot = 'https://huggingface.co/moonshotai/Kimi-K3/blob/main/';
+const KIMI_HF_SHA = '0352df43ab9ad7b90c37b473adbcdda2d4a7a66b';
+const sourceRoot = 'https://huggingface.co/moonshotai/Kimi-K3/blob/' + KIMI_HF_SHA + '/';
 const examples = new Map();
 function sourceHref(ref) {
   return sourceRoot + ref;

@@ -95,7 +95,7 @@
         <div class="concept-item"><b>Full / Reindex / Reuse</b>仅少数层写新 KV（Full）；Reindex 层重算稀疏索引并复用主 KV；其余层直接复用索引（Reuse）。</div>
         <div class="concept-item"><b>Single-Pass mHC</b>用 4 路并联残差流取代传统单路相加，在每个子块入口按输入动态混合读出，出口再写回 4 路流。</div>
         <div class="concept-item"><b>Engram 条件记忆</b>位于 L01 与 L14 的 196B 外部 n-gram 查表记忆，用 O(1) 哈希读取静态知识，减轻主干 MoE 负担。</div>
-        <div class="concept-item"><b>尾窗重放（Prefill）</b>预填充时编码器处理全序列，解码器只重放末尾 ≤128 个位置重建局部滑窗，大幅节省首字延迟。</div>
+        <div class="concept-item"><b>尾窗重放（Prefill）</b>预填充时编码器处理全序列，解码器只重放末尾 ≤128 个位置重建局部滑窗，减少预填充阶段解码器侧的计算量。</div>
         <div class="concept-item"><b>DSpark 推测解码</b>3 层轻量草稿头一次预测 5 个候选 token，再由主干并行打分、拒绝采样与残差补采提交。</div>
       </div>
     </details>
@@ -152,6 +152,7 @@
   <script src="operators.js"></script>
   <script src="notation.js"></script>
   <script src="atomic.js"></script>
+  <script src="../atlas-core/registry.js"></script>
   <script src="../atlas-core/flow-view.js"></script>
   <script src="../atlas-core/atlas-shared.js"></script>
   <script src="atlas.js"></script>

@@ -88,7 +88,7 @@
         <span><strong>核心术语速览</strong><small>5 个关键机制（KDA / NoPE MLA / Block AttnRes / LatentMoE / SiTU-GLU）</small></span>
       </summary>
       <div class="concept-grid">
-        <div class="concept-item"><b>KDA 线性增量注意力</b>占 69/93 层：维护固定 96×128×128 递推状态矩阵，按通道衰减后再以 Delta Rule 写入残差，解码 O(1)。</div>
+        <div class="concept-item"><b>KDA 线性增量注意力</b>占 69/93 层：维护固定 96×128×128 递推状态矩阵，按通道衰减后再以 Delta Rule 写入预测误差，解码 O(1)。</div>
         <div class="concept-item"><b>Gated NoPE MLA</b>每第 4 层及末层 L92 穿插的全局注意力：压缩 KV 潜维至 512+64，无 RoPE 衰减，并在输出加 Sigmoid 门控。</div>
         <div class="concept-item"><b>Block AttnRes 深度残差</b>每 12 层归档一次历史块快照；各子层入口用可学习查询对历史块做 Softmax 深度加权读出。</div>
         <div class="concept-item"><b>Stable LatentMoE</b>L01–L92 先将 7,168 维压至 3,584 维潜空间，再由 16/896 路由专家与 2 个共享专家并行计算。</div>
@@ -149,6 +149,7 @@
   <script src="operators.js"></script>
   <script src="notation.js"></script>
   <script src="atomic.js"></script>
+  <script src="../atlas-core/registry.js"></script>
   <script src="../atlas-core/flow-view.js"></script>
   <script src="../atlas-core/atlas-shared.js"></script>
   <script src="atlas.js"></script>
