@@ -20,12 +20,12 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="../atlas-core/atlas-core.css">
 </head>
-<body>
+<body data-model="deepseek">
   <header class="toolbar">
     <div class="identity">
-      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">← Featured</a>
+      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">←<span class="back-label"> Featured</span></a>
       <span class="sep" aria-hidden="true"></span>
       <svg class="brandmark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M9 5v12a6 6 0 006 6h7M9 13h6a6 6 0 016 6v7" fill="none" stroke="var(--brand-stroke)" stroke-width="2.5" stroke-linecap="round"/>
@@ -71,7 +71,7 @@
     <section class="map-head">
       <div class="map-head-copy">
         <h2 id="title">模型计算图</h2>
-        <p id="guide">点击任意节点，沿连线在原位逐层展开至单个原子公式与矩阵运算。</p>
+        <p id="guide">点击任意节点即可在原位展开完整算子图。每个卡片对应一步原子运算，箭头指向使用该结果的下一步。</p>
         <div class="spec-line" aria-label="核心规格">
           <span><b>552B</b> 主干</span>
           <span><b>196B</b> Engram</span>
@@ -85,6 +85,20 @@
     </section>
 
     <section id="mode-metrics" class="mode-metrics" hidden aria-live="polite"></section>
+
+    <details class="concept-guide">
+      <summary>
+        <span><strong>核心术语速览</strong><small>首次阅读可先看 6 个关键设计（CSA2 / mHC / Engram / DSpark）</small></span>
+      </summary>
+      <div class="concept-grid">
+        <div class="concept-item"><b>CSA2 注意力</b>局部滑窗（≤128）叠加全局稀疏检索（Top-512），把 1M 长上下文的 KV 显存压到 890 B/tok。</div>
+        <div class="concept-item"><b>Full / Reindex / Reuse</b>仅少数层写新 KV（Full）；Reindex 层重算稀疏索引并复用主 KV；其余层直接复用索引（Reuse）。</div>
+        <div class="concept-item"><b>Single-Pass mHC</b>用 4 路并联残差流取代传统单路相加，在每个子块入口按输入动态混合读出，出口再写回 4 路流。</div>
+        <div class="concept-item"><b>Engram 条件记忆</b>位于 L01 与 L14 的 196B 外部 n-gram 查表记忆，用 O(1) 哈希读取静态知识，减轻主干 MoE 负担。</div>
+        <div class="concept-item"><b>尾窗重放（Prefill）</b>预填充时编码器处理全序列，解码器只重放末尾 ≤128 个位置重建局部滑窗，大幅节省首字延迟。</div>
+        <div class="concept-item"><b>DSpark 推测解码</b>3 层轻量草稿头一次预测 5 个候选 token，再由主干并行打分、拒绝采样与残差补采提交。</div>
+      </div>
+    </details>
 
     <details id="token-guide">
       <summary>
@@ -111,6 +125,7 @@
     <section id="canvas" aria-label="交互架构图">
       <svg id="edges" aria-hidden="true"></svg>
       <div id="diagram"></div>
+      <noscript><div class="noscript-summary"><strong>DeepSeek V4.1 Flash 架构摘要</strong>：20 层因果编码器 + 20 层因果解码器（552B 主干 + 196B Engram 条件记忆），采用 CSA2 局部滑窗 + Top-512 稀疏注意力、4 路 Single-Pass mHC 残差流、6/384 DeepSeekMoE 与 DSpark 推测解码。请启用 JavaScript 查看交互式计算图与公式推导。</div></noscript>
     </section>
   </main>
 
@@ -137,7 +152,8 @@
   <script src="operators.js"></script>
   <script src="notation.js"></script>
   <script src="atomic.js"></script>
-  <script src="flow-view.js"></script>
+  <script src="../atlas-core/flow-view.js"></script>
+  <script src="../atlas-core/atlas-shared.js"></script>
   <script src="atlas.js"></script>
   <script src="token-guide.js"></script>
 </body>

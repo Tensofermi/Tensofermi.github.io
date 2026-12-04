@@ -224,70 +224,15 @@ function stage() {
 }
 
 function draw() {
-  const base = $('#canvas').getBoundingClientRect(), edges = $('#edges');
-  if (!base.width) return;
-  const defs = '<defs>' +
-    '<marker id="tip-regular" viewBox="0 0 8 8" refX="7.2" refY="4" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto"><polygon points="0,0.5 7.5,4 0,7.5 1.8,4" class="tip-regular"/></marker>' +
-    '<marker id="tip-alt" viewBox="0 0 8 8" refX="7.2" refY="4" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto"><polygon points="0,0.5 7.5,4 0,7.5 1.8,4" class="tip-alt"/></marker>' +
-  '</defs>';
-  const ports = new Map(Array.from(document.querySelectorAll('[data-port]'), el => [el.dataset.port, el.getBoundingClientRect()]));
-  const active = routes.filter(({ a, b }) => ports.has(a) && ports.has(b)).map(r => ({ ...r }));
-  const outBy = new Map(), inBy = new Map();
-  for (const r of active) {
-    if (!outBy.has(r.a)) outBy.set(r.a, []);
-    if (!inBy.has(r.b)) inBy.set(r.b, []);
-    outBy.get(r.a).push(r);
-    inBy.get(r.b).push(r);
-  }
-  for (const list of outBy.values()) {
-    list.sort((u, v) => (ports.get(u.b).left + ports.get(u.b).width / 2) - (ports.get(v.b).left + ports.get(v.b).width / 2));
-    list.forEach((r, i) => { r.outIdx = i; r.outN = list.length; });
-  }
-  for (const list of inBy.values()) {
-    list.sort((u, v) => (ports.get(u.a).left + ports.get(u.a).width / 2) - (ports.get(v.a).left + ports.get(v.a).width / 2));
-    list.forEach((r, i) => { r.inIdx = i; r.inN = list.length; });
-  }
-  const spread = (idx, n, w, step) => n <= 1 ? 0 : -Math.min(w * 0.42, step * (n - 1)) / 2 + (Math.min(w * 0.42, step * (n - 1)) * idx) / (n - 1);
-  const openBoxes = Array.from(document.querySelectorAll('#diagram .box.open'), el => ({ port: el.dataset.port, rect: el.getBoundingClientRect() }));
-
-  const markup = active.map(r => {
-    const from = ports.get(r.a), to = ports.get(r.b);
-    const x1 = from.left + from.width / 2 - base.left + spread(r.outIdx, r.outN, from.width, 28);
-    const y1 = from.bottom - base.top;
-    const x2 = to.left + to.width / 2 - base.left + spread(r.inIdx, r.inN, to.width, 28);
-    const y2 = to.top - base.top - 1.5;
-
-    const blocker = y2 - y1 > 80 && openBoxes.find(o => {
-      if (o.port === r.a || o.port === r.b) return false;
-      const ot = o.rect.top - base.top, ob = o.rect.bottom - base.top;
-      const ol = o.rect.left - base.left, or = o.rect.right - base.left;
-      const midX = (x1 + x2) / 2;
-      return ot > y1 + 4 && ob < y2 - 4 && midX > ol + 6 && midX < or - 6;
-    });
-
-    let d;
-    if (blocker) {
-      const ol = blocker.rect.left - base.left, or = blocker.rect.right - base.left;
-      const ot = blocker.rect.top - base.top, ob = blocker.rect.bottom - base.top;
-      const goRight = (x1 + x2) / 2 >= (ol + or) / 2;
-      const sideX = goRight ? or + 14 : ol - 14;
-      d = roundedPolyline([[x1, y1], [x1, Math.min(y1 + 10, ot - 8)], [sideX, Math.min(y1 + 10, ot - 8)], [sideX, Math.max(y2 - 12, ob + 8)], [x2, Math.max(y2 - 12, ob + 8)], [x2, y2]], 10);
-    } else {
-      const dy = Math.max(18, Math.abs(y2 - y1));
-      d = 'M ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' C ' + x1.toFixed(1) + ' ' + (y1 + dy * 0.48).toFixed(1) + ', ' + x2.toFixed(1) + ' ' + (y2 - dy * 0.48).toFixed(1) + ', ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
-    }
-    return '<path class="' + (r.alt ? 'alt' : '') + '" marker-end="url(#tip-' + (r.alt ? 'alt' : 'regular') + ')" d="' + d + '"/>';
-  }).join('');
-  edges.innerHTML = defs + markup;
-  drawUnitWires();
+  drawMacroWires(routes);
 }
 
 function renderModeMetrics() {
   const box = $('#mode-metrics');
   if (state.mode === 'overview') { box.hidden = true; box.innerHTML = ''; return; }
-  // 69 KDA layers: constant state = 69 * 96 * 128 * 128 * 2B (BF16) = 217,055,232 B (~207 MiB)
-  const kdaStateBytes = 69 * 96 * 128 * 128 * 2;
-  // 24 MLA layers: compressed KV latent (512 + 64 = 576) * 2B * 24 = 27,648 B/tok
+  // 69 KDA layers: constant state in fla fused_recurrent_kda uses float32 (4B) = 69 * 96 * 128 * 128 * 4B = 434,110,464 B (~414 MiB; BF16 would be ~207 MiB)
+  const kdaStateBytes = 69 * 96 * 128 * 128 * 4;
+  // 24 MLA layers: compressed KV latent (512 + 64 = 576) * 2B (BF16) * 24 = 27,648 B/tok
   if (state.mode === 'prefill') {
     const N = state.length;
     const mlaBytes = N * 24 * 576 * 2;
@@ -296,17 +241,17 @@ function renderModeMetrics() {
     const ratio = (total / vanillaMha) * 100;
     box.hidden = false;
     box.innerHTML =
-      '<div class="mm-item"><span>69 层 KDA 恒定循环状态</span><strong>' + formatBytes(kdaStateBytes) + '</strong><small>69 × 96 × 128² (BF16) · 与长度 N 无关</small></div>' +
-      '<div class="mm-item"><span>24 层 MLA 压缩 KV 缓存</span><strong>' + formatBytes(mlaBytes) + '</strong><small>27.0 KiB/tok × ' + N.toLocaleString() + '（512 + 64 潜维）</small></div>' +
-      '<div class="mm-item"><span>混合缓存总计 vs 传统 93 层 MHA</span><strong>' + formatBytes(total) + '</strong><small>仅为传统全量 MHA（' + formatBytes(vanillaMha) + '）的 ' + ratio.toFixed(1) + '%</small>' +
+      '<div class="mm-item"><span>69 层 KDA 恒定循环状态</span><strong>' + formatBytes(kdaStateBytes) + '</strong><small>69 × 96 × 128² (FP32 参考核；若按 BF16 约 207 MiB)</small></div>' +
+      '<div class="mm-item"><span>24 层 MLA 压缩 KV 缓存</span><strong>' + formatBytes(mlaBytes) + '</strong><small>27.0 KiB/tok (BF16) × ' + N.toLocaleString() + '（512 + 64 潜维）</small></div>' +
+      '<div class="mm-item"><span>混合缓存总计 vs 传统 93 层 MHA</span><strong>' + formatBytes(total) + '</strong><small>约为传统 BF16 全量 MHA（' + formatBytes(vanillaMha) + '）的 ' + ratio.toFixed(1) + '%</small>' +
         '<div class="mm-bar"><i style="width:' + Math.max(3, Math.min(100, ratio)) + '%"></i></div></div>';
     return;
   }
   box.hidden = false;
   box.innerHTML =
     '<div class="mm-item"><span>单步激活规模</span><strong>~104B / 2.8T</strong><small>93 层全路径 · 16 / 896 潜空间专家</small></div>' +
-    '<div class="mm-item"><span>69 层 KDA 解码开销</span><strong>O(1) 恒定</strong><small>单步直接更新固定状态 S_t，无需扫描历史</small></div>' +
-    '<div class="mm-item"><span>24 层 Gated MLA 检索</span><strong>27.0 KiB/tok</strong><small>1M 上下文精确回忆 · 无 RoPE 衰减</small></div>';
+    '<div class="mm-item"><span>69 层 KDA 解码开销</span><strong>O(1) 恒定</strong><small>单步更新固定 FP32 状态 S_t（414 MiB），无需扫描历史</small></div>' +
+    '<div class="mm-item"><span>24 层 Gated MLA 检索</span><strong>27.0 KiB/tok</strong><small>1M 上下文全局检索 · 无 RoPE 衰减</small></div>';
 }
 
 function updateDock() {
@@ -316,20 +261,21 @@ function updateDock() {
   if (show) $('#dock-status').textContent = '已展开 ' + state.open.size + ' 个模块';
 }
 
-function syncHash() {
+function syncHash(push = false) {
   const p = new URLSearchParams();
   if (state.mode !== 'overview') p.set('mode', state.mode);
   if (state.mode === 'prefill' && state.length !== 4096) p.set('len', String(state.length));
   if (state.layer !== 3) p.set('layer', String(state.layer));
   if (state.open.size) p.set('open', [...state.open].join(','));
-  const next = p.toString() ? '#' + p.toString() : '';
-  if (window.location.hash !== next) {
-    try { history.replaceState(null, '', next || window.location.pathname + window.location.search); } catch (e) {}
-  }
+  syncAtlasHash(p, push);
 }
 
 function loadHash() {
   const raw = window.location.hash.replace(/^#/, '');
+  state.mode = 'overview';
+  state.length = 4096;
+  state.layer = 3;
+  state.open.clear();
   if (!raw) return;
   const p = new URLSearchParams(raw);
   const mode = p.get('mode');
@@ -343,10 +289,10 @@ function loadHash() {
     if (Number.isInteger(l) && l >= 0 && l < config.layers) state.layer = l;
   }
   const open = p.get('open');
-  if (open) { state.open.clear(); open.split(',').filter(Boolean).forEach(id => state.open.add(id)); }
+  if (open) open.split(',').filter(Boolean).forEach(id => state.open.add(id));
 }
 
-function render() {
+function render(pushHistory = false) {
   document.querySelectorAll('[data-mode]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.mode === state.mode)));
   $('#reset').disabled = !state.open.size;
   $('#title').textContent = { overview: '模型计算图', prefill: 'Prefill · 预填充', decode: 'Decode · 逐步生成' }[state.mode];
@@ -364,7 +310,7 @@ function render() {
   $('#diagram').innerHTML = stage();
   draw();
   updateDock();
-  syncHash();
+  syncHash(pushHistory);
 }
 
 function keepPlace(anchor, selector, mutate) {
@@ -403,7 +349,7 @@ document.addEventListener('click', e => {
     });
     return;
   }
-  if (b.dataset.mode) { state.mode = b.dataset.mode; render(); window.scrollTo(0, 0); return; }
+  if (b.dataset.mode) { state.mode = b.dataset.mode; render(true); window.scrollTo(0, 0); return; }
   if (b.dataset.length) { state.length = Number(b.dataset.length); render(); return; }
   if (b.dataset.step) { keepPlace(b, '#pick-layer', () => { state.layer += Number(b.dataset.step); }); return; }
   if (b.dataset.pick !== undefined) { keepPlace(b, '#pick-layer', () => { state.layer = Number(b.dataset.pick); }); return; }
@@ -411,7 +357,7 @@ document.addEventListener('click', e => {
   if (b.id === 'dock-top') { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (b.id === 'theme-toggle') { toggleTheme(); return; }
   if (b.id === 'refs') { $('#sources').showModal(); return; }
-  if (b.classList.contains('close')) { $('#sources').close(); return; }
+  if (b.classList.contains('close')) { b.closest('dialog')?.close(); return; }
   if (b.id === 'share' && navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(window.location.href).then(() => {
       $('#share-label').textContent = '已复制';
@@ -434,6 +380,7 @@ document.addEventListener('keydown', e => {
 
 window.addEventListener('scroll', updateDock, { passive: true });
 window.addEventListener('hashchange', () => { loadHash(); render(); });
+window.addEventListener('popstate', () => { loadHash(); render(); });
 new ResizeObserver(draw).observe($('#diagram'));
 
 loadHash();

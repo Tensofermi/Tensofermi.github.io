@@ -39,8 +39,8 @@ const lessons = {
   ],
   'Q 与 K 的 L2 归一化': tex`\hat q_{th}=\frac{q_{th}}{\|q_{th}\|_2+\varepsilon},\qquad \hat k_{th}=\frac{k_{th}}{\|k_{th}\|_2+\varepsilon}`,
   '通道遗忘门与更新步长': [
-    lineStep('通道级对数遗忘门 α', tex`g_{thd}=-\exp(A_h)\,\operatorname{softplus}\bigl(F_{thd}+b^{(\mathrm{dt})}_{hd}\bigr)`, '[T, 96, 128]', '通道级独立衰减系数，并由安全下界 -5.0 约束防止过度遗忘。'),
-    lineStep('转为衰减因子与步长 β', tex`\alpha_{thd}=\exp\bigl(\max(g_{thd},-5)\bigr),\qquad \beta_{th}=\sigma(b_{th})`, 'α:[96,128], β:[96]', 'α 控制旧记忆按通道衰减，β 控制当前键值对写入强度。')
+    lineStep('通道级对数遗忘门 g', tex`g_{thd}=-5\,\sigma\!\bigl(\exp(A_h)\,(F_{thd}+b^{(\mathrm{dt})}_{hd})\bigr)`, '[T, 96, 128]', '对应 fla 核函数 fused_kda_gate（lower_bound=-5.0）的平滑有界实现，将对数衰减量严格约束在 (-5, 0) 内。'),
+    lineStep('转为衰减因子与步长 β', tex`\alpha_{thd}=\exp(g_{thd}),\qquad \beta_{th}=\sigma(b_{th})`, 'α:[96,128], β:[96]', 'α ∈ (e⁻⁵, 1) 控制旧记忆按通道衰减，β ∈ (0, 1) 控制当前键值对写入强度。')
   ],
   'Delta Rule 状态递推': [
     lineStep('按通道衰减旧状态', tex`\widetilde S_{th}=\operatorname{Diag}(\alpha_{th})\,S_{t-1,h}`, '[128, 128] → [128, 128]', '先按通道遗忘门 α 逐行衰减旧状态矩阵（注意顺序：先衰减 D，再在后续步骤做 Householder 擦除 R，即 R·D·S_{t-1}）。'),
@@ -65,14 +65,14 @@ const lessons = {
   ],
   '因果缩放 Softmax': [
     lineStep('缩放与因果掩码', tex`A_{h,ij}=\frac{S_{h,ij}}{\sqrt{192}}+M_{ij}`, '[96, T, T]', 'MLA 层禁用 RoPE（NoPE），严格保持下三角因果掩码。'),
-    lineStep('沿历史位置做 Softmax', tex`P_{h,ij}=\frac{\exp(A_{h,ij})}{\sum_{u\le i}\exp(A_{h,iu})}`, '[96, T, T]', '精准检索 1M 上下文中的任意历史位置。')
+    lineStep('沿历史位置做 Softmax', tex`P_{h,ij}=\frac{\exp(A_{h,ij})}{\sum_{u\le i}\exp(A_{h,iu})}`, '[96, T, T]', '在 1M 上下文窗口内对历史位置归一化并做全局检索。')
   ],
   '乘输出 Sigmoid 门控': tex`(O_{\mathrm{gated}})_{t,:}=\operatorname{concat}_h(O_{th})\odot \sigma(G_{t,:})`,
 
   // SiTU-GLU (SituAndMul)
   'SiTU-GLU 门控激活': [
-    lineStep('门分支双曲正切与 Sigmoid', tex`a_{ij}=4\,\tanh\!\left(\frac{G_{ij}}{4}\right)\sigma(G_{ij})`, '[N, D] → [N, D]', 'Kimi K3 专属 SiTU（β=4.0），抑制极端正值并保持平滑梯度。', [tex`G=(8,-1)\Rightarrow a\approx(3.8548,-0.0658)`]),
-    lineStep('内容分支有界压缩并相乘', tex`u_{ij}=25\,\tanh\!\left(\frac{U_{ij}}{25}\right),\qquad F_{ij}=a_{ij}\,u_{ij}`, '[N, D] → [N, D]', 'up 分支经 β_lin=25.0 软限幅后再与门分支逐元素相乘，极大提升 2.8T 训练稳定性。', [tex`U=(30,2)\Rightarrow u\approx(20.84,1.996)`])
+    lineStep('门分支双曲正切与 Sigmoid', tex`a_{ij}=4\,\tanh\!\left(\frac{G_{ij}}{4}\right)\sigma(G_{ij})`, '[N, D] → [N, D]', 'Kimi K3 采用的 SiTU 激活（β=4.0），对极端正值做双曲正切有界压缩。', [tex`G=(8,-1)\Rightarrow a\approx(3.8548,-0.2635)`]),
+    lineStep('内容分支有界压缩并相乘', tex`u_{ij}=25\,\tanh\!\left(\frac{U_{ij}}{25}\right),\qquad F_{ij}=a_{ij}\,u_{ij}`, '[N, D] → [N, D]', 'up 分支经 β_lin=25.0 软限幅后再与门分支逐元素相乘，用于抑制大规模训练中的激活尖峰（技术报告 §2）。', [tex`U=(30,2)\Rightarrow u\approx(20.84,1.996)`])
   ],
 
   // Stable LatentMoE Router

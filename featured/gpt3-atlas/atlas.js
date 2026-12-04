@@ -38,7 +38,7 @@ const secondary = {
   tok: 'Byte-BPE · 50,257 × 12,288',
   pos: '可学习表 · 2,048 × 12,288',
   embed: '单路残差流 · d = 12,288',
-  backbone: 'L00–L95 · 48 Dense + 48 Banded',
+  backbone: 'L00–L95 · 交替 Dense / Banded (假设奇偶)',
   ln: '减均值 μ · 除标准差 σ',
   denseAttn: '96 头 × 128 维 · 全历史 0…t',
   bandedAttn: '96 头 × 128 维 · 局部带状稀疏',
@@ -124,8 +124,8 @@ function layerStrip(current) {
     return '<button type="button" class="l-pill m-' + (banded ? 'banded' : 'dense') + (n === current ? ' active' : '') + '" data-pick="' + n + '" title="' + layerLabel(n) + ' · ' + (banded ? 'Banded Sparse 局部带状稀疏' : 'Dense 全因果') + '">' + String(n).padStart(2, '0') + '</button>';
   }).join('');
   return '<div class="layer-strip-wrap">' +
-    '<div class="layer-strip" role="group" aria-label="96 层偶数 Dense 与奇数 Banded Sparse 交替分布">' + pills + '</div>' +
-    '<div class="strip-legend"><span><i class="sw dns"></i>Dense 全因果注意力 (48 偶数层)</span><span><i class="sw bnd"></i>Locally Banded Sparse 局部带状稀疏 (48 奇数层)</span></div>' +
+    '<div class="layer-strip" role="group" aria-label="96 层交替注意力分布（按偶 Dense / 奇 Banded 假设）">' + pills + '</div>' +
+    '<div class="strip-legend"><span><i class="sw dns"></i>Dense 全因果注意力 (假设偶数层 · 48 层)</span><span><i class="sw bnd"></i>Locally Banded Sparse (假设奇数层 · 48 层；原论文未明示先后)</span></div>' +
   '</div>';
 }
 
@@ -178,43 +178,7 @@ function stage() {
 }
 
 function draw() {
-  const base = $('#canvas').getBoundingClientRect(), edges = $('#edges');
-  if (!base.width) return;
-  const defs = '<defs>' +
-    '<marker id="tip-regular" viewBox="0 0 8 8" refX="7.2" refY="4" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto"><polygon points="0,0.5 7.5,4 0,7.5 1.8,4" class="tip-regular"/></marker>' +
-    '<marker id="tip-alt" viewBox="0 0 8 8" refX="7.2" refY="4" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto"><polygon points="0,0.5 7.5,4 0,7.5 1.8,4" class="tip-alt"/></marker>' +
-  '</defs>';
-  const ports = new Map(Array.from(document.querySelectorAll('[data-port]'), el => [el.dataset.port, el.getBoundingClientRect()]));
-  const active = routes.filter(({ a, b }) => ports.has(a) && ports.has(b)).map(r => ({ ...r }));
-  const outBy = new Map(), inBy = new Map();
-  for (const r of active) {
-    if (!outBy.has(r.a)) outBy.set(r.a, []);
-    if (!inBy.has(r.b)) inBy.set(r.b, []);
-    outBy.get(r.a).push(r);
-    inBy.get(r.b).push(r);
-  }
-  for (const list of outBy.values()) {
-    list.sort((u, v) => (ports.get(u.b).left + ports.get(u.b).width / 2) - (ports.get(v.b).left + ports.get(v.b).width / 2));
-    list.forEach((r, i) => { r.outIdx = i; r.outN = list.length; });
-  }
-  for (const list of inBy.values()) {
-    list.sort((u, v) => (ports.get(u.a).left + ports.get(u.a).width / 2) - (ports.get(v.a).left + ports.get(v.a).width / 2));
-    list.forEach((r, i) => { r.inIdx = i; r.inN = list.length; });
-  }
-  const spread = (idx, n, w, step) => n <= 1 ? 0 : -Math.min(w * 0.42, step * (n - 1)) / 2 + (Math.min(w * 0.42, step * (n - 1)) * idx) / (n - 1);
-
-  const markup = active.map(r => {
-    const from = ports.get(r.a), to = ports.get(r.b);
-    const x1 = from.left + from.width / 2 - base.left + spread(r.outIdx, r.outN, from.width, 28);
-    const y1 = from.bottom - base.top;
-    const x2 = to.left + to.width / 2 - base.left + spread(r.inIdx, r.inN, to.width, 28);
-    const y2 = to.top - base.top - 1.5;
-    const dy = Math.max(18, Math.abs(y2 - y1));
-    const d = 'M ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' C ' + x1.toFixed(1) + ' ' + (y1 + dy * 0.48).toFixed(1) + ', ' + x2.toFixed(1) + ' ' + (y2 - dy * 0.48).toFixed(1) + ', ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
-    return '<path class="' + (r.alt ? 'alt' : '') + '" marker-end="url(#tip-' + (r.alt ? 'alt' : 'regular') + ')" d="' + d + '"/>';
-  }).join('');
-  edges.innerHTML = defs + markup;
-  drawUnitWires();
+  drawMacroWires(routes);
 }
 
 function renderModeMetrics() {
@@ -239,7 +203,7 @@ function renderModeMetrics() {
   box.innerHTML =
     '<div class="mm-item"><span>单步权重激活量</span><strong>175B (100%)</strong><small>全稠密无 MoE · FP16 权重约 350 GB</small></div>' +
     '<div class="mm-item"><span>每新增 1 token 的 KV 开销</span><strong>4.50 MiB / tok</strong><small>96 层完整 MHA · 满 2,048 窗口达 9.00 GiB</small></div>' +
-    '<div class="mm-item"><span>交替稀疏模式</span><strong>48 Dense + 48 Banded</strong><small>偶数层全历史扫描 · 奇数层局部带状稀疏</small></div>';
+    '<div class="mm-item"><span>交替稀疏模式</span><strong>Dense / Banded 交替</strong><small>论文未明示奇偶先后 · 本页假设 48 + 48</small></div>';
 }
 
 function updateDock() {
@@ -249,20 +213,21 @@ function updateDock() {
   if (show) $('#dock-status').textContent = '已展开 ' + state.open.size + ' 个模块';
 }
 
-function syncHash() {
+function syncHash(push = false) {
   const p = new URLSearchParams();
   if (state.mode !== 'overview') p.set('mode', state.mode);
   if (state.mode === 'prefill' && state.length !== 2048) p.set('len', String(state.length));
   if (state.layer !== 0) p.set('layer', String(state.layer));
   if (state.open.size) p.set('open', [...state.open].join(','));
-  const next = p.toString() ? '#' + p.toString() : '';
-  if (window.location.hash !== next) {
-    try { history.replaceState(null, '', next || window.location.pathname + window.location.search); } catch (e) {}
-  }
+  syncAtlasHash(p, push);
 }
 
 function loadHash() {
   const raw = window.location.hash.replace(/^#/, '');
+  state.mode = 'overview';
+  state.length = 2048;
+  state.layer = 0;
+  state.open.clear();
   if (!raw) return;
   const p = new URLSearchParams(raw);
   const mode = p.get('mode');
@@ -276,10 +241,10 @@ function loadHash() {
     if (Number.isInteger(l) && l >= 0 && l < config.layers) state.layer = l;
   }
   const open = p.get('open');
-  if (open) { state.open.clear(); open.split(',').filter(Boolean).forEach(id => state.open.add(id)); }
+  if (open) open.split(',').filter(Boolean).forEach(id => state.open.add(id));
 }
 
-function render() {
+function render(pushHistory = false) {
   document.querySelectorAll('[data-mode]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.mode === state.mode)));
   $('#reset').disabled = !state.open.size;
   $('#title').textContent = { overview: '模型计算图', prefill: 'Prefill · 预填充', decode: 'Decode · 逐步生成' }[state.mode];
@@ -297,7 +262,7 @@ function render() {
   $('#diagram').innerHTML = stage();
   draw();
   updateDock();
-  syncHash();
+  syncHash(pushHistory);
 }
 
 function keepPlace(anchor, selector, mutate) {
@@ -336,7 +301,7 @@ document.addEventListener('click', e => {
     });
     return;
   }
-  if (b.dataset.mode) { state.mode = b.dataset.mode; render(); window.scrollTo(0, 0); return; }
+  if (b.dataset.mode) { state.mode = b.dataset.mode; render(true); window.scrollTo(0, 0); return; }
   if (b.dataset.length) { state.length = Number(b.dataset.length); render(); return; }
   if (b.dataset.step) { keepPlace(b, '#pick-layer', () => { state.layer += Number(b.dataset.step); }); return; }
   if (b.dataset.pick !== undefined) { keepPlace(b, '#pick-layer', () => { state.layer = Number(b.dataset.pick); }); return; }
@@ -344,7 +309,7 @@ document.addEventListener('click', e => {
   if (b.id === 'dock-top') { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (b.id === 'theme-toggle') { toggleTheme(); return; }
   if (b.id === 'refs') { $('#sources').showModal(); return; }
-  if (b.classList.contains('close')) { $('#sources').close(); return; }
+  if (b.classList.contains('close')) { b.closest('dialog')?.close(); return; }
   if (b.id === 'share' && navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(window.location.href).then(() => {
       $('#share-label').textContent = '已复制';
@@ -367,6 +332,7 @@ document.addEventListener('keydown', e => {
 
 window.addEventListener('scroll', updateDock, { passive: true });
 window.addEventListener('hashchange', () => { loadHash(); render(); });
+window.addEventListener('popstate', () => { loadHash(); render(); });
 new ResizeObserver(draw).observe($('#diagram'));
 
 loadHash();

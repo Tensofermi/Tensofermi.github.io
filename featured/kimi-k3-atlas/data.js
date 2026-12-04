@@ -63,7 +63,7 @@ const info = {
   },
   dense: {
     tag: 'FEED-FORWARD / DENSE', name: 'L00 稠密 SiTU-GLU MLP',
-    desc: '仅首层 L00 使用全稠密前馈网络（中间维 33,792），采用 Moonshot 专属的 SiTU-GLU 门控激活（β=4.0, β_lin=25.0），稳定深层表示的初始分布。',
+    desc: '仅首层 L00 使用全稠密前馈网络（中间维 33,792，对应 first_k_dense_replace=1），采用 SiTU-GLU 门控激活（β=4.0, β_lin=25.0），之后 L01–L92 转为稀疏 LatentMoE。',
     rows: [['应用层', '仅 L00'], ['中间维度', '33,792'], ['激活函数', 'SiTU-GLU (β=4, 25)']]
   },
   moe: {
@@ -95,7 +95,7 @@ function layerInfo(i) {
   const numArchivedBlocks = blockIdx + 1; // archived at L00, L12, ...
   const desc = (attnKind === 'KDA'
     ? '本层执行线性复杂度的 KDA 增量状态更新（恒定状态 96 × 128 × 128），无需扩张 KV 缓存。'
-    : '本层执行全局 Gated NoPE MLA 检索（低秩 KV 潜维 512 + 64），提供精确远距回忆。') +
+    : '本层执行全局 Gated NoPE MLA 检索（低秩 KV 潜维 512 + 64），覆盖完整上下文历史。') +
     (i === 0 ? ' 首层前馈使用 33,792 维稠密 SiTU-GLU MLP。' : ' 前馈使用 3,584 维潜空间 896 选 16 LatentMoE + 2 个共享专家。') +
     (archived ? ' 本层也是 Block AttnRes 的归档点：入口处将上一块累积和写入历史块池。' : '');
   return {

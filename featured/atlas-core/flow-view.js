@@ -1,4 +1,5 @@
-// Inline atomic operator DAG renderer & collision-free SmoothStep orthogonal SVG router
+// Shared inline atomic operator DAG renderer & collision-free SmoothStep orthogonal SVG router
+// Used by GPT-3 175B, DeepSeek V4.1 Flash, and Kimi K3 Architecture Atlases.
 const graphs = new Map();
 
 function graphFor(key) {
@@ -16,10 +17,12 @@ function graphFor(key) {
 
 function compactGlossary(terms) {
   if (!terms.length) return '';
-  return '<div class="unit-gloss" aria-label="本步符号含义">' +
-    terms.map(([source, description]) =>
-      '<span class="g-item"><span class="g-sym">' + typeset(source) + '</span><span class="g-desc">' + htmlEscape(description) + '</span></span>'
-    ).join('') +
+  const body = terms.map(([source, description]) =>
+    '<span class="g-item"><span class="g-sym">' + typeset(source) + '</span><span class="g-desc">' + htmlEscape(description) + '</span></span>'
+  ).join('');
+  return '<div class="unit-gloss-wrap" data-gloss-count="' + terms.length + '">' +
+    '<button type="button" class="gloss-peek" aria-expanded="false">符号释义 (' + terms.length + ') ▾</button>' +
+    '<div class="unit-gloss" aria-label="本步符号含义">' + body + '</div>' +
   '</div>';
 }
 
@@ -45,6 +48,15 @@ function renderUnit(id, node, graph) {
     ? '<details class="unit-example"><summary>缩维示例 · ' + (step.exampleTitle === '路由' ? '4 个专家选 2 个' : '单个 token 的两通道') + '</summary><div class="unit-example-body">' + node.example.map(typeset).join('') + '</div></details>'
     : '';
 
+  let interactiveWidget = example;
+  if (node.product) {
+    interactiveWidget = matrixExample(address, node.product.factors);
+  } else if (node.widget === 'resampleDemo' && typeof resampleDemo === 'function') {
+    interactiveWidget = resampleDemo(address);
+  } else if (node.widget === 'kdaState' && typeof kdaStateDemo === 'function') {
+    interactiveWidget = kdaStateDemo(address);
+  }
+
   return '<article class="unit-card" tabindex="-1" id="' + address + '" data-unit="' + node.id + '" data-level="' + node.level + '" data-parents="' + node.parents.join(',') + '">' +
     '<header>' +
       '<span class="unit-number">' + node.number + '</span>' +
@@ -61,16 +73,17 @@ function renderUnit(id, node, graph) {
     compactGlossary(allTerms) +
     (node.note ? '<p class="unit-note">' + htmlEscape(node.note) + '</p>' : '') +
     '<div class="unit-extras">' +
-      (node.product ? matrixExample(address, node.product.factors) : example) +
+      interactiveWidget +
       '<details class="tex-source"><summary><span>LaTeX</span><button type="button" class="copy-tex" data-copy-tex="' + htmlEscape(rawTex) + '">复制</button></summary><pre><code>' + htmlEscape(rawTex) + '</code></pre></details>' +
     '</div>' +
   '</article>';
 }
 
 function sourceLabel(src) {
-  if (src.startsWith('report')) return '技术报告';
-  if (src.startsWith('paper')) return '原论文';
-  return '源码';
+  if (typeof sourceText === 'function') return sourceText(src);
+  if (src.startsWith('report')) return '技术报告 · ' + src;
+  if (src.startsWith('paper')) return '原论文 · ' + src;
+  return '源码 · ' + src;
 }
 
 function renderFlow(id, key, theme, title, options = {}) {
@@ -79,13 +92,12 @@ function renderFlow(id, key, theme, title, options = {}) {
   const tone = (typeof themes !== 'undefined' && themes[theme]) || theme || 'blue';
   const hideTitle = Boolean(options.hideTitle);
   const maxCols = Math.max(1, ...graph.levels.map(l => Math.min(3, l.length)));
+  const srcLink = '<a class="op-source" href="' + sourceHref(group.source) + '" target="_blank" rel="noopener">' + htmlEscape(sourceLabel(group.source)) + ' ↗</a>';
 
   const head = hideTitle
-    ? '<header class="group-head compact"><p class="group-purpose">' + htmlEscape(groupContext[key] || '') + '</p>' +
-        '<a class="op-source" href="' + sourceHref(group.source) + '" target="_blank" rel="noopener">' + sourceLabel(group.source) + ' · ' + htmlEscape(group.source) + ' ↗</a></header>'
+    ? '<header class="group-head compact"><p class="group-purpose">' + htmlEscape(groupContext[key] || '') + '</p>' + srcLink + '</header>'
     : '<header class="group-head"><div><h3>' + htmlEscape(title || group.title) + '</h3><p class="group-purpose">' + htmlEscape(groupContext[key] || '') + '</p></div>' +
-        '<div class="group-right"><span class="op-badge">' + graph.nodes.length + ' 步原子运算</span>' +
-        '<a class="op-source" href="' + sourceHref(group.source) + '" target="_blank" rel="noopener">' + sourceLabel(group.source) + ' · ' + htmlEscape(group.source) + ' ↗</a></div></header>';
+        '<div class="group-right"><span class="op-badge">' + graph.nodes.length + ' 步原子运算</span>' + srcLink + '</div></header>';
 
   return '<section class="formula-group ' + tone + (maxCols > 1 ? ' has-branches' : ' is-linear') + '" data-port="' + id + '" id="group-' + id + '">' +
     head +
@@ -140,7 +152,6 @@ function portOffset(index, count, width, maxSpread = 56) {
   return -span / 2 + (span * index) / (count - 1);
 }
 
-// Check whether a candidate orthogonal polyline [p0, p1, ...] hits any obstacle card rect.
 function pathHitsCard(pts, obstacles, pad = 2) {
   for (let i = 0; i < pts.length - 1; i++) {
     const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
@@ -155,9 +166,6 @@ function pathHitsCard(pts, obstacles, pad = 2) {
   return false;
 }
 
-// Collision-free geometry-aware SmoothStep router:
-// Detects actual card obstacles (including wrapped multi-row levels on narrow viewports)
-// and automatically routes blocked or skip edges cleanly around side rails.
 function drawUnitWires() {
   for (const flow of document.querySelectorAll('.unit-graph')) {
     const base = flow.getBoundingClientRect();
@@ -196,8 +204,6 @@ function drawUnitWires() {
       maxCardRight = Math.max(maxCardRight, r.right);
     }
 
-    // Build edge list and classify whether each edge needs side-rail routing
-    // (either logical skip OR geometric obstacle between source bottom and target top).
     const edges = [];
     for (const el of cards) {
       const toId = el.dataset.unit;
@@ -209,7 +215,6 @@ function drawUnitWires() {
         const lvFrom = levels.get(fromId);
         const lvTo = levels.get(toId);
         const logicalSkip = lvTo - lvFrom > 1;
-        // Check if any other card sits vertically between from.bottom and to.top
         const obstacles = cardRects.filter(c => c.id !== fromId && c.id !== toId).map(c => c.rect);
         const directMidY = (from.bottom + to.top) / 2;
         const directPts = Math.abs(from.cx - to.cx) < 1.5
@@ -230,7 +235,6 @@ function drawUnitWires() {
       inMap.get(e.toId).push(e);
     }
 
-    // Assign side (left/right) and dedicated spaced lanes for all rail edges
     const leftRails = [];
     const rightRails = [];
     const centerX = base.width / 2;
@@ -275,9 +279,7 @@ function drawUnitWires() {
       list.forEach((e, idx) => { e.inIdx = idx; e.inCount = list.length; });
     }
 
-    // Helper: find a guaranteed obstacle-free horizontal channel Y right below yStart or right above yEnd
     const safeExitY = (from, lane, obstacles) => {
-      // Find nearest obstacle strictly below from.bottom
       let nextTop = Infinity;
       for (const r of obstacles) {
         if (r.top >= from.bottom - 1) nextTop = Math.min(nextTop, r.top);
@@ -317,7 +319,6 @@ function drawUnitWires() {
 
       let pts;
       if (!e.useRail) {
-        const midY = safeExitY(from, 0, e.obstacles);
         const clampedMid = Math.min(Math.max(y1 + 5, (y1 + y2) / 2), y2 - 5);
         const candidate = Math.abs(x1 - x2) < 1.5
           ? [[x1, y1], [x2, y2]]
@@ -325,7 +326,6 @@ function drawUnitWires() {
         if (!pathHitsCard(candidate, e.obstacles, 1)) {
           pts = candidate;
         } else {
-          // Fallback to side rail if port offset nudged into a neighbor card
           e.useRail = true;
           e.side = e.side || 'left';
           e.lane = e.lane || 0;
@@ -417,6 +417,16 @@ document.addEventListener('toggle', event => {
 }, true);
 
 document.addEventListener('click', event => {
+  const glossBtn = event.target.closest('.gloss-peek');
+  if (glossBtn) {
+    const wrap = glossBtn.closest('.unit-gloss-wrap');
+    const expanded = wrap.classList.toggle('peek-open');
+    glossBtn.setAttribute('aria-expanded', String(expanded));
+    glossBtn.textContent = '符号释义 (' + wrap.dataset.glossCount + ') ' + (expanded ? '▴' : '▾');
+    scheduleUnitWires();
+    if (typeof draw === 'function') requestAnimationFrame(draw);
+    return;
+  }
   const copyBtn = event.target.closest('[data-copy-tex]');
   if (copyBtn) {
     event.preventDefault();
