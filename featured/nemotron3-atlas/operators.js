@@ -101,7 +101,7 @@ const book = {
   ])
 };
 
-const NEMOTRON_HF_SHA = '2dc98e2afe4face0e4ce40972a915c45368bd34a';
+const NEMOTRON_HF_SHA = window.atlasPinnedSha('nemotron3');
 const sourceRoot = 'https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/' + NEMOTRON_HF_SHA + '/';
 const examples = new Map();
 function sourceHref(ref) {

@@ -5,7 +5,7 @@ const tokenPath = [
   ['128K 平滑 RoPE 表', 'ropeTable', 'Llama 3.1 三段平滑频率缩放', 'rope', '模型入口一次性以 θ = 500,000 计算 64 组频率对（29 高频不变 / 6 中频平滑插值 / 29 低频 ÷8），生成位置 t = 2 对应的 128 维 (cos, sin) 旋转表并广播到全部 32 层。'],
   ['Pre-RMSNorm', 'preRms', '除以均方根并乘增益 γ（无偏置）', 'backbone', '进入 L00 子层前先在 FP32 下计算均方根 ν_t = √(mean(h²)+10⁻⁵)，直接缩放并乘增益 γ——去掉了 GPT-3 LayerNorm 的减均值 μ 与偏置 β。'],
   ['独立 Q/K/V (32:8)', 'qkvProj', '重排为 32 个 Q 头与 8 个 KV 头', 'backbone', '三条无偏置投影分别产出 32 个 128 维 Q 头（4,096 维）和 8 组 128 维 K/V 头（1,024 维），先把 KV 宽度压到 Q 的 1/4。'],
-  ['2D RoPE 旋转注入', 'applyRope', '施加二维旋转位置编码（RoPE）', 'backbone', '用 rotate_half 与 (C_2, R_2) 对末位“猫”的 Q、K 做保范数二维旋转——从这一步起，t = 2 与 t = 0 的两个“猫”才在注意力点积中携带精确相对距离差 (2 − 0)。'],
+  ['RoPE 旋转注入', 'applyRope', '施加成对平面旋转位置编码（RoPE）', 'backbone', '用前后半维配对的 rotate_half 与 (C_2, R_2) 对末位“猫”的 Q、K 做保范数平面旋转——从这一步起，t = 2 与 t = 0 的两个“猫”才在注意力点积中携带精确相对距离差 (2 − 0)。'],
   ['GQA 32:8 注意力', 'gqaScore', 'repeat_kv 映射 32:8 头组', 'backbone', 'repeat_kv 把 8 组旋转后的 K 与 V 逻辑共享给 32 个 Q 头（每 4 头共用 1 组，全模型仅需 128 KiB/tok BF16 KV），经 /√128 与 FP32 因果 Softmax 加权读取上下文。'],
   ['单路残差相加', 'resAdd', '单路残差相加', 'backbone', '拼接 32 头输出并经无偏置 W_o 投影回 4,096 维后，直接加回未归一化的单路主残差流 H。'],
   ['SwiGLU 门控前馈', 'swigluGate', 'SiLU 门控逐元素相乘', 'backbone', '第二次 Pre-RMSNorm 后，gate_proj 与 up_proj 并行升维至 14,336（3.5×），经 SiLU(G) ⊙ U 动态门控并由 down_proj 映回残差，取代经典单分支 GELU。'],

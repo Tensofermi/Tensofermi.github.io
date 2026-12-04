@@ -38,12 +38,12 @@ const info = {
   },
   rms: {
     tag: 'PRE-RMSNORM (NO BIAS)', name: '前置 RMSNorm',
-    desc: 'LlamaRMSNorm 先将输入转为 FP32，计算各通道均方根分母 √(mean(h²) + 10⁻⁵)，缩放后再乘通道可学习增益 γ 并转回 BF16。相比 GPT-3 的 LayerNorm，去掉了减均值 μ 与偏置 β。',
-    rows: [['归一化维度', '4,096'], ['稳定项 ε', '10⁻⁵ (FP32 计算)'], ['参数量', '仅 γ (4,096)']]
+    desc: 'LlamaRMSNorm 先在归一化内部转为 FP32 计算各通道均方根分母 √(mean(h²) + 10⁻⁵) 并缩放，随后先转回输入精度（BF16）再乘通道可学习增益 γ（self.weight * hidden_states.to(input_dtype)）。相比 GPT-3 的 LayerNorm，去掉了减均值 μ 与偏置 β。',
+    rows: [['归一化维度', '4,096'], ['稳定项 ε', '10⁻⁵ (仅归一化内部 FP32)'], ['参数量', '仅 γ (4,096 · BF16 乘)']]
   },
   gqa: {
     tag: 'GROUPED-QUERY ATTENTION (32:8)', name: '分组查询注意力 (GQA)',
-    desc: '全模型 32 层均采用 32 个 Query 头与 8 个 KV 头（4:1 分组共享），无任何线性偏置。Q/K 经 2D RoPE 旋转后，K/V 通过 repeat_kv 零拷贝逻辑广播至 32 头参与注意力计算，使 BF16 KV 缓存较 MHA 压缩 4 倍。',
+    desc: '全模型 32 层均采用 32 个 Query 头与 8 个 KV 头（4:1 分组共享），无任何线性偏置。Q/K 经成对平面 RoPE 旋转后，eager 参考实现通过 repeat_kv（expand + reshape，会实际拷贝一份张量）扩展至 32 头；KV 缓存仍只存 8 头（较 MHA 省 4 倍），融合注意力内核（如 FlashAttention / vLLM）可直接按组索引免复制。',
     rows: [['头数配置', '32 Q 头 / 8 KV 头 × 128 维'], ['单层 BF16 KV', '4 KiB/tok（32 层 128 KiB/tok）'], ['线性偏置', '全无（attention_bias = false）']]
   },
   ffn: {

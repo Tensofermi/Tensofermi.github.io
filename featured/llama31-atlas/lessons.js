@@ -21,10 +21,10 @@ const lessons = {
   '重排为 32 个 Q 头与 8 个 KV 头': [
     tex`Q_h\in\mathbb R^{T\times 128}\ (h=0\ldots 31),\qquad K_g,V_g\in\mathbb R^{T\times 128}\ (g=0\ldots 7)`
   ],
-  '半维交错旋转 rotate_half': [
+  '前后半维配对 rotate_half': [
     tex`\operatorname{rotate\_half}(u)=[\,-u_{64:128}\,\Vert\,u_{0:64}\,]`
   ],
-  '施加二维旋转位置编码（RoPE）': [
+  '施加成对平面旋转位置编码（RoPE）': [
     tex`\widetilde q_{th} = q_{th}\odot C_t + \operatorname{rotate\_half}(q_{th})\odot R_t,\qquad \widetilde k_{tg} = k_{tg}\odot C_t + \operatorname{rotate\_half}(k_{tg})\odot R_t`,
     tex`\begin{pmatrix}\widetilde q_{th,i}\\ \widetilde q_{th,i+64}\end{pmatrix}=\begin{pmatrix}\cos\phi_{ti} & -\sin\phi_{ti}\\ \sin\phi_{ti} & \cos\phi_{ti}\end{pmatrix}\begin{pmatrix}q_{th,i}\\ q_{th,i+64}\end{pmatrix}`
   ],

@@ -107,7 +107,7 @@ function attnBlock(id) {
     line(qkv, rp); line(rp, score); line(score, out);
     return groupExpandBar([qkv, rp, score, out]) + seq(
       row(opNode(qkv, 'qkvProj', 'gqa', '独立无偏置 Q / K / V 投影', 'Q: 4096 · K,V: 1024 (32:8)')),
-      row(opNode(rp, 'applyRope', 'rope', '对 Q、K 施加 2D RoPE 旋转', 'rotate_half + 128K (cos, sin)')),
+      row(opNode(rp, 'applyRope', 'rope', '对 Q、K 施加 RoPE 旋转', 'rotate_half 前后配对 + 128K (cos, sin)')),
       row(opNode(score, 'gqaScore', 'gqa', 'GQA 32:8 repeat_kv 与因果注意力', '4 Q 共享 1 KV · FP32 Softmax')),
       row(opNode(out, 'attnOut', 'gqa', '拼接 32 头与无偏置输出投影', '4,096 × 4,096 (无偏置)'))
     ) + facts('gqa');

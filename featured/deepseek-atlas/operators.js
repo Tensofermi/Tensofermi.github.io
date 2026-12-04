@@ -109,8 +109,8 @@ book.draftExpert=section('草稿块专家路由','model.py#L1103',[
   mm('路由分数','Xd','5B',5120,'Wroute',128,'Lroute'),...routeSteps(true),
   ...expertOps(true),op('汇合','[5B,5120]','共享专家使用相同的 gate、up、down 形状，省去路由权重乘法。')
 ]);
-const DS_HF_SHA='314113f8a7dadb388215396ba5fbee2c610a04d6';
-const DS_SPEC_SHA='005e03b81cec38b7da6399833d609ee89a2587f2';
+const DS_HF_SHA = window.atlasPinnedSha('deepseek');
+const DS_SPEC_SHA = window.atlasPinnedSha('deepseek', 'deepspec');
 const sourceRoot='https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/'+DS_HF_SHA+'/inference/';
 const examples=new Map();
 function sourceHref(ref){

@@ -45,7 +45,7 @@ function rmsNorm(name, inSym = 'H', outSym = 'X', width = 4096) {
         outSym + tex`_{td}=\gamma_d\,\frac{` + inSym + tex`_{td}}{\nu_t}`
       ],
       '[T, ' + width + '] → [T, ' + width + ']',
-      'LlamaRMSNorm 在 FP32 下求行均方根 ν_t（ε = 10⁻⁵），无减均值 μ 与偏置 β，缩放后乘 γ 转回 BF16。',
+      'LlamaRMSNorm 在 FP32 下求行均方根 ν_t（ε = 10⁻⁵）并缩放，无减均值 μ 与偏置 β，随后先转回 BF16 再乘通道增益 γ。',
       [tex`h=(2,-1,1,0),\,\gamma=(1,1.2,0.8,1)\Rightarrow \nu\approx 1.2247,\,x\approx(1.633,-0.980,0.653,0)`]
     ),
     rmsSymbols: [inSym, outSym, width]

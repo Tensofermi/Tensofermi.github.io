@@ -157,8 +157,8 @@ const book = {
   ])
 };
 
-const QWEN4_TRANSFORMERS_SHA = 'c7dbc44b01662fbf53f9e39bd0ab1902f3e4a20c';
-const QWEN4_HF_SHA = '849378c8db0d4537b7c6731738147378729d8920';
+const QWEN4_TRANSFORMERS_SHA = window.atlasPinnedSha('qwen4');
+const QWEN4_HF_SHA = window.atlasPinnedSha('qwen4', 'hf');
 const transformersRoot = 'https://github.com/huggingface/transformers/blob/' + QWEN4_TRANSFORMERS_SHA + '/src/transformers/models/qwen4_moe/';
 const hfRoot = 'https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/' + QWEN4_HF_SHA + '/';
 const examples = new Map();

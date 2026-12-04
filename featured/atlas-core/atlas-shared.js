@@ -254,24 +254,84 @@ function drawMacroWires(routeList) {
   dlg.className = 'compare-dialog';
   dlg.setAttribute('aria-labelledby', 'compare-title');
   const markCur = id => id === modelId ? ' <em class="cur-tag">当前</em>' : '';
+
+  // Default selection: all models when <= 6, or current model + first 5 when > 6
+  const selectedIds = new Set(
+    models.length <= 6
+      ? models.map(m => m.id)
+      : [modelId, ...models.map(m => m.id).filter(id => id !== modelId)].slice(0, 6)
+  );
+
   dlg.innerHTML =
     '<button type="button" class="close" aria-label="关闭">×</button>' +
     '<h2 id="compare-title">LLM 架构图谱横向对照（' + models.length + ' 模型）</h2>' +
-    '<p>全系列共用同一例句「猫｜看｜猫」与原位逐层展开范式，由统一注册表驱动，新增模型自动纳入对照：</p>' +
-    '<div class="compare-table-wrap"><table class="compare-table">' +
-      '<thead><tr><th>维度</th>' +
-        models.map(m => '<th><a href="' + m.path + '">' + m.name + '</a>' + markCur(m.id) + '</th>').join('') +
-      '</tr></thead>' +
-      '<tbody>' +
-        dims.map(([k, label]) =>
-          '<tr><td>' + label + '</td>' + models.map(m => '<td>' + (m.compare?.[k] || '—') + '</td>').join('') + '</tr>'
-        ).join('') +
-      '</tbody>' +
-    '</table></div>' +
+    '<p class="compare-sub">全系列共用同一例句「猫｜看｜猫」与原位逐层展开范式；可自由勾选要横向对比的模型子集：</p>' +
+    '<div class="compare-picker" role="group" aria-label="勾选要对比的模型">' +
+      models.map(m =>
+        '<label class="cmp-chip' + (selectedIds.has(m.id) ? ' is-on' : '') + '">' +
+          '<input type="checkbox" value="' + m.id + '"' + (selectedIds.has(m.id) ? ' checked' : '') + '>' +
+          '<span>' + m.name + (m.id === modelId ? ' · 当前' : '') + '</span>' +
+        '</label>'
+      ).join('') +
+      '<span class="cmp-actions">' +
+        '<button type="button" class="cmp-act" data-cmp-preset="all">全选 (' + models.length + ')</button>' +
+        '<button type="button" class="cmp-act" data-cmp-preset="2026">仅 2026 前沿</button>' +
+      '</span>' +
+    '</div>' +
+    '<div class="compare-table-wrap"><table class="compare-table"><thead></thead><tbody></tbody></table></div>' +
     '<div class="compare-links">' +
       models.map(m => '<a href="' + m.path + '"' + (m.id === modelId ? ' aria-current="page"' : '') + '>' + m.shortName + ' ↗</a>').join('') +
     '</div>';
   document.body.appendChild(dlg);
+
+  const renderCompareTable = () => {
+    const active = models.filter(m => selectedIds.has(m.id));
+    dlg.querySelector('.compare-table thead').innerHTML =
+      '<tr><th>维度</th>' +
+      active.map(m => '<th><a href="' + m.path + '">' + m.name + '</a>' + markCur(m.id) + '</th>').join('') +
+      '</tr>';
+    dlg.querySelector('.compare-table tbody').innerHTML =
+      dims.map(([k, label]) =>
+        '<tr><td>' + label + '</td>' + active.map(m => '<td>' + (m.compare?.[k] || '—') + '</td>').join('') + '</tr>'
+      ).join('');
+    dlg.querySelectorAll('.cmp-chip').forEach(lbl => {
+      const cb = lbl.querySelector('input');
+      const on = selectedIds.has(cb.value);
+      cb.checked = on;
+      cb.disabled = on && selectedIds.size === 1;
+      lbl.classList.toggle('is-on', on);
+    });
+    const titleEl = dlg.querySelector('#compare-title');
+    if (titleEl) {
+      titleEl.textContent = active.length === models.length
+        ? 'LLM 架构图谱横向对照（' + models.length + ' 模型）'
+        : 'LLM 架构图谱横向对照（已选 ' + active.length + ' / ' + models.length + ' 模型）';
+    }
+  };
+
+  renderCompareTable();
+
+  dlg.querySelector('.compare-picker').addEventListener('change', e => {
+    const cb = e.target.closest('input[type="checkbox"]');
+    if (!cb) return;
+    if (cb.checked) selectedIds.add(cb.value);
+    else if (selectedIds.size > 1) selectedIds.delete(cb.value);
+    renderCompareTable();
+  });
+
+  dlg.querySelector('.compare-picker').addEventListener('click', e => {
+    const btn = e.target.closest('[data-cmp-preset]');
+    if (!btn) return;
+    const preset = btn.dataset.cmpPreset;
+    selectedIds.clear();
+    if (preset === '2026') {
+      const frontier = models.filter(m => m.year >= 2026);
+      (frontier.length ? frontier : models).forEach(m => selectedIds.add(m.id));
+    } else {
+      models.forEach(m => selectedIds.add(m.id));
+    }
+    renderCompareTable();
+  });
 
   compareBtn.addEventListener('click', () => dlg.showModal());
   dlg.querySelector('.close').addEventListener('click', () => dlg.close());
