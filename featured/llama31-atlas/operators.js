@@ -25,14 +25,14 @@ const book = {
     mm('查询投影 q_proj', 'X', 'T', 4096, 'Wq', 4096, 'Qflat', '无偏置线性投影生成 32 个查询头（32 × 128 = 4,096 维，16.78M 参数）。'),
     mm('键投影 k_proj (GQA)', 'X', 'T', 4096, 'Wk', 1024, 'Kflat', '仅生成 8 个键头（8 × 128 = 1,024 维，4.19M 参数），压缩为 Q 维度的 1/4。'),
     mm('值投影 v_proj (GQA)', 'X', 'T', 4096, 'Wv', 1024, 'Vflat', '仅生成 8 个值头（8 × 128 = 1,024 维，4.19M 参数），与 K 共同构成 4 KiB/层/token 的 BF16 KV 缓存。'),
-    op('重排为 32 个 Q 头与 8 个 KV 头', 'Q:[T,32,128], K/V:[T,8,128]', '视图变换为多头张量，准备对 Q、K 施加 2D RoPE（V 不施加旋转位置编码）。')
+    op('重排为 32 个 Q 头与 8 个 KV 头', 'Q:[T,32,128], K/V:[T,8,128]', '视图变换为多头张量，准备对 Q、K 施加 RoPE（V 不施加旋转位置编码）。')
   ]),
-  applyRope: section('对 Q、K 施加 2D RoPE 旋转', 'llama#L147', [
-    op('半维交错旋转 rotate_half', '[T, H, 128] → [T, H, 128]', 'HuggingFace 实现将 128 维切成前后各 64 维，把 (u_i, u_{i+64}) 配成 64 个二维旋转平面（数学上与相邻配对等价）。'),
-    op('施加二维旋转位置编码（RoPE）', 'Q:[T,32,128], K:[T,8,128]', '旋转保持向量欧氏范数不变，且点积 ⟨q̃_i, k̃_j⟩ 仅依赖相对位置差 (i − j)。')
+  applyRope: section('对 Q、K 施加 RoPE 旋转', 'llama#L147', [
+    op('前后半维配对 rotate_half', '[T, H, 128] → [T, H, 128]', 'HuggingFace 实现将 128 维切成前后各 64 维，把 (u_i, u_{i+64}) 配成 64 个旋转平面（前后两半配对，与相邻偶奇交错配对在数学上等价）。'),
+    op('施加成对平面旋转位置编码（RoPE）', 'Q:[T,32,128], K:[T,8,128]', '对 1D 序列位置 t 的 64 个特征对执行保范数平面旋转（区别于视觉编码器的 2D 空间位置编码），使点积 ⟨q̃_i, k̃_j⟩ 仅依赖相对位置差 (i − j)。')
   ]),
   gqaScore: section('GQA 32:8 共享键值与因果注意力', 'llama#L190', [
-    op('repeat_kv 映射 32:8 头组', 'K,V: [T, 8, 128] → [T, 32, 128]', '每 4 个相邻 Query 头共享同一组 KV 头（g = ⌊h/4⌋）；底层以 expand + reshape 实现，不增加 KV 缓存显存。'),
+    op('repeat_kv 映射 32:8 头组', 'K,V: [T, 8, 128] → [T, 32, 128]', '每 4 个相邻 Query 头共享同一组 KV 头（g = ⌊h/4⌋）；eager 源码经 expand + reshape 会实际复制一份计算张量，而 KV 缓存本身仅存 8 头（较 MHA 省 4 倍），融合注意力内核（如 FlashAttention / vLLM）可直接按组索引免复制。'),
     mm('查询与共享键点积', 'Q', 'T', 128, 'Krepᵀ', 'T', 'S', '每头独立计算全部因果历史两两相关性（相对位置信息已编码在 RoPE 旋转后的内积中）。'),
     op('按 √128 缩放并施加因果掩码', '[32, T, T] → [32, T, T]', '除以 √128 抑制点积方差增长，并把未来位置 j > i 置为 −∞。'),
     op('FP32 因果 Softmax', '[32, T, T] → [32, T, T]', 'modeling_llama.py#L197 在 FP32 下执行 Softmax 再转回 BF16，避免长上下文指数溢出或下溢。'),
@@ -65,7 +65,7 @@ const book = {
   ])
 };
 
-const LLAMA_SHA = 'c7dbc44b01662fbf53f9e39bd0ab1902f3e4a20c';
+const LLAMA_SHA = window.atlasPinnedSha('llama31');
 const GH_ROOT = 'https://github.com/huggingface/transformers/blob/' + LLAMA_SHA + '/src/transformers/';
 const examples = new Map();
 
@@ -168,7 +168,7 @@ function ropeDemo(id) {
   const cur = ropeStates.get(id) || { pair: 2, pos: 2, open: false };
   const d = ropeCompute(ROPE_PAIRS[cur.pair].idx, ROPE_POS[cur.pos]);
   return '<details class="demo rope-demo" data-rope-demo="' + id + '"' + (cur.open ? ' open' : '') + '>' +
-    '<summary>手算 128K 平滑 RoPE 与二维旋转（点选频率对与位置 t）</summary>' +
+    '<summary>手算 128K 平滑 RoPE 平面旋转（点选频率对与位置 t）</summary>' +
     '<div class="example">' +
       '<p>给定单个 2D 旋转平面向量 <b>[q_i, q_{i+64}] = [1.00, 0.50]</b>：点击选择 64 组平面中的高频 / 过渡 / 低频对，以及位置 <b>t</b>（含 16,384 长文本位置），实时计算 Llama 3.1 缩放频率与旋转输出。</p>' +
       '<div class="resamp-grid">' +

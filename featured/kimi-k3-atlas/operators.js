@@ -152,7 +152,7 @@ const book = {
   ])
 };
 
-const KIMI_HF_SHA = '0352df43ab9ad7b90c37b473adbcdda2d4a7a66b';
+const KIMI_HF_SHA = window.atlasPinnedSha('kimi');
 const sourceRoot = 'https://huggingface.co/moonshotai/Kimi-K3/blob/' + KIMI_HF_SHA + '/';
 const examples = new Map();
 function sourceHref(ref) {

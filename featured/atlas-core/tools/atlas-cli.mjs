@@ -20,6 +20,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { gqaSpec, swigluSpec, moeSpec, kvBytesPerToken } from './blocks.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FEATURED_DIR = path.resolve(__dirname, '../..');
@@ -40,6 +41,7 @@ function loadModelContext(slug) {
     window: {}
   };
   vm.createContext(ctx);
+  vm.runInContext(fs.readFileSync(REGISTRY_PATH, 'utf8'), ctx, { filename: 'atlas-core/registry.js' });
   for (const f of ['data.js', 'math.js', 'lessons.js', 'math-rendered.js', 'operators.js', 'notation.js', 'atomic.js']) {
     const p = path.join(base, f);
     if (fs.existsSync(p)) vm.runInContext(fs.readFileSync(p, 'utf8'), ctx, { filename: `${slug}/${f}` });
@@ -264,7 +266,18 @@ async function cmdNew(args) {
     hfRepo,
     pinnedSha: sha,
     detectedBlocks: detected,
-    specs: { layers, hiddenSize, vocabSize, numHeads, numKvHeads, headDim, interSize, contextLen, kvLoraRank, routedExperts, activeExperts, sharedExperts, hasMtp, hasVision, hasQkNorm, tied }
+    specs: {
+      layers, hiddenSize, vocabSize, numHeads, numKvHeads, headDim, interSize,
+      contextLen, kvLoraRank, routedExperts, activeExperts, sharedExperts,
+      hasMtp, hasVision, hasQkNorm, tied,
+      kvBytesPerTokenFp16: kvBytesPerToken({ layers, numKvHeads, headDim, kvLoraRank })
+    },
+    blockTemplates: {
+      attention: kvLoraRank > 0 ? null : gqaSpec({ hiddenSize, numHeads, numKvHeads, headDim, qkNorm: hasQkNorm }),
+      ffn: routedExperts > 0
+        ? moeSpec({ hiddenSize, interSize, routedExperts, activeExperts, sharedExperts })
+        : swigluSpec({ hiddenSize, interSize })
+    }
   };
   fs.writeFileSync(path.join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 

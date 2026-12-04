@@ -37,7 +37,7 @@ window.ATLAS_REGISTRY = [
       position: '三段平滑波长 RoPE（θ=500K，支持 128K）',
       attentionKv: '32:8 GQA (repeat_kv) · 128 KiB/tok (省 4×)',
       ffn: '3.5× 稠密 SwiGLU（14,336 维，无偏置）',
-      residual: '单路 FP32 Pre-RMSNorm 相加'
+      residual: '单路 Pre-RMSNorm 残差相加（仅归一化内部 FP32）'
     }
   },
   {
@@ -49,6 +49,9 @@ window.ATLAS_REGISTRY = [
     org: 'DeepSeek',
     hfRepo: 'deepseek-ai/DeepSeek-V4.1-Flash',
     pinnedSha: '314113f8a7dadb388215396ba5fbee2c610a04d6',
+    extraShas: {
+      deepspec: '005e03b81cec38b7da6399833d609ee89a2587f2'
+    },
     compare: {
       params: '552B 主干 + 196B Engram（~16B/tok 激活）',
       topology: '20 编码层 + 20 解码层（尾窗重放）',
@@ -86,6 +89,9 @@ window.ATLAS_REGISTRY = [
     hfRepo: 'Qwen/Qwen4-35B-A3B',
     sourceRepo: 'huggingface/transformers',
     pinnedSha: 'c7dbc44b01662fbf53f9e39bd0ab1902f3e4a20c',
+    extraShas: {
+      hf: '849378c8db0d4537b7c6731738147378729d8920'
+    },
     compare: {
       params: '35B 主干 + 20B PLE + 2B MTP（~3B/tok 激活）',
       topology: '40 层 3:1 混合主干（30 DeltaNet + 10 QSA · L01 PLE）',
@@ -114,3 +120,12 @@ window.ATLAS_REGISTRY = [
     }
   }
 ];
+
+// Single source of truth for pinned commit SHAs across all model pages and atlas-cli.
+window.atlasPinnedSha = function (modelId, key) {
+  const entry = (window.ATLAS_REGISTRY || []).find(m => m.id === modelId);
+  if (!entry) throw new Error('Unknown model in ATLAS_REGISTRY: ' + modelId);
+  const sha = key ? entry.extraShas && entry.extraShas[key] : entry.pinnedSha;
+  if (!sha) throw new Error('Missing pinned SHA for ' + modelId + (key ? '.' + key : ''));
+  return sha;
+};

@@ -6,7 +6,7 @@ const singlePorts = {
   '词嵌入查表': 'ids>H0',
   'Llama 3.1 三段平滑频率缩放': 'invFreq>scaledFreq',
   '重排为 32 个 Q 头与 8 个 KV 头': 'Qflat Kflat Vflat>Q K V',
-  '半维交错旋转 rotate_half': 'Q K>Qrot Krot',
+  '前后半维配对 rotate_half': 'Q K>Qrot Krot',
   'repeat_kv 映射 32:8 头组': 'Ktilde V>Krepᵀ Vrep',
   '按 √128 缩放并施加因果掩码': 'S>A',
   'FP32 因果 Softmax': 'A>P',
@@ -36,7 +36,7 @@ function rmsNormParts(s) {
   return [
     atom('FP32 求行通道平方均值 m_t', s.formulas[0], inp + '>ms', { shape: '[T, 1]' }),
     atom('加 ε = 10⁻⁵ 开平方得均方根 ν_t', s.formulas[1], 'ms>rmsDiv', { shape: '[T, 1]' }),
-    atom('除以均方根并乘增益 γ（无偏置）', s.formulas[2], inp + ' rmsDiv>' + out, { shape: '[T, ' + width + ']' })
+    atom('除以均方根、转回 BF16 并乘增益 γ（无偏置）', s.formulas[2], inp + ' rmsDiv>' + out, { shape: '[T, ' + width + ']' })
   ];
 }
 
@@ -49,8 +49,8 @@ function opsFor(s) {
   }
   if (s.rmsSymbols) return rmsNormParts(s);
   if (name === '词嵌入查表') return [atom(name, 0, singlePorts[name], { equivalent: 1 })];
-  if (name === '施加二维旋转位置编码（RoPE）') {
-    return [atom(name, 0, 'Qrot Krot>Qtilde Ktilde', { equivalent: 1, equivalenceLabel: '2D 旋转矩阵', widget: 'ropeDemo' })];
+  if (name === '施加成对平面旋转位置编码（RoPE）') {
+    return [atom(name, 0, 'Qrot Krot>Qtilde Ktilde', { equivalent: 1, equivalenceLabel: '单对旋转矩阵', widget: 'ropeDemo' })];
   }
   if (name === 'repeat_kv 映射 32:8 头组') {
     return [atom(name, 0, singlePorts[name], { widget: 'gqaDemo' })];

@@ -93,7 +93,7 @@
         <span><strong>核心术语速览</strong><small>5 项现代稠密 Transformer 关键升级（Pre-RMSNorm / 128K Smooth RoPE / GQA 32:8 / SwiGLU / 非绑定输出头）</small></span>
       </summary>
       <div class="concept-grid">
-        <div class="concept-item"><b>Pre-RMSNorm（无均值无偏置）</b>仅以 FP32 均方根 √(mean(h²)+10⁻⁵) 缩放并乘通道增益 γ，省去 LayerNorm 的减均值 μ 与偏置 β，数值更稳且减少访存。</div>
+        <div class="concept-item"><b>Pre-RMSNorm（无均值无偏置）</b>仅在归一化内部转 FP32 求均方根 √(mean(h²)+10⁻⁵) 并缩放，随后先转回 BF16 再乘通道增益 γ，省去 LayerNorm 的减均值 μ 与偏置 β。</div>
         <div class="concept-item"><b>128K 平滑波长插值 RoPE</b>底数 θ = 500,000，按波长分三段处理 64 组频率对：29 组高频不变、6 组中频平滑插值、29 组低频 ÷8，从 8K 无缝扩展至 128K。</div>
         <div class="concept-item"><b>GQA 32:8（repeat_kv）</b>32 个 Query 头每 4 个共享 1 组 K/V 头（共 8 个 KV 头），BF16 KV 缓存从 512 KiB/tok 压缩 4× 至 128 KiB/tok（128K 满窗 16 GiB）。</div>
         <div class="concept-item"><b>SwiGLU 门控前馈（3.5×）</b>用三块无偏置线性矩阵（gate / up / down，中间维 14,336）计算 down(SiLU(gate(x)) ⊙ up(x))，在相近参数量下显著优于经典单分支 GELU。</div>
@@ -150,11 +150,10 @@
   <script src="math.js"></script>
   <script src="lessons.js"></script>
   <script src="math-rendered.js"></script>
+  <script src="../atlas-core/registry.js"></script>
   <script src="operators.js"></script>
   <script src="notation.js"></script>
   <script src="atomic.js"></script>
-  <script src="../atlas-core/blocks.js"></script>
-  <script src="../atlas-core/registry.js"></script>
   <script src="../atlas-core/flow-view.js"></script>
   <script src="../atlas-core/atlas-shared.js"></script>
   <script src="atlas.js"></script>

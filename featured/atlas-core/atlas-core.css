@@ -1232,7 +1232,49 @@ body.compact-glossary .unit-gloss-wrap:not(.peek-open) .unit-gloss { display: no
 }
 
 .compare-dialog { width: min(1220px, 96vw); max-width: 1220px; padding: 22px; }
-.compare-table-wrap { overflow-x: auto; margin: 12px 0; }
+.compare-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 4px;
+}
+.cmp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.cmp-chip input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+.cmp-chip.is-on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.cmp-actions {
+  display: inline-flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.cmp-act {
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.cmp-act:hover { border-color: var(--accent); color: var(--accent); }
+.compare-table-wrap { overflow-x: auto; margin: 10px 0 12px; }
 .compare-table {
   width: 100%;
   border-collapse: collapse;

@@ -64,7 +64,7 @@ const book = {
   ])
 };
 
-const GPT2_SHA = '9b63575ef42771a015060c964af2c3da4cf7c8ab';
+const GPT2_SHA = window.atlasPinnedSha('gpt3');
 const examples = new Map();
 function sourceHref(ref) {
   if (ref.startsWith('gpt2#')) {
