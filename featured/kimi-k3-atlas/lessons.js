@@ -10,6 +10,7 @@ const lessons = {
     tex`[Q\,\Vert\,K\,\Vert\,V]=Z_{qkv}`,
     tex`\widetilde Q_n=\operatorname{RoPE}_{2D}(Q_n),\quad \widetilde K_n=\operatorname{RoPE}_{2D}(K_n)`
   ],
+  '视觉注意力 Softmax': tex`(P_n)_{ij}=\frac{\exp(S_{ij}/\sqrt{128})}{\sum_{u=1}^{P}\exp(S_{iu}/\sqrt{128})}`,
   '2×2 空间合并': tex`U_{g,:}=\operatorname{concat}_{u\in\mathcal N_{2\times2}(g)}(X_{\mathrm{vis}})_{u,:}`,
   '视觉块 GELU': tex`F_{ij}=\frac{A_{ij}}{2}\left(1+\operatorname{erf}\frac{A_{ij}}{\sqrt2}\right)`,
   '替换媒体占位符': tex`(X_{\mathrm{emb}})_{i_p,:}\leftarrow Y_{p,:},\quad i_p\in\mathcal I_{\mathrm{media}}`,

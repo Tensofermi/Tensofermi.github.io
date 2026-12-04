@@ -1,4 +1,4 @@
-// Inline atomic operator DAG renderer & SmoothStep orthogonal SVG wire router
+// Inline atomic operator DAG renderer & collision-free SmoothStep orthogonal SVG router
 const graphs = new Map();
 
 function graphFor(key) {
@@ -67,26 +67,32 @@ function renderUnit(id, node, graph) {
   '</article>';
 }
 
+function sourceLabel(src) {
+  if (src.startsWith('report')) return '技术报告';
+  if (src.startsWith('paper')) return '原论文';
+  return '源码';
+}
+
 function renderFlow(id, key, theme, title, options = {}) {
   const group = book[key];
   const graph = graphFor(key);
   const tone = (typeof themes !== 'undefined' && themes[theme]) || theme || 'blue';
   const hideTitle = Boolean(options.hideTitle);
-  const maxCols = Math.max(1, ...graph.levels.map(l => Math.min(2, l.length)));
+  const maxCols = Math.max(1, ...graph.levels.map(l => Math.min(3, l.length)));
 
   const head = hideTitle
     ? '<header class="group-head compact"><p class="group-purpose">' + htmlEscape(groupContext[key] || '') + '</p>' +
-        '<a class="op-source" href="' + sourceHref(group.source) + '" target="_blank" rel="noopener">' + (group.source.startsWith('report') ? '技术报告' : '源码') + ' · ' + htmlEscape(group.source) + ' ↗</a></header>'
+        '<a class="op-source" href="' + sourceHref(group.source) + '" target="_blank" rel="noopener">' + sourceLabel(group.source) + ' · ' + htmlEscape(group.source) + ' ↗</a></header>'
     : '<header class="group-head"><div><h3>' + htmlEscape(title || group.title) + '</h3><p class="group-purpose">' + htmlEscape(groupContext[key] || '') + '</p></div>' +
         '<div class="group-right"><span class="op-badge">' + graph.nodes.length + ' 步原子运算</span>' +
-        '<a class="op-source" href="' + sourceHref(group.source) + '" target="_blank" rel="noopener">' + (group.source.startsWith('report') ? '技术报告' : '源码') + ' · ' + htmlEscape(group.source) + ' ↗</a></div></header>';
+        '<a class="op-source" href="' + sourceHref(group.source) + '" target="_blank" rel="noopener">' + sourceLabel(group.source) + ' · ' + htmlEscape(group.source) + ' ↗</a></div></header>';
 
   return '<section class="formula-group ' + tone + (maxCols > 1 ? ' has-branches' : ' is-linear') + '" data-port="' + id + '" id="group-' + id + '">' +
     head +
     '<div class="unit-graph" data-flow="' + id + '"><svg class="unit-wires" aria-hidden="true"></svg>' +
     '<div class="unit-origin" data-origin>模块输入</div>' +
     graph.levels.map(level => {
-      const cols = Math.min(2, level.length);
+      const cols = Math.min(3, level.length);
       return '<div class="unit-level cols-' + cols + '" style="--count:' + cols + '">' +
         level.map(node => renderUnit(id, node, graph)).join('') +
       '</div>';
@@ -94,14 +100,12 @@ function renderFlow(id, key, theme, title, options = {}) {
     '</div></section>';
 }
 
-// Convert a polyline into a crisp SVG path with quadratic rounded corners.
-function roundedPolyline(pts, radius = 8) {
+function roundedPolyline(pts, radius = 7) {
   const clean = [];
   for (const p of pts) {
     const prev = clean[clean.length - 1];
     if (!prev || Math.hypot(p[0] - prev[0], p[1] - prev[1]) > 0.6) clean.push(p);
   }
-  // Drop redundant collinear points
   const pts2 = [clean[0]];
   for (let i = 1; i < clean.length - 1; i++) {
     const a = pts2[pts2.length - 1], b = clean[i], c = clean[i + 1];
@@ -130,17 +134,30 @@ function roundedPolyline(pts, radius = 8) {
   return d;
 }
 
-// Distribute port offsets cleanly along an edge to prevent overlapping exits/entries.
 function portOffset(index, count, width, maxSpread = 56) {
   if (count <= 1) return 0;
   const span = Math.min(width * 0.44, maxSpread * (count - 1));
   return -span / 2 + (span * index) / (count - 1);
 }
 
-// Smart SmoothStep orthogonal router:
-// - Sorts incoming & outgoing ports by horizontal counterpart position to eliminate crossings.
-// - Routes consecutive-level edges cleanly through inter-row channels.
-// - Routes skip connections along dedicated spaced left/right side lanes with dashed styling.
+// Check whether a candidate orthogonal polyline [p0, p1, ...] hits any obstacle card rect.
+function pathHitsCard(pts, obstacles, pad = 2) {
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+    const minX = Math.min(x1, x2), maxX = Math.max(x1, x2);
+    const minY = Math.min(y1, y2), maxY = Math.max(y1, y2);
+    for (const r of obstacles) {
+      if (maxX > r.left + pad && minX < r.right - pad && maxY > r.top + pad && minY < r.bottom - pad) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+// Collision-free geometry-aware SmoothStep router:
+// Detects actual card obstacles (including wrapped multi-row levels on narrow viewports)
+// and automatically routes blocked or skip edges cleanly around side rails.
 function drawUnitWires() {
   for (const flow of document.querySelectorAll('.unit-graph')) {
     const base = flow.getBoundingClientRect();
@@ -164,41 +181,46 @@ function drawUnitWires() {
     levels.set('origin', -1);
 
     const cards = Array.from(flow.querySelectorAll('[data-unit]'));
+    const cardRects = [];
     for (const el of cards) {
-      rects.set(el.dataset.unit, toRel(el.getBoundingClientRect()));
+      const r = toRel(el.getBoundingClientRect());
+      rects.set(el.dataset.unit, r);
       levels.set(el.dataset.unit, Number(el.dataset.level || 0));
+      cardRects.push({ id: el.dataset.unit, rect: r });
     }
 
-    // Track per-level bounding boxes so side rails never intersect any card
     let minCardLeft = base.width;
     let maxCardRight = 0;
-    const levelBottom = new Map();
-    const levelTop = new Map();
-    for (const [id, r] of rects) {
-      const lv = levels.get(id);
-      levelBottom.set(lv, Math.max(levelBottom.get(lv) ?? -Infinity, r.bottom));
-      levelTop.set(lv, Math.min(levelTop.get(lv) ?? Infinity, r.top));
-      if (id !== 'origin') {
-        minCardLeft = Math.min(minCardLeft, r.left);
-        maxCardRight = Math.max(maxCardRight, r.right);
-      }
+    for (const { rect: r } of cardRects) {
+      minCardLeft = Math.min(minCardLeft, r.left);
+      maxCardRight = Math.max(maxCardRight, r.right);
     }
 
-    // Build edge list
+    // Build edge list and classify whether each edge needs side-rail routing
+    // (either logical skip OR geometric obstacle between source bottom and target top).
     const edges = [];
     for (const el of cards) {
       const toId = el.dataset.unit;
       const parents = el.dataset.parents ? el.dataset.parents.split(',').filter(Boolean) : ['origin'];
       for (const fromId of parents) {
         if (!rects.has(fromId) || !rects.has(toId)) continue;
+        const from = rects.get(fromId);
+        const to = rects.get(toId);
         const lvFrom = levels.get(fromId);
         const lvTo = levels.get(toId);
-        const skip = lvTo - lvFrom > 1;
-        edges.push({ fromId, toId, lvFrom, lvTo, skip });
+        const logicalSkip = lvTo - lvFrom > 1;
+        // Check if any other card sits vertically between from.bottom and to.top
+        const obstacles = cardRects.filter(c => c.id !== fromId && c.id !== toId).map(c => c.rect);
+        const directMidY = (from.bottom + to.top) / 2;
+        const directPts = Math.abs(from.cx - to.cx) < 1.5
+          ? [[from.cx, from.bottom], [to.cx, to.top - 1.5]]
+          : [[from.cx, from.bottom], [from.cx, directMidY], [to.cx, directMidY], [to.cx, to.top - 1.5]];
+        const blocked = to.top <= from.bottom + 4 || pathHitsCard(directPts, obstacles, 1);
+        const useRail = logicalSkip || blocked;
+        edges.push({ fromId, toId, lvFrom, lvTo, logicalSkip, useRail, obstacles });
       }
     }
 
-    // Group outgoing & incoming edges and sort by horizontal counterpart to minimize crossings
     const outMap = new Map();
     const inMap = new Map();
     for (const e of edges) {
@@ -208,25 +230,22 @@ function drawUnitWires() {
       inMap.get(e.toId).push(e);
     }
 
-    // Determine side (left/right) for each skip edge and assign non-overlapping rail lanes
-    const leftSkips = [];
-    const rightSkips = [];
+    // Assign side (left/right) and dedicated spaced lanes for all rail edges
+    const leftRails = [];
+    const rightRails = [];
     const centerX = base.width / 2;
+    const rightSpace = base.width - maxCardRight;
     for (const e of edges) {
-      if (!e.skip) continue;
+      if (!e.useRail) continue;
       const fr = rects.get(e.fromId), tr = rects.get(e.toId);
-      // Prefer right rail if source & target are clearly on the right half and space exists
-      const rightSpace = base.width - maxCardRight;
-      const preferRight = (fr.cx + tr.cx) / 2 > centerX + 24 && rightSpace >= 22;
+      const preferRight = (fr.cx + tr.cx) / 2 > centerX + 18 && rightSpace >= 20;
       e.side = preferRight ? 'right' : 'left';
-      (preferRight ? rightSkips : leftSkips).push(e);
+      (preferRight ? rightRails : leftRails).push(e);
     }
-    // Sort skips by span so shorter skips sit closer to cards, longer skips sit further out
-    const sortBySpan = (a, b) => (a.lvTo - a.lvFrom) - (b.lvTo - b.lvFrom) || a.lvFrom - b.lvFrom;
-    leftSkips.sort(sortBySpan);
-    rightSkips.sort(sortBySpan);
+    const sortBySpan = (a, b) => (rects.get(a.toId).top - rects.get(a.fromId).bottom) - (rects.get(b.toId).top - rects.get(b.fromId).bottom);
+    leftRails.sort(sortBySpan);
+    rightRails.sort(sortBySpan);
 
-    // Assign lane index per unique (side, fromId) so multiple skips from the same node share a trunk cleanly
     const assignLanes = list => {
       const trunks = new Map();
       for (const e of list) {
@@ -235,27 +254,48 @@ function drawUnitWires() {
         e.lane = trunks.get(key);
       }
     };
-    assignLanes(leftSkips);
-    assignLanes(rightSkips);
+    assignLanes(leftRails);
+    assignLanes(rightRails);
 
-    // Split outgoing port layout so straight main edges stay dead-center while skips depart neatly to their rail side
     for (const [id, list] of outMap) {
-      const mainOut = list.filter(e => !e.skip).sort((a, b) => rects.get(a.toId).cx - rects.get(b.toId).cx);
-      const leftOut = list.filter(e => e.skip && e.side === 'left').sort((a, b) => a.lane - b.lane);
-      const rightOut = list.filter(e => e.skip && e.side === 'right').sort((a, b) => a.lane - b.lane);
+      const mainOut = list.filter(e => !e.useRail).sort((a, b) => rects.get(a.toId).cx - rects.get(b.toId).cx);
+      const leftOut = list.filter(e => e.useRail && e.side === 'left').sort((a, b) => a.lane - b.lane);
+      const rightOut = list.filter(e => e.useRail && e.side === 'right').sort((a, b) => a.lane - b.lane);
       const w = rects.get(id).width;
       mainOut.forEach((e, idx) => { e.outOffset = portOffset(idx, mainOut.length, w, 34); });
-      leftOut.forEach((e, idx) => { e.outOffset = -Math.min(w * 0.28, 56 + idx * 14); });
-      rightOut.forEach((e, idx) => { e.outOffset = Math.min(w * 0.28, 56 + idx * 14); });
+      leftOut.forEach((e, idx) => { e.outOffset = -Math.min(w * 0.28, 44 + idx * 12); });
+      rightOut.forEach((e, idx) => { e.outOffset = Math.min(w * 0.28, 44 + idx * 12); });
     }
     for (const [id, list] of inMap) {
       list.sort((a, b) => {
-        const ax = a.skip ? (a.side === 'left' ? -1e4 + a.lane : 1e4 - a.lane) : rects.get(a.fromId).cx;
-        const bx = b.skip ? (b.side === 'left' ? -1e4 + b.lane : 1e4 - b.lane) : rects.get(b.fromId).cx;
+        const ax = a.useRail ? (a.side === 'left' ? -1e4 + a.lane : 1e4 - a.lane) : rects.get(a.fromId).cx;
+        const bx = b.useRail ? (b.side === 'left' ? -1e4 + b.lane : 1e4 - b.lane) : rects.get(b.fromId).cx;
         return ax - bx;
       });
       list.forEach((e, idx) => { e.inIdx = idx; e.inCount = list.length; });
     }
+
+    // Helper: find a guaranteed obstacle-free horizontal channel Y right below yStart or right above yEnd
+    const safeExitY = (from, lane, obstacles) => {
+      // Find nearest obstacle strictly below from.bottom
+      let nextTop = Infinity;
+      for (const r of obstacles) {
+        if (r.top >= from.bottom - 1) nextTop = Math.min(nextTop, r.top);
+      }
+      const gap = Number.isFinite(nextTop) ? Math.max(6, nextTop - from.bottom) : 20;
+      const offset = Math.min(gap * 0.45 + Math.min(lane, 2) * 2.5, Math.max(4, gap - 4));
+      return from.bottom + offset;
+    };
+
+    const safeEnterY = (to, inIdx, obstacles) => {
+      let prevBottom = -Infinity;
+      for (const r of obstacles) {
+        if (r.bottom <= to.top + 1) prevBottom = Math.max(prevBottom, r.bottom);
+      }
+      const gap = Number.isFinite(prevBottom) ? Math.max(6, to.top - prevBottom) : 20;
+      const offset = Math.min(gap * 0.48 + Math.min(inIdx, 2) * 2.5, Math.max(4, gap - 4));
+      return to.top - offset;
+    };
 
     const marker = 'arrow-' + flow.dataset.flow;
     const markerSkip = 'arrow-skip-' + flow.dataset.flow;
@@ -276,32 +316,40 @@ function drawUnitWires() {
       const y2 = to.top - 1.5;
 
       let pts;
-      if (!e.skip) {
-        const chTop = levelBottom.get(e.lvFrom);
-        const chBot = levelTop.get(e.lvTo);
-        const midY = (chTop + chBot) / 2;
-        if (Math.abs(x1 - x2) < 1.5) {
-          pts = [[x1, y1], [x2, y2]];
+      if (!e.useRail) {
+        const midY = safeExitY(from, 0, e.obstacles);
+        const clampedMid = Math.min(Math.max(y1 + 5, (y1 + y2) / 2), y2 - 5);
+        const candidate = Math.abs(x1 - x2) < 1.5
+          ? [[x1, y1], [x2, y2]]
+          : [[x1, y1], [x1, clampedMid], [x2, clampedMid], [x2, y2]];
+        if (!pathHitsCard(candidate, e.obstacles, 1)) {
+          pts = candidate;
         } else {
-          pts = [[x1, y1], [x1, midY], [x2, midY], [x2, y2]];
+          // Fallback to side rail if port offset nudged into a neighbor card
+          e.useRail = true;
+          e.side = e.side || 'left';
+          e.lane = e.lane || 0;
         }
-      } else {
-        const exitY = Math.min(y1 + 10 + e.lane * 3, (levelBottom.get(e.lvFrom) + levelTop.get(e.lvFrom + 1)) / 2 + 2);
-        const enterY = Math.max(y2 - 11 - (e.inIdx * 3), (levelBottom.get(e.lvTo - 1) + levelTop.get(e.lvTo)) / 2 - 2);
+      }
+
+      if (e.useRail) {
+        const exitY = safeExitY(from, e.lane, e.obstacles);
+        const enterY = safeEnterY(to, e.inIdx, e.obstacles);
         const railX = e.side === 'left'
-          ? Math.max(6, minCardLeft - 14 - e.lane * 9)
-          : Math.min(base.width - 6, maxCardRight + 14 + e.lane * 9);
+          ? Math.max(5, minCardLeft - 12 - (e.lane % 4) * 7)
+          : Math.min(base.width - 5, maxCardRight + 12 + (e.lane % 4) * 7);
         pts = [[x1, y1], [x1, exitY], [railX, exitY], [railX, enterY], [x2, enterY], [x2, y2]];
       }
 
-      const d = roundedPolyline(pts, 7);
-      const cls = 'wire' + (e.skip ? ' skip' : '');
-      const tip = e.skip ? markerSkip : marker;
+      const d = roundedPolyline(pts, 6.5);
+      const dashed = e.logicalSkip;
+      const cls = 'wire' + (dashed ? ' skip' : '');
+      const tip = dashed ? markerSkip : marker;
       pathsOut.push(
         '<path class="' + cls + '" data-from="' + e.fromId + '" data-to="' + e.toId + '" d="' + d + '" marker-end="url(#' + tip + ')"/>'
       );
       if (e.fromId !== 'origin') {
-        dots.push('<circle class="wire-port' + (e.skip ? ' skip' : '') + '" data-from="' + e.fromId + '" data-to="' + e.toId + '" cx="' + x1.toFixed(1) + '" cy="' + (y1 + 0.5).toFixed(1) + '" r="2.4"/>');
+        dots.push('<circle class="wire-port' + (dashed ? ' skip' : '') + '" data-from="' + e.fromId + '" data-to="' + e.toId + '" cx="' + x1.toFixed(1) + '" cy="' + (y1 + 0.5).toFixed(1) + '" r="2.4"/>');
       }
     }
 
@@ -324,7 +372,6 @@ function pulseCard(el) {
   el.classList.add('flash-hit');
 }
 
-// Interactive hover highlighting: illuminate incoming & outgoing wires for hovered card
 function setGraphHover(flow, unitId) {
   if (!flow) return;
   if (unitId === null) {
@@ -352,8 +399,7 @@ function setGraphHover(flow, unitId) {
 document.addEventListener('pointerover', event => {
   const card = event.target.closest && event.target.closest('.unit-card');
   if (!card) return;
-  const flow = card.closest('.unit-graph');
-  setGraphHover(flow, card.dataset.unit);
+  setGraphHover(card.closest('.unit-graph'), card.dataset.unit);
 });
 
 document.addEventListener('pointerout', event => {

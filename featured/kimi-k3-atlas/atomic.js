@@ -6,6 +6,7 @@ const singlePorts = {
   '按行读取词嵌入': 'ids>Xemb',
   '展开 RGB 图像块': 'pixels>patch',
   '2×2 空间合并': 'Xvis>U',
+  '视觉注意力 Softmax': 'S>softmax(S/8)',
   '替换媒体占位符': 'Xemb Y>Xemb',
   '拼接历史块与当前块': 'B P>Vblocks',
   '对每个块做 RMSNorm': 'Vblocks>Kblocks',
@@ -44,7 +45,7 @@ const singlePorts = {
 const unitRecipes = {
   '加 2D 位置并拆 QKV': [
     atom('沿通道拆分 Q、K、V', 0, 'QKV>visQ visK Vh'),
-    atom('对视觉 Q、K 施加 2D RoPE', 1, 'visQ visK>visRot')
+    atom('对视觉 Q、K 施加 2D RoPE', 1, 'visQ visK>Qh Khᵀ')
   ],
   '初始化块残差池': [
     atom('将初始嵌入写入历史块 0', 0, 'Xemb>B0'),
@@ -59,7 +60,7 @@ const unitRecipes = {
 function normParts(s) {
   const [x, y] = s.normSymbols, row = s.perToken ? 't' : 'i', col = s.perToken ? 'd' : 'j';
   const [, width] = s.shape.match(/\[[^,\]]+,\s*(\d+)\]/);
-  const input = s.perToken ? 'h' : (x === tex`C_{kv}` ? 'Ckv' : x === tex`Y_{\mathrm{lat}}` ? 'Ylat' : x === tex`X_{\mathrm{vis}}` ? 'Xvis' : 'R');
+  const input = s.perToken ? 'h' : (x === tex`C_{kv}` ? 'Ckv' : x === tex`Y_{\mathrm{lat}}` ? 'Ylat' : x === tex`X_{\mathrm{vis}}` ? 'Xvis' : x === 'Y' ? 'Y' : 'R');
   const output = s.perToken ? 'X' : (y === tex`Q_{\mathrm{low}}` ? 'Qlow' : y === tex`C_{kv,\mathrm{norm}}` ? 'Ckv' : y === tex`Y_{\mathrm{lat,norm}}` ? 'YlatN' : y === tex`X_{\mathrm{vis,norm}}` ? 'Xvn' : 'Ynorm');
   const mean = 'm_{' + row + '}', divisor = tex`\nu_{` + row + '}', normalized = 'u_{' + row + col + '}';
   const singleRow = s.shape.split(' → ')[0].replace(/,\s*\d+\]/, ', 1]');
@@ -75,7 +76,8 @@ function opsFor(s) {
   if (s.factors) {
     const [left, , , right, , out] = s.factors;
     const eq = equations(s);
-    const reads = [left, right].join(' ');
+    const leftPort = left === 'concat(Oh)' ? 'Oh' : left;
+    const reads = [leftPort, right].join(' ');
     return [atom(name, eq[0], reads + '>' + out, { product: s, equivalent: eq[1] })];
   }
   if (s.normSymbols) return normParts(s);
