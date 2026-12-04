@@ -96,7 +96,7 @@ const book = {
  draftIn:section('融合主干特征','model.py#L1036',[op('按层收集再拼接','每层取子块输入 [T,4,5120] → [T,15360]'),mm('草稿条件投影','Z','T',15360,'Wmain',5120,'U'),rms('条件归一化','U',5120)]),
  draftNet:section('草稿与 Markov 头','model.py#L1044',[op('构造草稿位置','[B,5] → [B,5,4,5120]','三层草稿块使用滑窗注意力和 128 选 3 路由；查询与分组输出投影的宽度沿用主干。'),mm('草稿路由','X','5B',5120,'Wroute',128,'Lroute','每个位置选 3 个专家；专家使用与主干相同维度的 SwiGLU。'),mm('五位置基础词表分数','Hnorm','5B',5120,'Wlmᵀ',129280,'Lbase'),mm('前一草稿 token 的修正','Eprev','B',256,'Wmarkovᵀ',129280,'Δ','先用上一 token 的 ID 查 256 维表，再加到当前位置的基础 logits 上，依次采样。')]),
  conf:section('置信度投影','model.py#L1001',[mm('每个位置给出置信 logit','concat(h,e)','5B',5376,'Wconf',1,'c','拼接 5120 维的残差读出（归一化前）与 256 维 Markov 嵌入。'),op('选择验证长度','每请求 [5] → 一个验证长度','报告中的调度器结合前缀接受概率与负载曲线做决策。')]),
- verify:section('主模型验证草稿','report#S2',[mm('主模型对待验证位置打分','Htarget','Vpos',5120,'Wlmᵀ',129280,'Ltarget','Vpos 是本轮验证的位置数。主干还会执行对应位置的 40 层前向。'),op('接受草稿前缀','每请求的验证结果 [K] → 接受长度','aᵢ 表示第 i 个草稿位置的验证结果。只保留从开头连续通过的 token，遇到首个拒绝就截断。')])
+ verify:section('主模型验证与重采样','deepspec/base_evaluator.py#L186',[mm('主模型对待验证位置打分','Htarget','Vpos',5120,'Wlmᵀ',129280,'Ltarget','Vpos = K + 1（K 个草稿位置加 1 个末尾奖励位置）。主干并行执行这些位置的 40 层前向。'),op('接受草稿前缀','K 个草稿位 + 1 个奖励位 → 1…K+1 个无偏 token','依据 DeepSeek DeepSpec 评测实现：先算接受率并做拒绝采样，遇首次拒绝走残差补采，全部通过则取主模型末位奖励 token。')])
 };
 
 book.draftAttention=section('草稿块滑窗注意力','model.py#L949',[
@@ -112,7 +112,9 @@ book.draftExpert=section('草稿块专家路由','model.py#L135',[
 const sourceRoot='https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/';
 const examples=new Map();
 function sourceHref(ref){
- return ref.startsWith('report')?'https://arxiv.org/html/2609.19969v1'+ref.slice(6):sourceRoot+ref;
+ if(ref.startsWith('report'))return 'https://arxiv.org/html/2609.19969v1'+ref.slice(6);
+ if(ref.startsWith('deepspec/'))return 'https://github.com/deepseek-ai/DeepSpec/blob/main/deepspec/eval/'+ref.slice(9);
+ return sourceRoot+ref;
 }
 const shape=(m,n)=>String(m)+' × '+String(n);
 function operand(label,rows,cols,role){
@@ -134,6 +136,90 @@ function matrixExample(id,f){
  return '<details class="demo" data-demo="'+id+'"'+(value.open?' open':'')+'><summary>手算一个输出元素</summary><div class="example"><p>缩维示例 · 点选输出元素，查看对应行和列。示例用 Y 表示输出矩阵，两个下标分别是行和列。</p><div class="sampleflow">'+
  matrix('左矩阵',left,'lhs',(i)=>i===value.row,false)+'<span>×</span>'+matrix('右矩阵',right,'rhs',(_,j)=>j===value.col,false)+'<span>=</span>'+matrix('输出',product,'res',(i,j)=>i===value.row&&j===value.col,true)+'</div><output>'+typeset(toyTex(value.row,value.col,selected))+'</output></div></details>';
 }
+const resampleStates = new Map();
+const RESAMP_TOY = [
+  { tok: '猫', p: 0.50, q: 0.20 },
+  { tok: '狗', p: 0.25, q: 0.50 },
+  { tok: '鱼', p: 0.20, q: 0.10 },
+  { tok: '鸟', p: 0.05, q: 0.20 }
+];
+
+function resampleCompute() {
+  const diffs = RESAMP_TOY.map(x => +Math.max(0, x.p - x.q).toFixed(4));
+  const denom = +diffs.reduce((a, b) => a + b, 0).toFixed(4);
+  const pres = diffs.map(d => +(d / denom).toFixed(4));
+  const rhos = RESAMP_TOY.map(x => +Math.min(1, x.p / x.q).toFixed(4));
+  return { items: RESAMP_TOY, diffs, denom, pres, rhos };
+}
+
+function resampleTraceHtml(draftIdx, candIdx, d) {
+  const dr = d.items[draftIdx];
+  const rho = d.rhos[draftIdx];
+  const rejectedNote = rho < 1
+    ? '因为 p(' + dr.tok + ') < q(' + dr.tok + ')，接受率 ρ = ' + dr.p.toFixed(2) + ' / ' + dr.q.toFixed(2) + ' = <b>' + (rho * 100).toFixed(0) + '%</b>（有 <b>' + ((1 - rho) * 100).toFixed(0) + '%</b> 概率被拒并触发残差补采）。'
+    : '因为 p(' + dr.tok + ') ≥ q(' + dr.tok + ')，接受率 ρ = min(1, ' + dr.p.toFixed(2) + '/' + dr.q.toFixed(2) + ') = <b>100%</b>（必然通过，不触发残差补采）。';
+  const ca = d.items[candIdx];
+  const diff = d.diffs[candIdx];
+  const prob = d.pres[candIdx];
+  return '<div class="widget-trace">' +
+    '<div><span>① 提议检验（草稿选「' + dr.tok + '」）</span><code>' + rejectedNote + '</code></div>' +
+    '<div><span>② 残差分子（候选「' + ca.tok + '」）</span><code>max(0, p(' + ca.tok + ') − q(' + ca.tok + ')) = max(0, ' + ca.p.toFixed(2) + ' − ' + ca.q.toFixed(2) + ') = <b>' + diff.toFixed(2) + '</b></code></div>' +
+    '<div><span>③ 补采概率</span><code>p_res(' + ca.tok + ') = ' + diff.toFixed(2) + ' / (' + d.diffs.map(x => x.toFixed(2)).join(' + ') + ') = ' + diff.toFixed(2) + ' / ' + d.denom.toFixed(2) + ' = <b>' + (prob * 100).toFixed(1) + '%</b>' + (diff === 0 ? '（被草稿高估的词不会在补采中出现）' : '') + '</code></div>' +
+  '</div>';
+}
+
+function resampleDemo(id) {
+  const d = resampleCompute();
+  const cur = resampleStates.get(id) || { draft: 1, cand: 0, open: false };
+  const rowHtml = (label, tone, cells, clickAttr, hitIdx) =>
+    '<div class="resamp-row"><span class="resamp-lbl">' + label + '</span><div class="resamp-cells ' + tone + '">' +
+    cells.map((txt, i) => clickAttr
+      ? '<button type="button" ' + clickAttr + '="' + id + '" data-idx="' + i + '" aria-pressed="' + (i === hitIdx) + '"' + (i === hitIdx ? ' class="hit"' : '') + '>' + txt + '</button>'
+      : '<span' + (i === hitIdx ? ' class="hit"' : '') + '>' + txt + '</span>'
+    ).join('') + '</div></div>';
+  return '<details class="demo resamp-demo" data-resamp-demo="' + id + '"' + (cur.open ? ' open' : '') + '>' +
+    '<summary>手算拒绝采样与残差补采（点选被拒词与替代词）</summary>' +
+    '<div class="example">' +
+      '<p>4 词缩维示例：先点第一行查看草稿提出某词时的接受率 ρ；再点末行 <b>p_res</b> 任意候选词，追踪替代词概率如何由主/草稿概率正差归一化算出来。</p>' +
+      '<div class="resamp-grid">' +
+        rowHtml('提议词 (接受率 ρ)', 'lhs', d.items.map((x, i) => x.tok + ' ' + Math.round(d.rhos[i] * 100) + '%'), 'data-resamp-draft', cur.draft) +
+        rowHtml('主模型 p(v)', 'lhs', d.items.map(x => x.p.toFixed(2)), null, cur.cand) +
+        rowHtml('草稿 q(v)', 'rhs', d.items.map(x => x.q.toFixed(2)), null, cur.cand) +
+        rowHtml('残差补采 p_res', 'res', d.items.map((x, i) => x.tok + ' ' + (d.pres[i] * 100).toFixed(0) + '%'), 'data-resamp-cand', cur.cand) +
+      '</div>' +
+      '<output>' + resampleTraceHtml(cur.draft, cur.cand, d) + '</output>' +
+    '</div></details>';
+}
+
+document.addEventListener('toggle', e => {
+  const el = e.target;
+  if (el.matches?.('details[data-resamp-demo]') && el.isConnected) {
+    const saved = resampleStates.get(el.dataset.resampDemo) || { draft: 1, cand: 0 };
+    saved.open = el.open;
+    resampleStates.set(el.dataset.resampDemo, saved);
+  }
+}, true);
+
+document.addEventListener('click', e => {
+  const db = e.target.closest('button[data-resamp-draft]');
+  const cb = e.target.closest('button[data-resamp-cand]');
+  if (!db && !cb) return;
+  const id = (db || cb).dataset[db ? 'resampDraft' : 'resampCand'];
+  const root = (db || cb).closest('.resamp-demo');
+  const cur = resampleStates.get(id) || { draft: 1, cand: 0, open: true };
+  if (db) cur.draft = Number(db.dataset.idx);
+  if (cb) cur.cand = Number(cb.dataset.idx);
+  cur.open = true;
+  resampleStates.set(id, cur);
+  const d = resampleCompute();
+  const rows = root.querySelectorAll('.resamp-cells');
+  [...rows[0].children].forEach((el, i) => { el.classList.toggle('hit', i === cur.draft); el.setAttribute('aria-pressed', i === cur.draft); });
+  [...rows[1].children].forEach((el, i) => el.classList.toggle('hit', i === cur.cand));
+  [...rows[2].children].forEach((el, i) => el.classList.toggle('hit', i === cur.cand));
+  [...rows[3].children].forEach((el, i) => { el.classList.toggle('hit', i === cur.cand); el.setAttribute('aria-pressed', i === cur.cand); });
+  root.querySelector('output').innerHTML = resampleTraceHtml(cur.draft, cur.cand, d);
+});
+
 function opNode(id,key,theme,title,sub=''){
  const count=graphFor(key).nodes.length;
  const hint=sub?sub+' · '+count+' 步':book[key].title+' · '+count+' 步原子运算';

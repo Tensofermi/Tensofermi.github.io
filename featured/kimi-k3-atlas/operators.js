@@ -183,6 +183,93 @@ function matrixExample(id, f) {
     '</div><output>' + typeset(toyTex(value.row, value.col, selected)) + '</output></div></details>';
 }
 
+const kdaStates = new Map();
+const KDA_TOY = {
+  Sprev: [[1.0, -0.5], [0.4, 0.8]],
+  alpha: [0.8, 0.5],
+  k: [0.6, 0.8],
+  v: [1.0, -0.4],
+  beta: 0.5
+};
+
+function kdaCompute() {
+  const { Sprev, alpha, k, v, beta } = KDA_TOY;
+  const Sdec = Sprev.map((row, i) => row.map(x => +(alpha[i] * x).toFixed(4)));
+  const vhat = [0, 1].map(j => +(Sdec[0][j] * k[0] + Sdec[1][j] * k[1]).toFixed(4));
+  const err = [0, 1].map(j => +(v[j] - vhat[j]).toFixed(4));
+  const Snew = Sdec.map((row, i) => row.map((x, j) => +(x + beta * k[i] * err[j]).toFixed(4)));
+  return { Sprev, alpha, k, v, beta, Sdec, vhat, err, Snew };
+}
+
+function fmtNum(n) {
+  return (n < 0 ? '−' + Math.abs(n).toFixed(2) : n.toFixed(2));
+}
+
+function kdaTraceText(r, c, d) {
+  const f = v => v < 0 ? '(' + v.toFixed(2) + ')' : v.toFixed(2);
+  return '<div class="widget-trace">' +
+    '<div><span>① 通道衰减</span><code>S̃[' + (r + 1) + ',' + (c + 1) + '] = α' + (r + 1) + ' · S_{t-1}[' + (r + 1) + ',' + (c + 1) + '] = ' + d.alpha[r].toFixed(2) + ' × ' + f(d.Sprev[r][c]) + ' = <b>' + d.Sdec[r][c].toFixed(3) + '</b></code></div>' +
+    '<div><span>② 键查询与误差</span><code>v̂' + (c + 1) + ' = ' + d.Sdec[0][c].toFixed(2) + '·' + d.k[0].toFixed(1) + ' + ' + d.Sdec[1][c].toFixed(2) + '·' + d.k[1].toFixed(1) + ' = ' + d.vhat[c].toFixed(3) + '　⇒　e' + (c + 1) + ' = ' + f(d.v[c]) + ' − ' + f(d.vhat[c]) + ' = <b>' + d.err[c].toFixed(3) + '</b></code></div>' +
+    '<div><span>③ 写入新状态</span><code>S_t[' + (r + 1) + ',' + (c + 1) + '] = ' + f(d.Sdec[r][c]) + ' + ' + d.beta.toFixed(1) + ' × ' + d.k[r].toFixed(1) + ' × ' + f(d.err[c]) + ' = <b>' + d.Snew[r][c].toFixed(3) + '</b></code></div>' +
+  '</div>';
+}
+
+function kdaStateDemo(id) {
+  const d = kdaCompute();
+  const cur = kdaStates.get(id) || { row: 0, col: 1, open: false };
+  const vec = (name, arr, tone, hitIdx) =>
+    '<div class="samplematrix"><small>' + name + '</small><div class="samplegrid ' + tone + '" style="--cols:1">' +
+    arr.map((x, i) => '<span' + (i === hitIdx ? ' class="hit"' : '') + '>' + fmtNum(x) + '</span>').join('') +
+    '</div></div>';
+  const mat = (name, data, tone, mark, clickable) =>
+    '<div class="samplematrix"><small>' + name + '</small><div class="samplegrid ' + tone + '" style="--cols:2">' +
+    data.map((row, i) => row.map((x, j) => {
+      const cls = mark(i, j) ? ' class="hit"' : '';
+      return clickable
+        ? '<button type="button" data-kda-cell="' + id + '" data-r="' + i + '" data-c="' + j + '" aria-label="新状态第 ' + (i + 1) + ' 行第 ' + (j + 1) + ' 列" aria-pressed="' + mark(i, j) + '"' + cls + '>' + fmtNum(x) + '</button>'
+        : '<span' + cls + '>' + fmtNum(x) + '</span>';
+    }).join('')).join('') + '</div></div>';
+  return '<details class="demo kda-demo" data-kda-demo="' + id + '"' + (cur.open ? ' open' : '') + '>' +
+    '<summary>手算一个状态元素（点选 S_t 格看演化）</summary>' +
+    '<div class="example">' +
+      '<p>2×2 缩维示例（β = 0.5，k = [0.6, 0.8]，v = [1.0, −0.4]）：点击右侧新状态 <b>S_t</b> 任意一格，追踪它如何先按 α 衰减、再经键查询算残差 e 并写入更新。</p>' +
+      '<div class="sampleflow">' +
+        vec('遗忘门 α', d.alpha, 'lhs', cur.row) +
+        mat('旧状态 S_{t-1}', d.Sprev, 'lhs', (_, j) => j === cur.col, false) +
+        '<span>→</span>' +
+        mat('衰减后 S̃', d.Sdec, 'rhs', (i, j) => j === cur.col, false) +
+        '<span>→</span>' +
+        mat('新状态 S_t', d.Snew, 'res', (i, j) => i === cur.row && j === cur.col, true) +
+      '</div>' +
+      '<output>' + kdaTraceText(cur.row, cur.col, d) + '</output>' +
+    '</div></details>';
+}
+
+document.addEventListener('toggle', e => {
+  const el = e.target;
+  if (el.matches?.('details[data-kda-demo]') && el.isConnected) {
+    const saved = kdaStates.get(el.dataset.kdaDemo) || { row: 0, col: 1 };
+    saved.open = el.open;
+    kdaStates.set(el.dataset.kdaDemo, saved);
+  }
+}, true);
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('button[data-kda-cell]');
+  if (!b) return;
+  const id = b.dataset.kdaCell, r = Number(b.dataset.r), c = Number(b.dataset.c);
+  const root = b.closest('.kda-demo');
+  const d = kdaCompute();
+  const grids = root.querySelectorAll('.samplegrid');
+  // grids[0]=alpha, grids[1]=Sprev, grids[2]=Sdec, grids[3]=Snew
+  [...grids[0].children].forEach((el, i) => el.classList.toggle('hit', i === r));
+  [...grids[1].children].forEach((el, idx) => el.classList.toggle('hit', idx % 2 === c));
+  [...grids[2].children].forEach((el, idx) => el.classList.toggle('hit', idx % 2 === c));
+  [...grids[3].children].forEach(el => { el.classList.toggle('hit', el === b); el.setAttribute('aria-pressed', el === b); });
+  root.querySelector('output').innerHTML = kdaTraceText(r, c, d);
+  kdaStates.set(id, { row: r, col: c, open: true });
+});
+
 function opNode(id, key, theme, title, sub = '') {
   const count = graphFor(key).nodes.length;
   const hint = sub ? sub + ' · ' + count + ' 步' : book[key].title + ' · ' + count + ' 步原子运算';

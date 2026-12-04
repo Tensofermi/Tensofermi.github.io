@@ -19,8 +19,8 @@ const lessons = {
   ],
 
   '局部带状稀疏掩码与 Softmax': [
-    lineStep('构造局部带状因果集合', tex`\mathcal A_i=\{j\le i:\ i-j<w\ \lor\ j\bmod w=0\}`, '局部带宽 w 与步长锚点', '奇数层（Sparse Transformer 风格）：仅允许关注局部带内与固定步长位置。'),
-    lineStep('在稀疏集合上缩放并 Softmax', tex`P_{h,ij}=\frac{\exp(S_{h,ij}/\sqrt{128})}{\sum_{u\in\mathcal A_i}\exp(S_{h,iu}/\sqrt{128})},\quad j\in\mathcal A_i`, '[96, T, |\mathcal A_i|]', '非集合位置权重恒为 0，与偶数层 Dense 交替覆盖全局上下文。')
+    lineStep('演示用局部带状稀疏集合（示意）', tex`\mathcal A_i=\{j\le i:\ i-j<w\ \lor\ j\bmod w=0\}`, '演示规则：局部带宽 w + 步长锚点', '【依据说明】GPT-3 原论文（§2.1）仅说明奇数层使用类似 Sparse Transformer 的局部带状稀疏注意力，未公开带宽 w 或具体步长规则；此处给出一种用于原理演示的代表性稀疏掩码。'),
+    lineStep('在稀疏集合上缩放并 Softmax', tex`P_{h,ij}=\frac{\exp(S_{h,ij}/\sqrt{128})}{\sum_{u\in\mathcal A_i}\exp(S_{h,iu}/\sqrt{128})},\quad j\in\mathcal A_i`, '[96, T, |Aᵢ|]', '非集合位置权重恒为 0，与偶数层全因果 Dense 交替覆盖全局感受野。')
   ],
 
   '拼接 96 头输出': tex`(O_{\mathrm{cat}})_{t,:}=\operatorname{concat}_{h=0}^{95}(O_h)_{t,:}`,

@@ -20,8 +20,10 @@ const singlePorts = {
   'Q 与 K 的 L2 归一化': 'qkvHeads>qkNorm',
   '通道级对数遗忘门 α': 'F>logDecay',
   '转为衰减因子与步长 β': 'logDecay B>alphaBeta',
-  '读取旧状态并计算误差': 'Sprev k>deltaErr',
-  '按遗忘门与广义 Householder 更新状态': 'Sprev deltaErr>Scur',
+  '按通道衰减旧状态': 'Sprev alpha>Sdec',
+  '从衰减状态读出预测值': 'Sdec k>vhat',
+  '计算值残差（Delta）': 'vhat v>deltaErr',
+  '写入外积修正得新状态': 'Sdec deltaErr>Scur',
   '用查询读出本步输出': 'Scur q>kdaOut',
   '逐头 RMSNorm 并乘 Sigmoid 门': 'kdaOut G>Og',
   '拆出 96 头无位置查询': 'Qflat>Q',
@@ -82,6 +84,7 @@ function opsFor(s) {
   }
   if (s.normSymbols) return normParts(s);
   if (name === '按行读取词嵌入') return [atom(name, 0, singlePorts[name], { equivalent: 1 })];
+  if (name === '写入外积修正得新状态') return [atom(name, 0, singlePorts[name], { equivalent: 1, equivalenceLabel: '报告公式 (1) 展开', widget: 'kdaState' })];
   if (unitRecipes[name]) return unitRecipes[name];
   if (!singlePorts[name]) throw Error('Missing Kimi K3 atomic definition: ' + name);
   return [atom(name, 0, singlePorts[name])];
