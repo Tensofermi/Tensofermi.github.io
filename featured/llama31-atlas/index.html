@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Llama 3.1-8B（Meta, 2024）交互式架构图谱：32 层 Pre-RMSNorm、128K 平滑波长插值 RoPE、32:8 分组查询注意力（GQA）、SwiGLU 门控前馈与非绑定输出头原子算子有向图。">
+  <meta name="theme-color" content="#fbfcfe">
+  <title>Llama 3.1 8B · 架构图谱 | Tensofermi</title>
+  <link rel="shortcut icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var q = new URLSearchParams(window.location.search).get('theme');
+        var saved = q === 'dark' || q === 'light' ? q : localStorage.getItem('site-theme');
+        if (saved === 'dark') {
+          document.documentElement.dataset.theme = 'dark';
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute('content', '#111622');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../atlas-core/atlas-core.css">
+  <style>
+    body[data-model="llama31"] { --layer-cols: 16; }
+    .resamp-cells.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  </style>
+</head>
+<body data-model="llama31">
+  <header class="toolbar">
+    <div class="identity">
+      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">←<span class="back-label"> Featured</span></a>
+      <span class="sep" aria-hidden="true"></span>
+      <svg class="brandmark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="4.5" y="4.5" width="23" height="23" rx="6" fill="none" stroke="var(--brand-stroke)" stroke-width="2.2"/>
+        <path d="M11 9v14h10" fill="none" stroke="var(--brand-ink)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="21" cy="11" r="2.2" fill="var(--brand-stroke)"/>
+      </svg>
+      <h1>Llama 3.1 <em>8B</em></h1>
+    </div>
+
+    <nav aria-label="计算路径">
+      <button type="button" data-mode="overview" aria-pressed="true">架构总览</button>
+      <button type="button" data-mode="prefill" aria-pressed="false">Prefill</button>
+      <button type="button" data-mode="decode" aria-pressed="false">Decode</button>
+    </nav>
+
+    <div class="tools">
+      <button type="button" id="reset" title="收起全部展开模块" aria-label="收起全部模块" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v4H4m16 0h-4V4M4 16h4v4m8 0v-4h4"/></svg>
+        <span>收起全部</span>
+      </button>
+      <button type="button" id="share" title="复制当前展开状态链接" aria-label="分享当前视图">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.93M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 1 0 7.07 7.07L13 19.07"/></svg>
+        <span id="share-label">分享</span>
+      </button>
+      <button type="button" id="refs" aria-label="模型资料" title="模型资料">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zm9 1v15"/></svg>
+      </button>
+      <button type="button" id="theme-toggle" aria-label="切换浅色或深色主题" title="切换浅色 / 深色模式">
+        <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2.5 12h2M19.5 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a8.5 8.5 0 1 0 11 11Z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="map-head">
+      <div class="map-head-copy">
+        <h2 id="title">模型计算图</h2>
+        <p id="guide">点击任意节点即可在原位逐层展开至单个原子公式。观察现代稠密解码器的五大标准升级：Pre-RMSNorm、128K 平滑 RoPE、32:8 GQA、SwiGLU 与无偏置非绑定输出头。</p>
+        <div class="spec-line" aria-label="核心规格">
+          <span><b>8.03B</b> 全稠密</span>
+          <span><b>128K</b> 上下文 (131,072)</span>
+          <span><b>32</b> 层 Pre-RMSNorm</span>
+          <span><b>d = 4,096</b></span>
+          <span><b>32:8</b> GQA × 128</span>
+          <span><b>128 KiB/tok</b> BF16 KV</span>
+        </div>
+      </div>
+      <div id="phase"></div>
+    </section>
+
+    <section id="mode-metrics" class="mode-metrics" hidden aria-live="polite"></section>
+
+    <details id="glossary-panel" class="concept-guide">
+      <summary>
+        <span><strong>核心术语速览</strong><small>5 项现代稠密 Transformer 关键升级（Pre-RMSNorm / 128K Smooth RoPE / GQA 32:8 / SwiGLU / 非绑定输出头）</small></span>
+      </summary>
+      <div class="concept-grid">
+        <div class="concept-item"><b>Pre-RMSNorm（无均值无偏置）</b>仅以 FP32 均方根 √(mean(h²)+10⁻⁵) 缩放并乘通道增益 γ，省去 LayerNorm 的减均值 μ 与偏置 β，数值更稳且减少访存。</div>
+        <div class="concept-item"><b>128K 平滑波长插值 RoPE</b>底数 θ = 500,000，按波长分三段处理 64 组频率对：29 组高频不变、6 组中频平滑插值、29 组低频 ÷8，从 8K 无缝扩展至 128K。</div>
+        <div class="concept-item"><b>GQA 32:8（repeat_kv）</b>32 个 Query 头每 4 个共享 1 组 K/V 头（共 8 个 KV 头），BF16 KV 缓存从 512 KiB/tok 压缩 4× 至 128 KiB/tok（128K 满窗 16 GiB）。</div>
+        <div class="concept-item"><b>SwiGLU 门控前馈（3.5×）</b>用三块无偏置线性矩阵（gate / up / down，中间维 14,336）计算 down(SiLU(gate(x)) ⊙ up(x))，在相近参数量下显著优于经典单分支 GELU。</div>
+        <div class="concept-item"><b>128K 词表与非绑定 LM Head</b>采用 128,256 大小的 Tiktoken BPE 词表，输入词嵌入与输出 LM Head 权重解绑（tie_word_embeddings = false），各占 5.25 亿参数。</div>
+      </div>
+    </details>
+
+    <details id="token-guide">
+      <summary>
+        <span class="guide-summary-left">
+          <strong>跟着一个 token 读图</strong>
+          <small>文本主路径 · 10 步从「猫｜看｜猫」走完 32 层现代 Pre-RMSNorm 解码器</small>
+        </span>
+        <span class="guide-summary-symbols" id="summary-symbols" aria-hidden="true"></span>
+      </summary>
+      <div class="trace-inner">
+        <div class="trace-conventions" aria-label="语言主干统一记号"></div>
+        <div class="trace-bar">
+          <div class="trace-stages" id="token-stages" role="group" aria-label="前向计算阶段"></div>
+          <div class="trace-stepper">
+            <button type="button" id="trace-prev" aria-label="上一步">‹</button>
+            <span id="trace-count">1 / 10</span>
+            <button type="button" id="trace-next" aria-label="下一步">›</button>
+          </div>
+        </div>
+        <div id="token-stage" aria-live="polite"></div>
+      </div>
+    </details>
+
+    <section id="canvas" aria-label="交互架构图">
+      <svg id="edges" aria-hidden="true"></svg>
+      <div id="diagram"></div>
+      <noscript><div class="noscript-summary"><strong>Llama 3.1-8B 架构摘要</strong>：精确总参数量 8,030,261,248（8.03B 全稠密，BF16 权重约 14.96 GiB），32 层无偏置 Pre-RMSNorm 解码器（d_model = 4,096，eps = 1e-5），32:8 分组查询注意力（head_dim = 128，BF16 KV 缓存 128 KiB/tok，较 32 头 MHA 节省 4×），底数 500,000 且带波长平滑插值（factor = 8）的 128K RoPE，中间维 14,336 的 SwiGLU 前馈网络，128,256 Tiktoken BPE 词表与独立非绑定 LM Head。请启用 JavaScript 查看交互式计算图与公式推导。</div></noscript>
+    </section>
+  </main>
+
+  <aside id="floating-dock" class="floating-dock" hidden aria-label="快捷导航">
+    <span id="dock-status">已展开 1 个模块</span>
+    <button type="button" id="dock-top" title="回到顶部">↑ 顶部</button>
+    <button type="button" id="dock-reset" title="收起全部展开模块">收起全部</button>
+  </aside>
+
+  <dialog id="sources" aria-labelledby="ref-title">
+    <button type="button" class="close" aria-label="关闭">×</button>
+    <h2 id="ref-title">Llama 3.1-8B 官方资料与源码依据</h2>
+    <p>Meta · Llama 3.1-8B（Grattafiori et al., 2024）：8,030,261,248 精确参数量（8.03B 全稠密），32 层 Pre-RMSNorm 解码器，32:8 GQA（128 KiB/tok BF16 KV），128K 平滑波长插值 RoPE（θ = 500,000），14,336 维 SwiGLU 前馈与 128,256 非绑定输出头。全部源码锚点固定至不可变 commit。</p>
+    <a href="https://arxiv.org/abs/2407.21783" target="_blank" rel="noopener">Llama 3 群组技术报告 <small>The Llama 3 Herd of Models (2024)</small></a>
+    <a href="https://github.com/huggingface/transformers/blob/c7dbc44b01662fbf53f9e39bd0ab1902f3e4a20c/src/transformers/models/llama/modeling_llama.py" target="_blank" rel="noopener">Transformers modeling_llama.py <small>固定 SHA c7dbc44b · RMSNorm / RoPE / GQA / SwiGLU</small></a>
+    <a href="https://github.com/huggingface/transformers/blob/c7dbc44b01662fbf53f9e39bd0ab1902f3e4a20c/src/transformers/modeling_rope_utils.py#L598" target="_blank" rel="noopener">Transformers modeling_rope_utils.py <small>固定 SHA c7dbc44b · _compute_llama3_parameters</small></a>
+    <a href="https://huggingface.co/meta-llama/Llama-3.1-8B" target="_blank" rel="noopener">HuggingFace 模型页 <small>meta-llama/Llama-3.1-8B 官方配置</small></a>
+  </dialog>
+
+  <script src="data.js"></script>
+  <script src="math.js"></script>
+  <script src="lessons.js"></script>
+  <script src="math-rendered.js"></script>
+  <script src="operators.js"></script>
+  <script src="notation.js"></script>
+  <script src="atomic.js"></script>
+  <script src="../atlas-core/blocks.js"></script>
+  <script src="../atlas-core/registry.js"></script>
+  <script src="../atlas-core/flow-view.js"></script>
+  <script src="../atlas-core/atlas-shared.js"></script>
+  <script src="atlas.js"></script>
+  <script src="token-guide.js"></script>
+</body>
+</html>
