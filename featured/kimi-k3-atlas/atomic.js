@@ -18,7 +18,7 @@ const singlePorts = {
   '沿序列做长度 4 因果卷积': 'Qo Ko Vo>convOut',
   '施加 SiLU 并拆出 96 头': 'convOut>qkvHeads',
   'Q 与 K 的 L2 归一化': 'qkvHeads>qkNorm',
-  '通道级对数遗忘门 α': 'F>logDecay',
+  '通道级对数遗忘门 g': 'F>logDecay',
   '转为衰减因子与步长 β': 'logDecay B>alphaBeta',
   '按通道衰减旧状态': 'Sprev alpha>Sdec',
   '从衰减状态读出预测值': 'Sdec k>vhat',

@@ -45,8 +45,8 @@ const localTerms = {
   '拆出 Q、K、V 与 96 个头': [["Z'_{qkv}", '36,864 维融合 QKV'], ['Q_h,K_h,V_h', '第 h 头的 128 维查询、键、值'], indexTerms.concat],
   '按 √128 缩放并施加下三角掩码': [['S_{h,ij}', '第 h 头原始点积分数'], ['A_{h,ij}', '缩放并屏蔽未来位置后的分数']],
   '沿历史位置做 Softmax': [['A_{h,ij}', '因果掩码后分数'], ['P_{h,ij}', '第 h 头注意力权重（每行和为 1）']],
-  '演示用局部带状稀疏集合（示意）': [[tex`\mathcal A_i`, '示意规则下位置 i 可关注的历史位置子集（非原论文公开超参）'], ['w', '用于原理演示的局部带宽 / 步长参数']],
-  '在稀疏集合上缩放并 Softmax': [['S_{h,ij}', '稀疏候选点积分数'], [tex`\mathcal A_i`, '带状因果可见集合'], ['P_{h,ij}', '稀疏归一化注意力权重']],
+  '示意：带状 + 步长锚点稀疏集合': [[tex`\mathcal A_i`, '示意规则下位置 i 可关注的历史位置子集（非 GPT-3 原论文公开超参）'], ['w', '用于原理演示的局部带宽 / 步长参数']],
+  '在稀疏集合上缩放并 Softmax': [['S_{h,ij}', '稀疏候选点积分数'], [tex`\mathcal A_i`, '带状 + 步长因果可见集合（非集合位置置 -∞）'], ['P_{h,ij}', '稀疏归一化注意力权重（非集合位置为 0）']],
   '拼接 96 头输出': [['O_h', '第 h 头 128 维读取结果'], [tex`O_{\mathrm{cat}}`, '拼回 12,288 维的完整多头输出']],
   '加输出偏置': [['Y_t', '输出线性投影'], ['b_o', '注意力输出偏置'], ["Y'_t", '准备加回残差流的注意力更新']],
   '单路残差相加': [['H_{td}', '进入本子层前的旧残差流'], ["Y'_{td}", '当前注意力或 FFN 子层增量'], ["H'_{td}", '更新后的残差流']],
@@ -82,18 +82,18 @@ function glossaryFor(key, step) {
 function shapeTerms(step) {
   const dimensions = step.factors ? [step.factors[1], step.factors[2], step.factors[4]].join(' ') : step.shape;
   const names = [...new Set((dimensions || '').match(/(?<![A-Za-z0-9])[BST](?![A-Za-z0-9])/g) || [])];
-  return names.filter(n => axisNames[n]).map(n => [sym(n), axisNames[n]]);
+  return names.filter(n => axisNames[n]).map(n => [n, axisNames[n]]);
 }
 
 const groupContext = {
-  bpe: '用 50,257 大小的 Byte-level BPE 词表将原始文本编码为整数编号。',
-  tokLookup: '按整数编号从共享词嵌入表取出 12,288 维词向量。',
-  posLookup: '从可学习的 2,048 行绝对位置表取出当前位置对应的位置向量。',
+  bpe: '沿用 GPT-2 的 50,257 大小 Byte-level BPE 词表，将原始文本编码为整数编号。',
+  tokLookup: '按整数编号从共享词嵌入表取出 12,288 维词向量（权重绑定沿用 GPT-2 推断）。',
+  posLookup: '从可学习的 2,048 行绝对位置表取出当前位置对应的位置向量（沿用 GPT-2 位置编码形式）。',
   embAdd: '将词向量与绝对位置向量直接相加，初始化单路残差流 H^(0)。',
-  preLn: 'Pre-LN 架构在每个子层前先做完整 LayerNorm（减均值、除标准差、乘 γ 加 β）。',
-  qkv: '单次融合投影产生 96 头 Q、K、V，每层完整缓存未压缩的 12,288 维 K 与 V。',
-  denseScore: '偶数层在全部因果历史位置上执行标准缩放点积多头注意力。',
-  bandedScore: '原论文 §2.1 写明奇数层采用类似 Sparse Transformer 的局部带状稀疏注意力，但未公开具体带宽与步长；下图以代表性固定带状掩码作原理演示。',
+  preLn: '沿用 GPT-2 的 Pre-LN 布局，在每个子层前先做完整 LayerNorm（减均值、除标准差、乘 γ 加 β）。',
+  qkv: '按 GPT-2 实现做单次融合投影产生 96 头 Q、K、V，每层完整缓存未压缩的 12,288 维 K 与 V。',
+  denseScore: '全因果稠密层（本页假设排在偶数层）在全部因果历史位置上执行标准缩放点积多头注意力。',
+  bandedScore: '原论文 §2.1 仅写明密集与类似 Sparse Transformer 的局部带状稀疏注意力“交替使用”，未公开奇偶先后、带宽或步长；本页假设排在奇数层，并以“带状 + 步长锚点”掩码作原理演示。',
   attnOut: '拼接 96 个头的 128 维输出，经 W_o 与偏置投影回 12,288 维。',
   resAdd: '直接把子层输出加回未归一化的单路主残差流，构成梯度高速通道。',
   ffnUp: '将 12,288 维升维 4 倍至 49,152 维并施加经典 tanh 近似 GELU。',

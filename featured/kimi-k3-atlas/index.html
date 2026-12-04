@@ -20,12 +20,12 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="../atlas-core/atlas-core.css">
 </head>
-<body>
+<body data-model="kimi">
   <header class="toolbar">
     <div class="identity">
-      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">← Featured</a>
+      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">←<span class="back-label"> Featured</span></a>
       <span class="sep" aria-hidden="true"></span>
       <svg class="brandmark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M9 5v22M22 6L10 16l12 10" fill="none" stroke="var(--brand-stroke)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
@@ -83,6 +83,19 @@
 
     <section id="mode-metrics" class="mode-metrics" hidden aria-live="polite"></section>
 
+    <details class="concept-guide">
+      <summary>
+        <span><strong>核心术语速览</strong><small>5 个关键机制（KDA / NoPE MLA / Block AttnRes / LatentMoE / SiTU-GLU）</small></span>
+      </summary>
+      <div class="concept-grid">
+        <div class="concept-item"><b>KDA 线性增量注意力</b>占 69/93 层：维护固定 96×128×128 递推状态矩阵，按通道衰减后再以 Delta Rule 写入残差，解码 O(1)。</div>
+        <div class="concept-item"><b>Gated NoPE MLA</b>每第 4 层及末层 L92 穿插的全局注意力：压缩 KV 潜维至 512+64，无 RoPE 衰减，并在输出加 Sigmoid 门控。</div>
+        <div class="concept-item"><b>Block AttnRes 深度残差</b>每 12 层归档一次历史块快照；各子层入口用可学习查询对历史块做 Softmax 深度加权读出。</div>
+        <div class="concept-item"><b>Stable LatentMoE</b>L01–L92 先将 7,168 维压至 3,584 维潜空间，再由 16/896 路由专家与 2 个共享专家并行计算。</div>
+        <div class="concept-item"><b>SiTU-GLU 门控激活</b>用有界 tanh 压缩门分支（β=4）与内容分支（β_lin=25），用于抑制超大规模训练中的激活尖峰。</div>
+      </div>
+    </details>
+
     <details id="token-guide">
       <summary>
         <span class="guide-summary-left">
@@ -108,6 +121,7 @@
     <section id="canvas" aria-label="交互架构图">
       <svg id="edges" aria-hidden="true"></svg>
       <div id="diagram"></div>
+      <noscript><div class="noscript-summary"><strong>Kimi K3 架构摘要</strong>：2.8T 总参（~104B 激活），93 层 3:1 混合主干（69 层 KDA 线性增量注意力 + 24 层 Gated NoPE MLA），Block AttnRes（每 12 层归档），L00 稠密 SiTU-GLU MLP + L01–L92 896 选 16 Stable LatentMoE，支持 1M 上下文。请启用 JavaScript 查看交互式计算图与公式推导。</div></noscript>
     </section>
   </main>
 
@@ -135,7 +149,8 @@
   <script src="operators.js"></script>
   <script src="notation.js"></script>
   <script src="atomic.js"></script>
-  <script src="flow-view.js"></script>
+  <script src="../atlas-core/flow-view.js"></script>
+  <script src="../atlas-core/atlas-shared.js"></script>
   <script src="atlas.js"></script>
   <script src="token-guide.js"></script>
 </body>

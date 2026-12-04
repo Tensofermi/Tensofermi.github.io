@@ -183,8 +183,11 @@ function layerBlock(side) {
   if (config.engram.includes(i)) { components.push(row(basic(p + '-engram', 'engram'))); line(p + '-engram', a); }
   components.push(row(attention(a, i)), row(moe(m))); line(a, m);
   return controls + layerStrip(side, start, i) + '<p>' + desc.desc + '</p>' +
-    '<div class="frame"><p>' + layerLabel(i) + ' · 子块计算顺序</p>' + seq(...components) + '</div>' +
-    row(basic(p + '-mhc', 'mhc')) +
+    '<div class="mhc-bus-frame">' +
+      '<div class="mhc-bus-head"><strong>4 路残差读写总线（Single-Pass mHC）</strong><span>包裹本层注意力与 MoE 两个子块 · 先混合读出再残差写回</span></div>' +
+      row(basic(p + '-mhc', 'mhc')) +
+      '<div class="frame"><p>' + layerLabel(i) + ' · 子块计算顺序（每步均经由上方 mHC 残差总线读写）</p>' + seq(...components) + '</div>' +
+    '</div>' +
     (side === 'decoder' && state.mode === 'prefill' ? row(basic('replay', 'replay')) : '');
 }
 
@@ -218,79 +221,7 @@ function stage() {
 }
 
 function draw() {
-  const base = $('#canvas').getBoundingClientRect(), edges = $('#edges');
-  if (!base.width) return;
-  const defs = '<defs>' +
-    '<marker id="tip-regular" viewBox="0 0 8 8" refX="7.2" refY="4" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto"><polygon points="0,0.5 7.5,4 0,7.5 1.8,4" class="tip-regular"/></marker>' +
-    '<marker id="tip-alt" viewBox="0 0 8 8" refX="7.2" refY="4" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto"><polygon points="0,0.5 7.5,4 0,7.5 1.8,4" class="tip-alt"/></marker>' +
-  '</defs>';
-  const ports = new Map(Array.from(document.querySelectorAll('[data-port]'), el => [el.dataset.port, el.getBoundingClientRect()]));
-
-  // Filter visible routes and group by source / target to spread fan-out & fan-in ports cleanly
-  const active = routes.filter(({ a, b }) => ports.has(a) && ports.has(b)).map(r => ({ ...r }));
-  const outBy = new Map(), inBy = new Map();
-  for (const r of active) {
-    if (!outBy.has(r.a)) outBy.set(r.a, []);
-    if (!inBy.has(r.b)) inBy.set(r.b, []);
-    outBy.get(r.a).push(r);
-    inBy.get(r.b).push(r);
-  }
-  for (const list of outBy.values()) {
-    list.sort((u, v) => (ports.get(u.b).left + ports.get(u.b).width / 2) - (ports.get(v.b).left + ports.get(v.b).width / 2));
-    list.forEach((r, i) => { r.outIdx = i; r.outN = list.length; });
-  }
-  for (const list of inBy.values()) {
-    list.sort((u, v) => (ports.get(u.a).left + ports.get(u.a).width / 2) - (ports.get(v.a).left + ports.get(v.a).width / 2));
-    list.forEach((r, i) => { r.inIdx = i; r.inN = list.length; });
-  }
-  const spread = (idx, n, w, step) => {
-    if (n <= 1) return 0;
-    const span = Math.min(w * 0.42, step * (n - 1));
-    return -span / 2 + (span * idx) / (n - 1);
-  };
-
-  const openBoxes = Array.from(document.querySelectorAll('#diagram .box.open'), el => ({
-    port: el.dataset.port,
-    rect: el.getBoundingClientRect()
-  }));
-
-  const markup = active.map(r => {
-    const from = ports.get(r.a), to = ports.get(r.b);
-    const x1 = from.left + from.width / 2 - base.left + spread(r.outIdx, r.outN, from.width, 28);
-    const y1 = from.bottom - base.top;
-    const x2 = to.left + to.width / 2 - base.left + spread(r.inIdx, r.inN, to.width, 28);
-    const y2 = to.top - base.top - 1.5;
-
-    // Avoid cutting through an expanded sibling box lying strictly between source and target rows
-    const blocker = y2 - y1 > 80 && openBoxes.find(o => {
-      if (o.port === r.a || o.port === r.b) return false;
-      const ot = o.rect.top - base.top, ob = o.rect.bottom - base.top;
-      const ol = o.rect.left - base.left, or = o.rect.right - base.left;
-      const midX = (x1 + x2) / 2;
-      return ot > y1 + 4 && ob < y2 - 4 && midX > ol + 6 && midX < or - 6;
-    });
-
-    let d;
-    if (blocker) {
-      const ol = blocker.rect.left - base.left, or = blocker.rect.right - base.left;
-      const ot = blocker.rect.top - base.top, ob = blocker.rect.bottom - base.top;
-      const goRight = (x1 + x2) / 2 >= (ol + or) / 2;
-      const sideX = goRight ? or + 14 : ol - 14;
-      d = roundedPolyline([
-        [x1, y1], [x1, Math.min(y1 + 10, ot - 8)], [sideX, Math.min(y1 + 10, ot - 8)],
-        [sideX, Math.max(y2 - 12, ob + 8)], [x2, Math.max(y2 - 12, ob + 8)], [x2, y2]
-      ], 10);
-    } else {
-      const dy = Math.max(18, Math.abs(y2 - y1));
-      const c1y = y1 + dy * 0.48;
-      const c2y = y2 - dy * 0.48;
-      d = 'M ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + ' C ' + x1.toFixed(1) + ' ' + c1y.toFixed(1) + ', ' +
-          x2.toFixed(1) + ' ' + c2y.toFixed(1) + ', ' + x2.toFixed(1) + ' ' + y2.toFixed(1);
-    }
-    return '<path class="' + (r.alt ? 'alt' : '') + '" marker-end="url(#tip-' + (r.alt ? 'alt' : 'regular') + ')" d="' + d + '"/>';
-  }).join('');
-  edges.innerHTML = defs + markup;
-  drawUnitWires();
+  drawMacroWires(routes);
 }
 
 function renderModeMetrics() {
@@ -332,21 +263,23 @@ function updateDock() {
   }
 }
 
-function syncHash() {
+function syncHash(push = false) {
   const p = new URLSearchParams();
   if (state.mode !== 'overview') p.set('mode', state.mode);
   if (state.mode === 'prefill' && state.length !== 4096) p.set('len', String(state.length));
   if (state.encoder !== 2) p.set('enc', String(state.encoder));
   if (state.decoder !== 20) p.set('dec', String(state.decoder));
   if (state.open.size) p.set('open', [...state.open].join(','));
-  const next = p.toString() ? '#' + p.toString() : '';
-  if (window.location.hash !== next) {
-    try { history.replaceState(null, '', next || window.location.pathname + window.location.search); } catch (e) {}
-  }
+  syncAtlasHash(p, push);
 }
 
 function loadHash() {
   const raw = window.location.hash.replace(/^#/, '');
+  state.mode = 'overview';
+  state.length = 4096;
+  state.encoder = 2;
+  state.decoder = 20;
+  state.open.clear();
   if (!raw) return;
   const p = new URLSearchParams(raw);
   const mode = p.get('mode');
@@ -364,13 +297,10 @@ function loadHash() {
     if (Number.isInteger(dec) && dec >= 20 && dec <= 39) state.decoder = dec;
   }
   const open = p.get('open');
-  if (open) {
-    state.open.clear();
-    open.split(',').filter(Boolean).forEach(id => state.open.add(id));
-  }
+  if (open) open.split(',').filter(Boolean).forEach(id => state.open.add(id));
 }
 
-function render() {
+function render(pushHistory = false) {
   document.querySelectorAll('[data-mode]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.mode === state.mode)));
   $('#reset').disabled = !state.open.size;
   $('#title').textContent = { overview: '模型计算图', prefill: 'Prefill · 预填充', decode: 'Decode · 逐步生成' }[state.mode];
@@ -388,7 +318,7 @@ function render() {
   $('#diagram').innerHTML = stage();
   draw();
   updateDock();
-  syncHash();
+  syncHash(pushHistory);
 }
 
 let motionFrame;
@@ -465,7 +395,7 @@ document.addEventListener('click', e => {
     });
     return;
   }
-  if (b.dataset.mode) { state.mode = b.dataset.mode; render(); window.scrollTo(0, 0); return; }
+  if (b.dataset.mode) { state.mode = b.dataset.mode; render(true); window.scrollTo(0, 0); return; }
   if (b.dataset.length) { state.length = Number(b.dataset.length); render(); return; }
   if (b.dataset.step) { const s = b.dataset.side; keepPlace(b, '#pick-' + s, () => { state[s] += Number(b.dataset.step); }); return; }
   if (b.dataset.pick) {
@@ -477,7 +407,7 @@ document.addEventListener('click', e => {
   if (b.id === 'dock-top') { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
   if (b.id === 'theme-toggle') { toggleTheme(); return; }
   if (b.id === 'refs') { $('#sources').showModal(); return; }
-  if (b.classList.contains('close')) { $('#sources').close(); return; }
+  if (b.classList.contains('close')) { b.closest('dialog')?.close(); return; }
   if (b.id === 'share') {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(window.location.href).then(() => {
@@ -506,6 +436,7 @@ document.addEventListener('keydown', e => {
 
 window.addEventListener('scroll', updateDock, { passive: true });
 window.addEventListener('hashchange', () => { loadHash(); render(); });
+window.addEventListener('popstate', () => { loadHash(); render(); });
 new ResizeObserver(draw).observe($('#diagram'));
 
 loadHash();

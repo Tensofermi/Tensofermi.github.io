@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="GPT-3 175B（Brown et al., 2020）交互式架构图谱：96 层 Pre-LayerNorm、绝对位置嵌入、偶数 Dense 与奇数局部带状稀疏交替注意力、4× 稠密 GELU 与权重绑定输出头原子算子有向图。">
+  <meta name="description" content="GPT-3 175B（Brown et al., 2020）交互式架构图谱：96 层 Pre-LayerNorm、绝对位置嵌入、交替全因果与局部带状稀疏注意力、4× 稠密 GELU 与权重绑定输出头原子算子有向图。">
   <meta name="theme-color" content="#fbfcfe">
   <title>GPT-3 175B · 架构图谱 | Tensofermi</title>
   <link rel="shortcut icon" href="../../images/main.png">
@@ -20,12 +20,12 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="../atlas-core/atlas-core.css">
 </head>
-<body>
+<body data-model="gpt3">
   <header class="toolbar">
     <div class="identity">
-      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">← Featured</a>
+      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">←<span class="back-label"> Featured</span></a>
       <span class="sep" aria-hidden="true"></span>
       <svg class="brandmark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
         <polygon points="16,3 27,9.5 27,22.5 16,29 5,22.5 5,9.5" fill="none" stroke="var(--brand-stroke)" stroke-width="2.2" stroke-linejoin="round"/>
@@ -72,7 +72,7 @@
         <div class="spec-line" aria-label="核心规格">
           <span><b>175B</b> 全稠密</span>
           <span><b>2,048</b> 上下文</span>
-          <span><b>96</b> 层 (48 Dense + 48 Banded)</span>
+          <span><b>96</b> 层 (Dense / Banded 交替)</span>
           <span><b>d = 12,288</b></span>
           <span><b>96 × 128</b> MHA</span>
           <span><b>4.50 MiB/tok</b> 全量 KV</span>
@@ -82,6 +82,18 @@
     </section>
 
     <section id="mode-metrics" class="mode-metrics" hidden aria-live="polite"></section>
+
+    <details class="concept-guide">
+      <summary>
+        <span><strong>核心概念速览</strong><small>2020 经典稠密 Transformer 基准（Pre-LN / 绝对位置 / 交替稀疏 / 权重绑定）</small></span>
+      </summary>
+      <div class="concept-grid">
+        <div class="concept-item"><b>Pre-LayerNorm 单路残差</b>每个子层前先做完整 LayerNorm（含均值 μ 与偏置 β），子层增量直接加回单路主残差流 H。</div>
+        <div class="concept-item"><b>可学习绝对位置表</b>用 2,048×12,288 的查表位置向量直接与词嵌入相加，无 RoPE，因此上下文硬性限定在 2,048。</div>
+        <div class="concept-item"><b>交替密集与带状稀疏</b>论文 §2.1 写明全因果 MHA 与类似 Sparse Transformer 的局部带状稀疏交替使用（本页假设按奇偶排布）。</div>
+        <div class="concept-item"><b>权重绑定（Weight Tying）</b>沿用 GPT-2：输出头直接复用输入词嵌入矩阵转置 E_tokᵀ，节省约 6.18 亿参数。</div>
+      </div>
+    </details>
 
     <details id="token-guide">
       <summary>
@@ -108,6 +120,7 @@
     <section id="canvas" aria-label="交互架构图">
       <svg id="edges" aria-hidden="true"></svg>
       <div id="diagram"></div>
+      <noscript><div class="noscript-summary"><strong>GPT-3 175B 架构摘要</strong>：96 层全稠密 Pre-LayerNorm 解码器，d_model = 12,288，96 头 × 128 维 MHA（交替全因果与局部带状稀疏），4× 稠密 tanh-GELU 前馈（49,152 维），2,048 可学习绝对位置表与 50,257 BPE 绑定词表。请启用 JavaScript 查看交互式计算图与公式推导。</div></noscript>
     </section>
   </main>
 
@@ -121,7 +134,8 @@
     <button type="button" class="close" aria-label="关闭">×</button>
     <h2 id="ref-title">GPT-3 175B 论文资料</h2>
     <p>OpenAI · GPT-3 175B（Brown et al., 2020）：96 层 Pre-LayerNorm 解码器，d_model = 12,288，96 头 × 128 维，交替使用全因果与局部带状稀疏注意力，4× 稠密 GELU 前馈，50,257 BPE 绑定词表，2,048 绝对位置上下文。</p>
-    <a href="https://arxiv.org/abs/2005.14165" target="_blank" rel="noopener">GPT-3 原论文 <small>Language Models are Few-Shot Learners (2020)</small></a>
+    <a href="https://arxiv.org/abs/2005.14165" target="_blank" rel="noopener">GPT-3 原论文 <small>Language Models are Few-Shot Learners (2020, §2.1)</small></a>
+    <a href="https://github.com/openai/gpt-2/blob/master/src/model.py" target="_blank" rel="noopener">OpenAI GPT-2 参考实现 <small>Pre-LN / GELU / 融合 QKV / 权重绑定源码依据</small></a>
     <a href="https://arxiv.org/abs/1904.10509" target="_blank" rel="noopener">Sparse Transformer <small>局部带状稀疏注意力出处 (Child et al., 2019)</small></a>
     <a href="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf" target="_blank" rel="noopener">GPT-2 报告 <small>Pre-LN 与 Byte-level BPE 架构基础 (2019)</small></a>
   </dialog>
@@ -133,7 +147,8 @@
   <script src="operators.js"></script>
   <script src="notation.js"></script>
   <script src="atomic.js"></script>
-  <script src="flow-view.js"></script>
+  <script src="../atlas-core/flow-view.js"></script>
+  <script src="../atlas-core/atlas-shared.js"></script>
   <script src="atlas.js"></script>
   <script src="token-guide.js"></script>
 </body>

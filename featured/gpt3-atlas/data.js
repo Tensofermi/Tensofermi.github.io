@@ -28,8 +28,8 @@ const info = {
   },
   backbone: {
     tag: 'DECODER-ONLY / 96 LAYERS', name: '96 层解码器主干',
-    desc: '全稠密 175B 参数（每 token 100% 激活）。遵循 GPT-2 的 Pre-LayerNorm 布局，并在 96 层间交替使用全因果多头注意力（偶数层）与局部带状稀疏注意力（奇数层，源自 Sparse Transformer）。',
-    rows: [['总层数', 'L00–L95 (96 层)'], ['注意力交替', '48 Dense + 48 Banded Sparse'], ['参数激活率', '100% (175B 稠密)']]
+    desc: '全稠密 175B 参数（每 token 100% 激活）。遵循 GPT-2 的 Pre-LayerNorm 布局，原论文 §2.1 写明在 96 层间交替使用全因果与局部带状稀疏注意力（未明示先后顺序，本页按偶数 Dense / 奇数 Banded 假设排布）。',
+    rows: [['总层数', 'L00–L95 (96 层)'], ['交替假设', '48 Dense + 48 Banded (示意)'], ['参数激活率', '100% (175B 稠密)']]
   },
   ln: {
     tag: 'PRE-LAYER NORM', name: '前置 LayerNorm',
@@ -38,13 +38,13 @@ const info = {
   },
   denseAttn: {
     tag: 'DENSE CAUSAL MHA', name: '全因果多头注意力',
-    desc: '偶数层使用标准全因果 MHA：单次融合投影生成 96 头 Q/K/V（每头 128 维），每个位置可关注所有历史位置（0…t），无 KV 潜压缩或 GQA 分组，每层需完整缓存 12,288 维 K 与 V。',
+    desc: '全因果稠密层（本页假设排在偶数层）：单次融合投影生成 96 头 Q/K/V（每头 128 维），每个位置可关注所有历史位置（0…t），无 KV 潜压缩或 GQA 分组，每层需完整缓存 12,288 维 K 与 V。',
     rows: [['注意力头数', '96 头 × 128 维'], ['可见范围', '全部历史 0…t (Dense)'], ['单层 KV', '2 × 12,288 (FP16)']]
   },
   bandedAttn: {
     tag: 'LOCALLY BANDED SPARSE MHA', name: '局部带状稀疏注意力',
-    desc: 'GPT-3 原论文（§2.1）明确采用“交替稠密与类似 Sparse Transformer（Child et al., 2019）的局部带状稀疏注意力”，但未公开具体的带宽 w 与步长超参。本页后续公式采用 Sparse Transformer 的代表性固定稀疏掩码作原理演示。',
-    rows: [['注意力头数', '96 头 × 128 维'], ['论文依据', '仅写明“交替局部带状稀疏”'], ['演示掩码', '基于 Sparse Transformer 示意']]
+    desc: 'GPT-3 原论文（§2.1）仅写明交替采用“密集与类似 Sparse Transformer（Child et al., 2019）的局部带状稀疏注意力”，未公开奇偶先后、带宽 w 与步长超参。本页假设排在奇数层，并以“局部带状 + 步长锚点”掩码作原理演示。',
+    rows: [['注意力头数', '96 头 × 128 维'], ['论文依据', '仅写明“交替局部带状稀疏”'], ['演示假设', '按奇数层 + Sparse Transformer 示意']]
   },
   ffn: {
     tag: 'DENSE FEED-FORWARD', name: '4× 稠密前馈网络 (GELU)',
@@ -72,10 +72,10 @@ function layerInfo(i) {
     banded,
     kind,
     desc: banded
-      ? '奇数层采用局部带状稀疏因果注意力（Locally Banded Sparse），仅对局部窗口与步长锚点计算注意力分数，随后接入 49,152 维稠密 GELU 前馈层。'
-      : '偶数层采用标准全因果多头注意力（Dense MHA），允许当前位置关注 0…t 全部历史位置，随后接入 49,152 维稠密 GELU 前馈层。',
+      ? '按本页奇偶交替假设（原论文 §2.1 仅写明两类注意力交替），本层演示局部带状稀疏因果注意力（Locally Banded Sparse），随后接入 49,152 维稠密 GELU 前馈层。'
+      : '按本页奇偶交替假设（原论文 §2.1 仅写明两类注意力交替），本层演示标准全因果多头注意力（Dense MHA），允许当前位置关注 0…t 全部历史位置，随后接入 49,152 维稠密 GELU 前馈层。',
     rows: [
-      ['注意力模式', banded ? '局部带状稀疏 (奇数层)' : '全因果稠密 (偶数层)'],
+      ['注意力模式', banded ? '局部带状稀疏 (假设奇数层)' : '全因果稠密 (假设偶数层)'],
       ['多头配置', '96 头 × 128 维 (MHA)'],
       ['前馈网络', '12,288 → 49,152 → 12,288 (GELU)'],
       ['残差规范', 'Pre-LayerNorm 单路相加']
