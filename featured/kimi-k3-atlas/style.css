@@ -956,6 +956,29 @@ main { min-height: calc(100vh - 60px); padding-bottom: 52px; }
 .res .hit { background: var(--c-mint-soft); color: var(--c-mint-tone); font-weight: 700; outline: 1px solid var(--c-mint-stroke); }
 .example output { display: block; font: 13px var(--mono); margin-top: 6px; }
 
+.widget-trace {
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-family: var(--sans);
+}
+.widget-trace > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 12px; line-height: 1.5; }
+.widget-trace span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--tone);
+  background: var(--soft);
+  padding: 1px 6px;
+  border-radius: 4px;
+  flex: none;
+}
+.widget-trace code { font: 12px/1.5 var(--mono); color: var(--ink-2); }
+.widget-trace b { color: var(--ink); }
+
 .op-source { font-size: 12px; position: relative; z-index: 2; color: var(--accent); text-decoration: none; }
 .op-source:hover { text-decoration: underline; }
 

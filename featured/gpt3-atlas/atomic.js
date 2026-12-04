@@ -10,7 +10,7 @@ const singlePorts = {
   '拆出 Q、K、V 与 96 个头': 'QKVb>Q K V',
   '按 √128 缩放并施加下三角掩码': 'S>A',
   '沿历史位置做 Softmax': 'A>P',
-  '构造局部带状因果集合': 'pos>bandSet',
+  '演示用局部带状稀疏集合（示意）': 'pos>bandSet',
   '在稀疏集合上缩放并 Softmax': 'S bandSet>P',
   '拼接 96 头输出': 'O>Ocat',
   '加输出偏置': 'Y>Yb',

@@ -43,8 +43,13 @@ const lessons = {
     lineStep('转为衰减因子与步长 β', tex`\alpha_{thd}=\exp\bigl(\max(g_{thd},-5)\bigr),\qquad \beta_{th}=\sigma(b_{th})`, 'α:[96,128], β:[96]', 'α 控制旧记忆按通道衰减，β 控制当前键值对写入强度。')
   ],
   'Delta Rule 状态递推': [
-    lineStep('读取旧状态并计算误差', tex`\hat v_{th}=S_{t-1,h}^{\top}\hat k_{th},\qquad e_{th}=v_{th}-\hat v_{th}`, '[128, 128] × [128] → [128]', '先用当前键查询旧状态矩阵，得到预测值与真实值的残差（Delta）。'),
-    lineStep('按遗忘门与广义 Householder 更新状态', tex`S_{th}=\operatorname{Diag}(\alpha_{th})\bigl(I-\beta_{th}\hat k_{th}\hat k_{th}^{\top}\bigr)S_{t-1,h}+\beta_{th}\hat k_{th}v_{th}^{\top}`, '恒定 [96, 128, 128] / 层', '先擦除旧状态在 k 方向的分量并施加通道衰减，再写入新外积记忆。'),
+    lineStep('按通道衰减旧状态', tex`\widetilde S_{th}=\operatorname{Diag}(\alpha_{th})\,S_{t-1,h}`, '[128, 128] → [128, 128]', '先按通道遗忘门 α 逐行衰减旧状态矩阵（注意顺序：先衰减 D，再在后续步骤做 Householder 擦除 R，即 R·D·S_{t-1}）。'),
+    lineStep('从衰减状态读出预测值', tex`\hat v_{th}=\widetilde S_{th}^{\top}\hat k_{th}`, '[128, 128] × [128] → [128]', '用当前归一化键查询衰减后的旧状态，得到旧记忆对当前值的预测。'),
+    lineStep('计算值残差（Delta）', tex`e_{th}=v_{th}-\hat v_{th}`, '[128] − [128] → [128]', '当前真实值减去旧记忆预测值，只把“还没记住的差值”写回状态。'),
+    lineStep('写入外积修正得新状态', [
+      tex`S_{th}=\widetilde S_{th}+\beta_{th}\hat k_{th}e_{th}^{\top}`,
+      tex`S_{th}=\bigl(I-\beta_{th}\hat k_{th}\hat k_{th}^{\top}\bigr)\operatorname{Diag}(\alpha_{th})S_{t-1,h}+\beta_{th}\hat k_{th}v_{th}^{\top}`
+    ], '恒定 [96, 128, 128] / 层', '将 e_{th} 代入即得 Kimi K3 技术报告公式 (1)：先由 D=Diag(α) 衰减旧状态，再由 R=I−βkkᵀ 沿键方向擦除并写入新值。'),
     lineStep('用查询读出本步输出', tex`o_{th}=S_{th}^{\top}\hat q_{th}`, '[128, 128] × [128] → [128]', '单步解码 O(1) 复杂度，状态显存与序列长度无关。')
   ],
   '门控归一化输出': [

@@ -43,8 +43,8 @@ const info = {
   },
   bandedAttn: {
     tag: 'LOCALLY BANDED SPARSE MHA', name: '局部带状稀疏注意力',
-    desc: '奇数层沿用 Sparse Transformer 思想，以固定步长/局部带宽掩码将注意力限制在近邻窗口与步长锚点位置，降低长序列平方复杂度，同时通过与偶数层 Dense 交替保留全局感受野。',
-    rows: [['注意力头数', '96 头 × 128 维'], ['稀疏模式', '局部带状因果掩码'], ['交替位置', '全部 48 个奇数层']]
+    desc: 'GPT-3 原论文（§2.1）明确采用“交替稠密与类似 Sparse Transformer（Child et al., 2019）的局部带状稀疏注意力”，但未公开具体的带宽 w 与步长超参。本页后续公式采用 Sparse Transformer 的代表性固定稀疏掩码作原理演示。',
+    rows: [['注意力头数', '96 头 × 128 维'], ['论文依据', '仅写明“交替局部带状稀疏”'], ['演示掩码', '基于 Sparse Transformer 示意']]
   },
   ffn: {
     tag: 'DENSE FEED-FORWARD', name: '4× 稠密前馈网络 (GELU)',

@@ -70,7 +70,19 @@ const lessons = {
   '按层收集再拼接':[tex`\bar H_\ell=\tfrac14\sum_{r=0}^{3}H_{\ell,r}`,tex`Z=[\bar H_{37}\,\Vert\,\bar H_{38}\,\Vert\,\bar H_{39}]`],
   '构造草稿位置':tex`\mathbf{ID}_{\mathrm{draft}}=(\mathrm{id}_{\mathrm{current}},\mathrm{id}_{\mathrm{noise}},\mathrm{id}_{\mathrm{noise}},\mathrm{id}_{\mathrm{noise}},\mathrm{id}_{\mathrm{noise}})`,
   '选择验证长度':[tex`p_i=\sigma(c_i)`,tex`P_{\mathrm{survive}}(k)=\prod_{i=1}^{k}p_i`],
-  '接受草稿前缀':[tex`a_i\in\{0,1\},\qquad \pi_k=\prod_{i=1}^{k}a_i`,tex`n_{\mathrm{accepted}}=\sum_{k=1}^{K}\pi_k`],
+  '接受草稿前缀':[
+    lineStep('目标模型转为概率分布',tex`p_i(v)=\frac{\exp((L_{\mathrm{target}})_{iv}/\tau)}{\sum_w\exp((L_{\mathrm{target}})_{iw}/\tau)}`,'[K+1, 129280]','对草稿位置 1…K 与末位奖励位置 K+1 的主模型 logits 做温度 Softmax。'),
+    lineStep('计算草稿词元的接受概率',tex`\rho_i=\min\!\left(1,\,\frac{p_i(x_i)}{\max(q_i(x_i),\,10^{-8})}\right)`,'[K] → [K]','取出草稿提议词元 xᵢ 在主模型 pᵢ 与草稿模型 qᵢ 下的概率之比并截断到 1。'),
+    lineStep('拒绝采样判定通过标记',tex`u_i\sim\mathcal U(0,1),\qquad a_i=\mathbf 1[u_i<\rho_i]\in\{0,1\}`,'[K] → {0, 1}^K','独立抽取均匀随机数与接受概率比较；τ=0 贪心时等价于检查 xᵢ 是否等于 argmax pᵢ。'),
+    lineStep('计算连续前缀通过指示量',tex`\pi_k=\prod_{i=1}^{k}a_i`,'[K] → {0, 1}^K','按位置做累乘（cumprod）：一旦某位 aᵢ = 0，该位及之后所有 πₖ 立刻归零。'),
+    lineStep('求出连续接受长度',tex`n_{\mathrm{accepted}}=\sum_{k=1}^{K}\pi_k`,'[K] → 整数 0…K','统计从开头连续通过的草稿 token 数；若 n_accepted < K，首个被拒位置为 j* = n_accepted + 1。'),
+    lineStep('首次拒绝：残差分布补采',[
+      tex`p_{\mathrm{res}}(v)=\frac{\max(0,\,p_{j^*}(v)-q_{j^*}(v))}{\sum_w\max(0,\,p_{j^*}(w)-q_{j^*}(w))}`,
+      tex`x_{\mathrm{tail}}\sim p_{\mathrm{res}}`
+    ],'分岔 A · n_accepted < K','只保留主模型高于草稿模型的正概率差并重新归一化，确保补采出的替代 token 严格符合主模型分布。'),
+    lineStep('全部通过：主模型采奖励 token',tex`x_{\mathrm{tail}}\sim p_{K+1}`,'分岔 B · n_accepted = K','全部 K 个草稿均通过时，直接利用主模型已在第 K+1 位置算好的分布多采 1 个免费 token。'),
+    lineStep('拼接本轮提交词元序列',tex`Y_{\mathrm{commit}}=[\,x_1,\ldots,x_{n_{\mathrm{accepted}}},\,x_{\mathrm{tail}}\,]`,'产出 n_accepted + 1 个 token','无论接受多少个草稿，本轮必定提交 n_accepted + 1 个严格无偏词元（至少 1 个、至多 K + 1 个）。')
+  ],
   '合并主干窗口与草稿位置':tex`V=[\,\mathrm{KV}_{\mathrm{window}}\,;\,\mathrm{KV}_{\mathrm{draft}}\,]`,
   '汇合':tex`Y_{td}=\operatorname{shared}(X_d)_{td}+\sum_{e\in I_t}(Y_e)_{td}`
 };

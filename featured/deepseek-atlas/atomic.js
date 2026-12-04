@@ -16,7 +16,14 @@ const singlePorts={
   '合并主干窗口与草稿位置':'mainCache draftCache>V','拆分投影结果':'GU>G U',
   '加入第一层偏置':'A>affine','逐元素执行 GELU':'affine>F','加入第二层偏置':'Z>Y',
   '与前馈输入残差相加':'Y Z>XvisOut','将两路词表分数相加':'Lbase Δ>draftLogits',
-  '汇合':'Yₑ shared>Y'
+  '汇合':'Yₑ shared>Y',
+  '目标模型转为概率分布':'Ltarget>targetProbs',
+  '计算草稿词元的接受概率':'targetProbs>acceptRho',
+  '拒绝采样判定通过标记':'acceptRho>acceptFlag',
+  '计算连续前缀通过指示量':'acceptFlag>prefixFlags',
+  '求出连续接受长度':'prefixFlags>acceptedLen',
+  '全部通过：主模型采奖励 token':'targetProbs acceptedLen>bonusToken',
+  '拼接本轮提交词元序列':'acceptedLen resampledToken bonusToken>committed',
 };
 const unitRecipes={
   '温度缩放与 Softplus':[
@@ -72,7 +79,7 @@ const unitRecipes={
   '采样或贪心':[atom('温度为零：取最大分数的编号',0,'logits>greedyId'),atom('正温度时缩放词表分数',tex`z_v=(L_{\mathrm{vocab}})_v/\tau,\quad\tau>0`,'logits>tempLogits',{terms:[['z_v','候选词元 v 的温度缩放分数。']]}),atom('将缩放分数转成词表概率',tex`p_v=\frac{\exp z_v}{\sum_j\exp z_j}`,'tempLogits>prob',{terms:[['z_v','温度缩放后的分数。'],['j','遍历词表中的候选编号。']]}),atom('按概率抽取词元编号',tex`\mathrm{id}_{t+1}\sim p`,'prob>sampledId')],
   '按层收集再拼接':[atom('对各层四路残差取平均',0,'H>layerMeans'),atom('沿通道拼接三层读出',1,'layerMeans>Z')],
   '选择验证长度':[atom('置信分数映射为概率',0,'c>confidence'),atom('计算前缀存活概率',1,'confidence>survival')],
-  '接受草稿前缀':[atom('计算各前缀的验证指示量',0,'Ltarget verifiedFlags>prefixFlags'),atom('求出连续接受长度',1,'prefixFlags>accepted')]
+  '首次拒绝：残差分布补采':[atom('首次拒绝：残差分布补采',0,'targetProbs acceptedLen>resampledToken',{equivalent:1,equivalenceLabel:'补采动作',widget:'resampleDemo'})]
 };
 
 const portAliases={

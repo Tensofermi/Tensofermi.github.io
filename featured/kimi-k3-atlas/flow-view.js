@@ -61,7 +61,7 @@ function renderUnit(id, node, graph) {
     compactGlossary(allTerms) +
     (node.note ? '<p class="unit-note">' + htmlEscape(node.note) + '</p>' : '') +
     '<div class="unit-extras">' +
-      (node.product ? matrixExample(address, node.product.factors) : example) +
+      (node.product ? matrixExample(address, node.product.factors) : (node.widget === 'kdaState' && typeof kdaStateDemo === 'function' ? kdaStateDemo(address) : example)) +
       '<details class="tex-source"><summary><span>LaTeX</span><button type="button" class="copy-tex" data-copy-tex="' + htmlEscape(rawTex) + '">复制</button></summary><pre><code>' + htmlEscape(rawTex) + '</code></pre></details>' +
     '</div>' +
   '</article>';
