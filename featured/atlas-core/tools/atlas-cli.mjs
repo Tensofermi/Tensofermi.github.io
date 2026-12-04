@@ -18,6 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -59,6 +60,8 @@ function collectMissingFormulas(slug) {
     return '';
   };
   vm.runInContext(`
+    const _toyLeftFull = [[1, 2, -1], [2, 0, 3]];
+    const _toyRightFull = [[2, -1], [1, 3], [-2, 2]];
     for (const key of Object.keys(book)) {
       const nodes = atomicGraph(key);
       for (const n of nodes) {
@@ -67,9 +70,33 @@ function collectMissingFormulas(slug) {
         const axes = n.product ? shapeTerms(n.product) : (n.shape ? shapeTerms({ shape: n.shape }) : []);
         for (const [symStr] of [...n.terms, ...axes]) typeset(symStr);
         if (n.example) for (const ex of n.example) typeset(ex);
+        if (n.product && typeof toyTex === 'function') {
+          const [, m, k, , nn] = n.product.factors;
+          const ar = m === 1 ? 1 : 2, ak = k === 1 ? 1 : 3, bc = nn === 1 ? 1 : 2;
+          const left = _toyLeftFull.slice(0, ar).map(r => r.slice(0, ak));
+          const right = _toyRightFull.slice(0, ak).map(r => r.slice(0, bc));
+          for (let r = 0; r < left.length; r++) {
+            for (let c = 0; c < right[0].length; c++) {
+              const selected = left[r].map((x, idx) => [x, right[idx][c]]);
+              typeset(toyTex(r, c, selected));
+            }
+          }
+        }
       }
     }
   `, ctx);
+  // Also collect convention symbols from token-guide.js if present
+  const guidePath = path.join(base, 'token-guide.js');
+  if (fs.existsSync(guidePath)) {
+    const guideSrc = fs.readFileSync(guidePath, 'utf8');
+    const convMatch = guideSrc.match(/const conventions = (\[[\s\S]*?\n\s*\]);/);
+    if (convMatch) {
+      try {
+        const convs = vm.runInContext(convMatch[1], ctx);
+        for (const [symStr] of convs) ctx.typeset(symStr);
+      } catch {}
+    }
+  }
   return { map, missing: [...missing], ctx };
 }
 
@@ -146,8 +173,13 @@ async function cmdCompileMath(target) {
   try {
     ({ default: katex } = await import('katex'));
   } catch {
-    console.error('KaTeX not found in Node resolution path. Install with: npm i -g katex (or run with NODE_PATH pointing to katex).');
-    process.exit(1);
+    try {
+      const req = createRequire(process.env.KATEX_PKG || '/tmp/katex_cli/package.json');
+      katex = req('katex');
+    } catch {
+      console.error('KaTeX not found. Install with: npm i -g katex (or in /tmp/katex_cli).');
+      process.exit(1);
+    }
   }
   const registry = loadRegistry();
   const slugs = target === 'all'
