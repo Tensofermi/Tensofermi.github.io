@@ -1,0 +1,337 @@
+/**
+ * WebDAV client for browser & Node.js (zero dependencies).
+ * Designed for Jianguoyun (Nutstore) and any standard RFC 4918 WebDAV server.
+ */
+
+export const JIANGUOYUN_BASE_URL = 'https://dav.jianguoyun.com/dav/';
+export const DEFAULT_FOLDER = 'WebDAVNotes';
+export const DATA_FILENAME = 'data.json';
+
+export class WebDAVError extends Error {
+  constructor(message, { status = 0, code = 'UNKNOWN', cause = null } = {}) {
+    super(message);
+    this.name = 'WebDAVError';
+    this.status = status;
+    this.code = code;
+    this.cause = cause;
+  }
+}
+
+/**
+ * UTF-8 safe HTTP Basic Authorization header value.
+ */
+export function encodeBasicAuth(username, password) {
+  const raw = `${username}:${password}`;
+  const bytes = new TextEncoder().encode(raw);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  if (typeof btoa === 'function') {
+    return `Basic ${btoa(binary)}`;
+  }
+  return `Basic ${Buffer.from(bytes).toString('base64')}`;
+}
+
+export function normalizeBaseUrl(url) {
+  const trimmed = String(url || '').trim();
+  if (!trimmed) return '';
+  return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+}
+
+export function normalizeFolder(folder) {
+  const cleaned = String(folder || '')
+    .trim()
+    .replace(/^\/+|\/+$/g, '')
+    .split('/')
+    .map((seg) => seg.trim())
+    .filter((seg) => seg && seg !== '.' && seg !== '..')
+    .join('/');
+  return cleaned;
+}
+
+function encodePathSegments(path) {
+  return String(path || '')
+    .split('/')
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(seg))
+    .join('/');
+}
+
+/**
+ * Build target URL, optionally routing through a CORS reverse proxy.
+ *
+ * Proxy modes supported:
+ * 1. Template placeholder: "https://proxy.example.com/?url={url}"
+ * 2. Path-prefix reverse proxy (recommended for Cloudflare Workers / Nginx):
+ *    proxyUrl = "https://my-dav.workers.dev/dav/"
+ *    -> replaces baseUrl with proxyUrl, keeping folder + filename path.
+ */
+export function buildRequestUrl({ baseUrl, folder = '', filePath = '', proxyUrl = '' }) {
+  const normBase = normalizeBaseUrl(baseUrl);
+  if (!normBase) {
+    throw new WebDAVError('请先填写 WebDAV 服务器地址', { code: 'INVALID_CONFIG' });
+  }
+
+  const normFolder = normalizeFolder(folder);
+  const parts = [];
+  if (normFolder) parts.push(encodePathSegments(normFolder));
+  if (filePath) parts.push(encodePathSegments(filePath));
+  const suffix = parts.join('/');
+
+  const directUrl = suffix ? `${normBase}${suffix}` : normBase;
+  const trimmedProxy = String(proxyUrl || '').trim();
+  if (!trimmedProxy) {
+    return directUrl;
+  }
+
+  if (trimmedProxy.includes('{url}')) {
+    return trimmedProxy.replace('{url}', encodeURIComponent(directUrl));
+  }
+
+  const normProxy = normalizeBaseUrl(trimmedProxy);
+  return suffix ? `${normProxy}${suffix}` : normProxy;
+}
+
+export function isJianguoyunUrl(url) {
+  return /(^|\/\/)dav\.jianguoyun\.com(\/|$)/i.test(String(url || '').trim());
+}
+
+function classifyHttpError(status, responseText = '') {
+  if (status === 401) {
+    return new WebDAVError(
+      '认证失败（401）：请检查账号邮箱与「第三方应用密码」（坚果云不能使用主登录密码）。',
+      { status, code: 'AUTH_FAILED' }
+    );
+  }
+  if (status === 403) {
+    return new WebDAVError(
+      '访问被拒绝（403）：请确认目录权限，或检查是否触达坚果云访问限制。',
+      { status, code: 'FORBIDDEN' }
+    );
+  }
+  if (status === 404) {
+    return new WebDAVError('远端目录或文件不存在（404）。', { status, code: 'NOT_FOUND' });
+  }
+  if (status === 409) {
+    return new WebDAVError(
+      '路径冲突（409）：父目录可能不存在，请检查应用目录名（坚果云不能直接写入根目录）。',
+      { status, code: 'CONFLICT' }
+    );
+  }
+  if (status === 412) {
+    return new WebDAVError('云端文件已被其他设备更新（412），需要合并后重试。', {
+      status,
+      code: 'PRECONDITION_FAILED',
+    });
+  }
+  if (status === 429 || status === 503) {
+    return new WebDAVError(
+      `触发服务端频率限制（${status}）：坚果云 WebDAV 免费版约 600 次/30 分钟，请稍后再试。`,
+      { status, code: 'RATE_LIMITED' }
+    );
+  }
+  const detail = responseText ? `：${responseText.slice(0, 120)}` : '';
+  return new WebDAVError(`WebDAV 请求失败（HTTP ${status}）${detail}`, {
+    status,
+    code: 'HTTP_ERROR',
+  });
+}
+
+export class WebDAVClient {
+  constructor(config, { fetchImpl = null } = {}) {
+    this.baseUrl = normalizeBaseUrl(config.baseUrl || JIANGUOYUN_BASE_URL);
+    this.folder = normalizeFolder(config.folder ?? DEFAULT_FOLDER);
+    this.username = String(config.username || '').trim();
+    this.password = String(config.password || '');
+    this.proxyUrl = String(config.proxyUrl || '').trim();
+    this.fetchImpl = fetchImpl || globalThis.fetch.bind(globalThis);
+  }
+
+  getAuthHeader() {
+    if (!this.username && !this.password) return null;
+    return encodeBasicAuth(this.username, this.password);
+  }
+
+  urlFor(filePath = '', { trailingSlash = false } = {}) {
+    let url = buildRequestUrl({
+      baseUrl: this.baseUrl,
+      folder: this.folder,
+      filePath,
+      proxyUrl: this.proxyUrl,
+    });
+    if (trailingSlash && !url.endsWith('/')) {
+      url += '/';
+    }
+    return url;
+  }
+
+  urlForSubfolder(subFolderPath) {
+    let url = buildRequestUrl({
+      baseUrl: this.baseUrl,
+      folder: subFolderPath,
+      filePath: '',
+      proxyUrl: this.proxyUrl,
+    });
+    if (!url.endsWith('/')) url += '/';
+    return url;
+  }
+
+  async request(method, url, { headers = {}, body = undefined, timeoutMs = 15000 } = {}) {
+    const reqHeaders = { ...headers };
+    const auth = this.getAuthHeader();
+    if (auth) {
+      reqHeaders.Authorization = auth;
+    }
+
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
+    try {
+      const response = await this.fetchImpl(url, {
+        method,
+        headers: reqHeaders,
+        body,
+        mode: 'cors',
+        credentials: 'omit',
+        cache: 'no-store',
+        signal: controller ? controller.signal : undefined,
+      });
+      return response;
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        throw new WebDAVError('请求超时，请检查网络连接或代理地址是否可达。', {
+          code: 'TIMEOUT',
+          cause: err,
+        });
+      }
+      const likelyCors = isJianguoyunUrl(this.baseUrl) && !this.proxyUrl;
+      const message = likelyCors
+        ? '浏览器拦截了跨域请求（CORS）：坚果云不支持从 GitHub Pages 网页直连，请在下方填写 CORS 代理地址（例如自部署的 Cloudflare Worker 或本地代理）。'
+        : '网络请求失败：可能是目标服务器未开启 CORS、代理地址不可达或当前处于离线状态。';
+      throw new WebDAVError(message, {
+        code: likelyCors ? 'CORS_BLOCKED' : 'NETWORK_ERROR',
+        cause: err,
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Ensure the configured folder path exists (creates intermediate segments if needed).
+   * Doubles as the "login" credential verification step.
+   */
+  async connectAndEnsureFolder() {
+    if (!this.username || !this.password) {
+      throw new WebDAVError('请填写账号与应用密码。', { code: 'INVALID_CONFIG' });
+    }
+
+    const folderUrl = this.urlFor('', { trailingSlash: true });
+    const res = await this.request('PROPFIND', folderUrl, {
+      headers: { Depth: '0' },
+    });
+
+    if (res.status === 207 || (res.status >= 200 && res.status < 300)) {
+      return { created: false, folderUrl };
+    }
+
+    if (res.status === 404 && this.folder) {
+      const segments = this.folder.split('/');
+      let acc = '';
+      for (const seg of segments) {
+        acc = acc ? `${acc}/${seg}` : seg;
+        const segUrl = this.urlForSubfolder(acc);
+        const mk = await this.request('MKCOL', segUrl);
+        if (mk.status === 201 || mk.status === 200 || mk.status === 204 || mk.status === 405) {
+          continue;
+        }
+        const text = await mk.text().catch(() => '');
+        throw classifyHttpError(mk.status, text);
+      }
+      return { created: true, folderUrl };
+    }
+
+    const text = await res.text().catch(() => '');
+    throw classifyHttpError(res.status, text);
+  }
+
+  async headFile(filename = DATA_FILENAME) {
+    const url = this.urlFor(filename);
+    const res = await this.request('HEAD', url);
+    if (res.status === 404) {
+      return { exists: false, etag: null, lastModified: null };
+    }
+    if (res.status >= 200 && res.status < 300) {
+      return {
+        exists: true,
+        etag: res.headers.get('etag') || null,
+        lastModified: res.headers.get('last-modified') || null,
+      };
+    }
+    // Some WebDAV servers disallow HEAD (405); caller can fall back to GET.
+    if (res.status === 405) {
+      return { exists: null, etag: null, lastModified: null, unsupported: true };
+    }
+    const text = await res.text().catch(() => '');
+    throw classifyHttpError(res.status, text);
+  }
+
+  async readJson(filename = DATA_FILENAME) {
+    const url = this.urlFor(filename);
+    const res = await this.request('GET', url);
+    if (res.status === 404) {
+      return { exists: false, data: null, etag: null, lastModified: null };
+    }
+    if (res.status < 200 || res.status >= 300) {
+      const text = await res.text().catch(() => '');
+      throw classifyHttpError(res.status, text);
+    }
+    const raw = await res.text();
+    if (!raw.trim()) {
+      return {
+        exists: true,
+        data: null,
+        etag: res.headers.get('etag') || null,
+        lastModified: res.headers.get('last-modified') || null,
+      };
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      throw new WebDAVError(`云端文件 ${filename} 不是合法 JSON，已中止覆盖以保护数据。`, {
+        code: 'INVALID_JSON',
+        cause: err,
+      });
+    }
+    return {
+      exists: true,
+      data: parsed,
+      etag: res.headers.get('etag') || null,
+      lastModified: res.headers.get('last-modified') || null,
+    };
+  }
+
+  async writeJson(filename = DATA_FILENAME, payload, { ifMatch = null } = {}) {
+    const url = this.urlFor(filename);
+    const headers = {
+      'Content-Type': 'application/json; charset=utf-8',
+    };
+    if (ifMatch) {
+      headers['If-Match'] = ifMatch;
+    }
+    const res = await this.request('PUT', url, {
+      headers,
+      body: JSON.stringify(payload, null, 2),
+    });
+    if (res.status >= 200 && res.status < 300) {
+      return {
+        etag: res.headers.get('etag') || null,
+        lastModified: res.headers.get('last-modified') || null,
+      };
+    }
+    const text = await res.text().catch(() => '');
+    throw classifyHttpError(res.status, text);
+  }
+}
