@@ -9,14 +9,22 @@ import {
 } from './dav-client.mjs';
 import {
   DEFAULT_GROUP_ID,
+  DEFAULT_PAGE_ICON,
   GROUP_COLORS,
+  PAGE_ICONS,
   createStarterDataset,
+  escapeHtml,
   exportDatasetToMarkdown,
+  extractChecklistTasks,
+  extractOutline,
   generateId,
+  getItemTaskStats,
   mergeDatasets,
   normalizeDataset,
   pruneOldTombstones,
+  renderInlineMarkdown,
   renderSafeMarkdown,
+  toggleChecklistLine,
 } from './sync-store.mjs';
 
 const STORAGE_KEYS = {
@@ -24,14 +32,39 @@ const STORAGE_KEYS = {
   CONFIG: 'webdav_notes_config_v1',
   SESSION_SECRET: 'webdav_notes_session_secret_v1',
   SYNC_META: 'webdav_notes_sync_meta_v1',
+  UI_PREFS: 'webdav_notes_ui_v2',
   SITE_THEME: 'site-theme',
 };
 
-const SYNC_DEBOUNCE_MS = 2000;
+const SYNC_DEBOUNCE_MS = 1800;
+
+const PLAN_TEMPLATE = [
+  '## 目标与背景',
+  '> 简述本阶段核心目标与预期产出。',
+  '',
+  '## 执行清单',
+  '- [ ] 第一步：梳理核心问题与资料',
+  '- [ ] 第二步：完成最小可验证原型',
+  '- [ ] 第三步：复盘总结并沉淀笔记',
+  '',
+  '## 参考资料与记录',
+  '- ',
+].join('\n');
+
+const SLASH_COMMANDS = [
+  { id: 'h1', icon: 'H1', label: '一级标题', desc: '# 章节标题', insert: '# ' },
+  { id: 'h2', icon: 'H2', label: '二级标题', desc: '## 小节标题', insert: '## ' },
+  { id: 'h3', icon: 'H3', label: '三级标题', desc: '### 子标题', insert: '### ' },
+  { id: 'todo', icon: '☑', label: '待办清单', desc: '- [ ] 可勾选任务项', insert: '- [ ] ' },
+  { id: 'bullet', icon: '•', label: '无序列表', desc: '- 列表条目', insert: '- ' },
+  { id: 'quote', icon: '❝', label: '引用 / 提示块', desc: '> 重点说明或摘录', insert: '> ' },
+  { id: 'code', icon: '{}', label: '代码块', desc: '``` 代码片段', insert: '```\n\n```', cursorOffset: 4 },
+  { id: 'hr', icon: '—', label: '分割线', desc: '--- 视觉分隔', insert: '---\n' },
+  { id: 'plan', icon: '🧭', label: '插入计划模板', desc: '目标 + 执行清单 + 记录', insert: PLAN_TEMPLATE },
+];
 
 const PROXY_SNIPPETS = {
-  cf: `// Cloudflare Worker (仅允许转发到坚果云，防止滥用)
-const TARGET_ORIGIN = 'https://dav.jianguoyun.com';
+  cf: `const TARGET_ORIGIN = 'https://dav.jianguoyun.com';
 const ALLOWED_METHODS = 'GET,HEAD,PUT,POST,DELETE,OPTIONS,PROPFIND,PROPPATCH,MKCOL,COPY,MOVE';
 
 export default {
@@ -48,6 +81,7 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
 
     const inUrl = new URL(request.url);
+    if (!inUrl.pathname.startsWith('/dav')) return new Response('Only /dav/* paths are proxied.', { status: 404, headers: cors });
     const targetUrl = new URL(inUrl.pathname + inUrl.search, TARGET_ORIGIN);
     const headers = new Headers(request.headers);
     headers.delete('Origin');
@@ -79,85 +113,80 @@ export default {
   add_header Access-Control-Expose-Headers "ETag,Last-Modified" always;
   access_log off;
 }`,
-  local: `# 在仓库根目录运行内置零依赖本地代理（Node >= 18）
+  local: `# 仓库根目录运行零依赖本地代理（Node >= 18）
 node featured/webdav-notes/proxy/local-proxy.mjs
 
-# 启动后在上方「CORS 转发代理地址」填入：
-# http://127.0.0.1:8787/dav/`,
+# 代理地址填：http://127.0.0.1:8787/dav/`,
 };
 
-// ---------- Application State ----------
+// ---------- State ----------
+const uiPrefs = loadUiPrefs();
+
 const state = {
   dataset: loadLocalDataset(),
   config: loadConfig(),
   syncMeta: loadSyncMeta(),
-  activeView: 'all', // 'all' | 'todo_open' | 'todo_done' | 'pinned' | `group:${id}`
-  typeFilter: 'all', // 'all' | 'todo' | 'note'
-  sortBy: 'updated', // 'updated' | 'created'
-  searchQuery: '',
-  selectedItemId: null,
-  quickIsTodo: true,
-  previewMode: false,
+  // Navigation route:
+  // { type: 'home' } | { type: 'tasks' } | { type: 'starred' } | { type: 'project', groupId } | { type: 'page', itemId }
+  route: { type: 'home' },
+  docMode: uiPrefs.docMode || 'read', // 'read' | 'split' | 'edit'
+  showOutline: uiPrefs.showOutline !== false,
+  collapsedProjects: new Set(uiPrefs.collapsedProjects || []),
+  taskFilter: 'open', // 'open' | 'all' | 'done'
+  projectTagFilter: '',
   syncStatus: 'local', // 'local' | 'connected' | 'syncing' | 'pending' | 'error'
   syncMessage: '',
   dirty: false,
   syncTimer: null,
   syncInFlight: null,
-  editingGroupId: null,
-  selectedGroupColor: GROUP_COLORS[0],
+  editingProjectId: null,
+  selectedProjectColor: GROUP_COLORS[0],
   activePreset: 'jianguoyun',
   activeSnippet: 'cf',
-  lastDeletedItem: null,
+  switcherIndex: 0,
+  switcherMatches: [],
+  slashOpen: false,
+  slashIndex: 0,
+  slashAnchorPos: 0,
+  slashTextarea: null,
 };
 
-// Optional URL ?proxy=... prefill for easy cross-device bookmarking (never stores passwords in URL)
 applyQueryPrefill();
 
-// ---------- DOM Elements ----------
+// ---------- DOM References ----------
 const els = {
   workspace: document.getElementById('workspace'),
-  mobileMenuBtn: document.getElementById('mobile-menu-btn'),
   sidebarBackdrop: document.getElementById('sidebar-backdrop'),
+  sidebarToggleBtn: document.getElementById('sidebar-toggle-btn'),
+  quickSearchBtn: document.getElementById('quick-search-btn'),
+  workspaceViews: document.getElementById('workspace-views'),
+  newProjectBtn: document.getElementById('new-project-btn'),
+  projectTree: document.getElementById('project-tree'),
   connectionBtn: document.getElementById('connection-btn'),
-  connectionLabel: document.getElementById('connection-label'),
-  connectionSub: document.getElementById('connection-sub'),
-  syncNowBtn: document.getElementById('sync-now-btn'),
-  themeToggleBtn: document.getElementById('theme-toggle-btn'),
-
-  smartViews: document.getElementById('smart-views'),
-  groupList: document.getElementById('group-list'),
-  newGroupBtn: document.getElementById('new-group-btn'),
+  connectionText: document.getElementById('connection-text'),
   exportMdBtn: document.getElementById('export-md-btn'),
   exportJsonBtn: document.getElementById('export-json-btn'),
   importJsonBtn: document.getElementById('import-json-btn'),
   importFileInput: document.getElementById('import-file-input'),
-  openConfigBtn: document.getElementById('open-config-btn'),
 
-  listHeading: document.getElementById('list-heading'),
-  listCount: document.getElementById('list-count'),
-  searchInput: document.getElementById('search-input'),
-  sortSelect: document.getElementById('sort-select'),
-  typeFilterBtns: Array.from(document.querySelectorAll('[data-type-filter]')),
-  quickAddForm: document.getElementById('quick-add-form'),
-  quickTypeBtn: document.getElementById('quick-type-btn'),
-  quickInput: document.getElementById('quick-input'),
-  itemList: document.getElementById('item-list'),
+  breadcrumbs: document.getElementById('breadcrumbs'),
+  modeSwitch: document.getElementById('mode-switch'),
+  modeBtns: Array.from(document.querySelectorAll('[data-mode]')),
+  docPinBtn: document.getElementById('doc-pin-btn'),
+  docDeleteBtn: document.getElementById('doc-delete-btn'),
+  outlineToggleBtn: document.getElementById('outline-toggle-btn'),
+  syncNowBtn: document.getElementById('sync-now-btn'),
+  themeToggleBtn: document.getElementById('theme-toggle-btn'),
 
-  editorEmpty: document.getElementById('editor-empty'),
-  emptyNewBtn: document.getElementById('empty-new-btn'),
-  editorWrap: document.getElementById('editor-wrap'),
-  mobileBackBtn: document.getElementById('mobile-back-btn'),
-  toggleTodoBtn: document.getElementById('toggle-todo-btn'),
-  toggleDoneBtn: document.getElementById('toggle-done-btn'),
-  editorGroupSelect: document.getElementById('editor-group-select'),
-  togglePinBtn: document.getElementById('toggle-pin-btn'),
-  togglePreviewBtn: document.getElementById('toggle-preview-btn'),
-  deleteItemBtn: document.getElementById('delete-item-btn'),
-  editorTitle: document.getElementById('editor-title'),
-  editorContent: document.getElementById('editor-content'),
-  markdownPreview: document.getElementById('markdown-preview'),
-  editorMetaLeft: document.getElementById('editor-meta-left'),
-  editorMetaRight: document.getElementById('editor-meta-right'),
+  canvasScroll: document.getElementById('canvas-scroll'),
+  outlinePane: document.getElementById('outline-pane'),
+  outlineList: document.getElementById('outline-list'),
+
+  slashMenu: document.getElementById('slash-menu'),
+
+  switcherModal: document.getElementById('switcher-modal'),
+  switcherInput: document.getElementById('switcher-input'),
+  switcherResults: document.getElementById('switcher-results'),
 
   configModal: document.getElementById('config-modal'),
   closeConfigBtn: document.getElementById('close-config-btn'),
@@ -181,26 +210,24 @@ const els = {
   disconnectBtn: document.getElementById('disconnect-btn'),
   connectSubmitBtn: document.getElementById('connect-submit-btn'),
 
-  groupModal: document.getElementById('group-modal'),
-  groupModalTitle: document.getElementById('group-modal-title'),
-  closeGroupBtn: document.getElementById('close-group-btn'),
-  cancelGroupBtn: document.getElementById('cancel-group-btn'),
-  groupForm: document.getElementById('group-form'),
-  groupNameInput: document.getElementById('group-name-input'),
-  groupColorPalette: document.getElementById('group-color-palette'),
+  projectModal: document.getElementById('project-modal'),
+  projectModalTitle: document.getElementById('project-modal-title'),
+  closeProjectBtn: document.getElementById('close-project-btn'),
+  cancelProjectBtn: document.getElementById('cancel-project-btn'),
+  projectForm: document.getElementById('project-form'),
+  projectNameInput: document.getElementById('project-name-input'),
+  projectColorPalette: document.getElementById('project-color-palette'),
 
   toastContainer: document.getElementById('toast-container'),
 };
 
-// ---------- Storage Helpers ----------
+// ---------- Persistence ----------
 function loadLocalDataset() {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.DATA);
-    if (raw) {
-      return normalizeDataset(JSON.parse(raw));
-    }
+    if (raw) return normalizeDataset(JSON.parse(raw));
   } catch (err) {
-    console.warn('Failed to parse local dataset, creating starter dataset:', err);
+    console.warn('Local dataset load failed:', err);
   }
   const starter = createStarterDataset();
   saveLocalDataset(starter);
@@ -210,14 +237,12 @@ function loadLocalDataset() {
 function saveLocalDataset(dataset) {
   try {
     localStorage.setItem(STORAGE_KEYS.DATA, JSON.stringify(dataset));
-  } catch (err) {
-    console.warn('Failed to write local dataset:', err);
-  }
+  } catch {}
 }
 
 function loadConfig() {
   const defaults = {
-    mode: 'local', // 'local' | 'webdav'
+    mode: 'local',
     baseUrl: JIANGUOYUN_BASE_URL,
     folder: DEFAULT_FOLDER,
     username: '',
@@ -229,9 +254,7 @@ function loadConfig() {
     const raw = localStorage.getItem(STORAGE_KEYS.CONFIG);
     const saved = raw ? JSON.parse(raw) : {};
     let password = saved.password || '';
-    if (!password) {
-      password = sessionStorage.getItem(STORAGE_KEYS.SESSION_SECRET) || '';
-    }
+    if (!password) password = sessionStorage.getItem(STORAGE_KEYS.SESSION_SECRET) || '';
     return { ...defaults, ...saved, password };
   } catch {
     return defaults;
@@ -240,7 +263,7 @@ function loadConfig() {
 
 function saveConfig(cfg) {
   state.config = { ...cfg };
-  const toPersist = {
+  const persist = {
     mode: cfg.mode,
     baseUrl: cfg.baseUrl,
     folder: cfg.folder,
@@ -250,7 +273,7 @@ function saveConfig(cfg) {
     password: cfg.remember ? cfg.password : '',
   };
   try {
-    localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(toPersist));
+    localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(persist));
     if (cfg.remember) {
       sessionStorage.removeItem(STORAGE_KEYS.SESSION_SECRET);
     } else if (cfg.password) {
@@ -258,9 +281,7 @@ function saveConfig(cfg) {
     } else {
       sessionStorage.removeItem(STORAGE_KEYS.SESSION_SECRET);
     }
-  } catch (err) {
-    console.warn('Failed to persist config:', err);
-  }
+  } catch {}
 }
 
 function loadSyncMeta() {
@@ -279,17 +300,35 @@ function saveSyncMeta(meta) {
   } catch {}
 }
 
+function loadUiPrefs() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.UI_PREFS);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveUiPrefs() {
+  try {
+    localStorage.setItem(
+      STORAGE_KEYS.UI_PREFS,
+      JSON.stringify({
+        docMode: state.docMode,
+        showOutline: state.showOutline,
+        collapsedProjects: Array.from(state.collapsedProjects),
+      })
+    );
+  } catch {}
+}
+
 function applyQueryPrefill() {
   try {
     const params = new URLSearchParams(window.location.search);
     const proxy = params.get('proxy');
-    if (proxy && !state.config.proxyUrl) {
-      state.config.proxyUrl = proxy.trim();
-    }
+    if (proxy && !state.config.proxyUrl) state.config.proxyUrl = proxy.trim();
     const base = params.get('base');
-    if (base && state.config.mode === 'local') {
-      state.config.baseUrl = base.trim();
-    }
+    if (base && state.config.mode === 'local') state.config.baseUrl = base.trim();
   } catch {}
 }
 
@@ -302,7 +341,7 @@ function isWebDAVReady() {
   );
 }
 
-// ---------- Utility Helpers ----------
+// ---------- Data Helpers ----------
 function getActiveGroups() {
   return state.dataset.groups
     .filter((g) => !g.deleted)
@@ -314,21 +353,32 @@ function getActiveItems() {
 }
 
 function getGroupById(id) {
-  return state.dataset.groups.find((g) => g.id === id && !g.deleted) || getActiveGroups()[0] || null;
+  return state.dataset.groups.find((g) => g.id === id && !g.deleted) || null;
 }
 
-function getSelectedItem() {
-  if (!state.selectedItemId) return null;
-  return state.dataset.items.find((it) => it.id === state.selectedItemId && !it.deleted) || null;
+function getItemById(id) {
+  return state.dataset.items.find((it) => it.id === id && !it.deleted) || null;
 }
 
-function getTargetGroupForNewItem() {
-  if (state.activeView.startsWith('group:')) {
-    const id = state.activeView.slice(6);
-    if (getGroupById(id)) return id;
+function getItemsInGroup(groupId) {
+  return getActiveItems()
+    .filter((it) => it.groupId === groupId)
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
+}
+
+function getPageIcon(item) {
+  if (item.icon) return item.icon;
+  if (item.isTodo) return item.done ? '✅' : '☑️';
+  return DEFAULT_PAGE_ICON;
+}
+
+function countAllOpenTasks() {
+  let open = 0;
+  for (const item of getActiveItems()) {
+    const st = getItemTaskStats(item);
+    open += st.total - st.done;
   }
-  const inbox = getActiveGroups().find((g) => g.id === DEFAULT_GROUP_ID);
-  return inbox ? inbox.id : getActiveGroups()[0]?.id || DEFAULT_GROUP_ID;
+  return open;
 }
 
 function formatRelativeTime(ts) {
@@ -338,15 +388,22 @@ function formatRelativeTime(ts) {
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
   if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
   const d = new Date(ts);
-  const now = new Date();
   const pad = (n) => String(n).padStart(2, '0');
-  if (d.getFullYear() === now.getFullYear()) {
-    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  }
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function showToast(message, { actionLabel = null, onAction = null, duration = 3600 } = {}) {
+function plainSnippet(markdown) {
+  return String(markdown || '')
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/^#{1,4}\s+/gm, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/^[-*+]\s+\[[ xX]\]\s+/gm, '· ')
+    .replace(/[*_`~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function showToast(message, { actionLabel = null, onAction = null, duration = 3500 } = {}) {
   const el = document.createElement('div');
   el.className = 'toast';
   const span = document.createElement('span');
@@ -364,14 +421,11 @@ function showToast(message, { actionLabel = null, onAction = null, duration = 36
     });
     el.appendChild(btn);
   }
-
   els.toastContainer.appendChild(el);
-  setTimeout(() => {
-    el.remove();
-  }, duration);
+  setTimeout(() => el.remove(), duration);
 }
 
-// ---------- Data Mutations & Sync Scheduling ----------
+// ---------- Sync Engine ----------
 function markLocalChanged() {
   saveLocalDataset(state.dataset);
   state.dirty = true;
@@ -382,17 +436,9 @@ function markLocalChanged() {
     state.syncTimer = setTimeout(() => {
       syncWithCloud({ silent: true });
     }, SYNC_DEBOUNCE_MS);
-  } else {
-    renderEditorStatus();
   }
 }
 
-/**
- * Conflict-safe bidirectional sync:
- * 1. Optional HEAD check to skip unnecessary download when unchanged & no local edits.
- * 2. GET remote data.json and deterministically merge per-record by updatedAt.
- * 3. PUT merged JSON back if local has changes or remote did not exist yet (with 412 retry).
- */
 async function syncWithCloud({ silent = false, forcePull = false } = {}) {
   if (!isWebDAVReady()) return false;
   if (state.syncInFlight) return state.syncInFlight;
@@ -405,15 +451,14 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
   const run = (async () => {
     const client = new WebDAVClient(state.config);
     try {
-      // Fast path: nothing modified locally and not forcing a pull -> HEAD check first
       if (!state.dirty && !forcePull && (state.syncMeta.etag || state.syncMeta.lastModified)) {
         const meta = await client.headFile(DATA_FILENAME);
         const sameEtag = Boolean(meta.etag && state.syncMeta.etag && meta.etag === state.syncMeta.etag);
         const sameMod = Boolean(
           !meta.etag &&
-          meta.lastModified &&
-          state.syncMeta.lastModified &&
-          meta.lastModified === state.syncMeta.lastModified
+            meta.lastModified &&
+            state.syncMeta.lastModified &&
+            meta.lastModified === state.syncMeta.lastModified
         );
         if (meta.exists && (sameEtag || sameMod)) {
           saveSyncMeta({ ...state.syncMeta, lastSyncedAt: Date.now() });
@@ -429,7 +474,6 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
         remote.exists ? remote.data : null
       );
 
-      // Clean tombstones older than 30 days on upload
       if (changedFromRemote || !remote.exists || state.dirty) {
         const cleaned = pruneOldTombstones(merged);
         try {
@@ -444,11 +488,10 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
           });
         } catch (putErr) {
           if (putErr && putErr.status === 412) {
-            // Another device modified the file right before our PUT; re-fetch, merge, and retry once
             remote = await client.readJson(DATA_FILENAME);
-            const retryMerge = mergeDatasets(cleaned, remote.exists ? remote.data : null);
-            const putRetry = await client.writeJson(DATA_FILENAME, retryMerge.dataset);
-            merged = retryMerge.dataset;
+            const retry = mergeDatasets(cleaned, remote.exists ? remote.data : null);
+            const putRetry = await client.writeJson(DATA_FILENAME, retry.dataset);
+            merged = retry.dataset;
             changedFromLocal = true;
             saveSyncMeta({
               etag: putRetry.etag || null,
@@ -473,18 +516,23 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
       state.syncStatus = 'connected';
       state.syncMessage = '';
 
-      renderAll();
+      // Avoid clobbering active textarea cursor if nothing changed from remote
+      if (changedFromLocal) {
+        renderAll();
+      } else {
+        renderSidebar();
+        renderSyncStatus();
+      }
+
       if (!silent) {
-        showToast(changedFromLocal ? '已从云端合并最新变更' : '已与 WebDAV 同步完成');
+        showToast(changedFromLocal ? '已从云端合并最新笔记' : '已与 WebDAV 同步');
       }
       return true;
     } catch (err) {
       state.syncStatus = 'error';
       state.syncMessage = err?.message || '同步失败';
       renderSyncStatus();
-      if (!silent) {
-        showToast(state.syncMessage, { duration: 5000 });
-      }
+      if (!silent) showToast(state.syncMessage, { duration: 4800 });
       return false;
     } finally {
       state.syncInFlight = null;
@@ -496,451 +544,99 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
   return run;
 }
 
-// ---------- Filtering & Sorting ----------
-function getFilteredItems() {
-  const all = getActiveItems();
-  const q = state.searchQuery.trim().toLowerCase();
+// ---------- Navigation & Mutations ----------
+function navigate(route, { closeMobile = true } = {}) {
+  state.route = route;
+  state.projectTagFilter = '';
+  closeSlashMenu();
+  if (closeMobile) els.workspace.classList.remove('mobile-sidebar-open');
 
-  const filtered = all.filter((item) => {
-    if (state.activeView === 'todo_open' && !(item.isTodo && !item.done)) return false;
-    if (state.activeView === 'todo_done' && !(item.isTodo && item.done)) return false;
-    if (state.activeView === 'pinned' && !item.pinned) return false;
-    if (state.activeView.startsWith('group:')) {
-      const gid = state.activeView.slice(6);
-      if (item.groupId !== gid) return false;
-    }
-
-    if (state.typeFilter === 'todo' && !item.isTodo) return false;
-    if (state.typeFilter === 'note' && item.isTodo) return false;
-
-    if (q) {
-      const hay = `${item.title}\n${item.content}`.toLowerCase();
-      if (!hay.includes(q)) return false;
-    }
-    return true;
-  });
-
-  filtered.sort((a, b) => {
-    if (a.pinned !== b.pinned) return Number(b.pinned) - Number(a.pinned);
-    if (state.activeView !== 'todo_done' && a.isTodo && b.isTodo && a.done !== b.done) {
-      return Number(a.done) - Number(b.done);
-    }
-    if (state.sortBy === 'created') return b.createdAt - a.createdAt;
-    return b.updatedAt - a.updatedAt;
-  });
-
-  return filtered;
+  if (route.type === 'page') {
+    const item = getItemById(route.itemId);
+    if (item) state.collapsedProjects.delete(item.groupId);
+  }
+  renderAll();
+  els.canvasScroll.scrollTop = 0;
 }
 
-// ---------- Rendering ----------
-function renderSyncStatus() {
-  const connected = isWebDAVReady();
-  els.syncNowBtn.disabled = !connected || state.syncStatus === 'syncing';
-  els.syncNowBtn.classList.toggle('spin', state.syncStatus === 'syncing');
-
-  if (!connected) {
-    els.connectionBtn.dataset.state = 'local';
-    els.connectionLabel.textContent = '连接网盘';
-    els.connectionSub.textContent = '· 本地模式';
-    renderEditorStatus();
-    return;
-  }
-
-  const hostLabel = isJianguoyunUrl(state.config.baseUrl) ? '坚果云' : 'WebDAV';
-  els.connectionBtn.dataset.state = state.syncStatus;
-
-  if (state.syncStatus === 'syncing') {
-    els.connectionLabel.textContent = '同步中…';
-    els.connectionSub.textContent = `· ${hostLabel}`;
-  } else if (state.syncStatus === 'pending') {
-    els.connectionLabel.textContent = hostLabel;
-    els.connectionSub.textContent = '· 待同步';
-  } else if (state.syncStatus === 'error') {
-    els.connectionLabel.textContent = '同步异常';
-    els.connectionSub.textContent = '· 点击排查';
-  } else {
-    els.connectionLabel.textContent = hostLabel;
-    const ago = state.syncMeta.lastSyncedAt ? formatRelativeTime(state.syncMeta.lastSyncedAt) : '已连接';
-    els.connectionSub.textContent = `· ${ago}`;
-  }
-  renderEditorStatus();
-}
-
-function renderSidebar() {
-  const activeItems = getActiveItems();
-  const views = [
-    { id: 'all', icon: '▤', label: '全部内容', count: activeItems.length },
-    { id: 'todo_open', icon: '☐', label: '未完成待办', count: activeItems.filter((i) => i.isTodo && !i.done).length },
-    { id: 'todo_done', icon: '☑', label: '已完成待办', count: activeItems.filter((i) => i.isTodo && i.done).length },
-    { id: 'pinned', icon: '★', label: '星标置顶', count: activeItems.filter((i) => i.pinned).length },
-  ];
-
-  els.smartViews.innerHTML = '';
-  for (const v of views) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `nav-item${state.activeView === v.id ? ' active' : ''}`;
-    btn.innerHTML = `<span aria-hidden="true">${v.icon}</span><span class="nav-item-label"></span><span class="nav-count">${v.count}</span>`;
-    btn.querySelector('.nav-item-label').textContent = v.label;
-    btn.addEventListener('click', () => {
-      state.activeView = v.id;
-      closeMobileSidebar();
-      renderAll();
-    });
-    els.smartViews.appendChild(btn);
-  }
-
-  const groups = getActiveGroups();
-  els.groupList.innerHTML = '';
-  for (const g of groups) {
-    const count = activeItems.filter((i) => i.groupId === g.id).length;
-    const row = document.createElement('div');
-    row.className = 'group-row';
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `nav-item${state.activeView === `group:${g.id}` ? ' active' : ''}`;
-    btn.innerHTML = `<span class="group-dot"></span><span class="nav-item-label"></span><span class="nav-count">${count}</span>`;
-    btn.querySelector('.group-dot').style.backgroundColor = g.color;
-    btn.querySelector('.nav-item-label').textContent = g.name;
-    btn.addEventListener('click', () => {
-      state.activeView = `group:${g.id}`;
-      closeMobileSidebar();
-      renderAll();
-    });
-    row.appendChild(btn);
-
-    const actions = document.createElement('div');
-    actions.className = 'group-actions';
-
-    const editBtn = document.createElement('button');
-    editBtn.type = 'button';
-    editBtn.className = 'mini-action';
-    editBtn.title = '编辑分组';
-    editBtn.textContent = '✎';
-    editBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openGroupModal(g);
-    });
-    actions.appendChild(editBtn);
-
-    if (groups.length > 1 && g.id !== DEFAULT_GROUP_ID) {
-      const delBtn = document.createElement('button');
-      delBtn.type = 'button';
-      delBtn.className = 'mini-action danger';
-      delBtn.title = '删除分组（条目将移入收件箱）';
-      delBtn.textContent = '×';
-      delBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        deleteGroup(g.id);
-      });
-      actions.appendChild(delBtn);
-    }
-
-    row.appendChild(actions);
-    els.groupList.appendChild(row);
-  }
-}
-
-function getCurrentHeading() {
-  if (state.activeView === 'all') return '全部内容';
-  if (state.activeView === 'todo_open') return '未完成待办';
-  if (state.activeView === 'todo_done') return '已完成待办';
-  if (state.activeView === 'pinned') return '星标置顶';
-  if (state.activeView.startsWith('group:')) {
-    const g = getGroupById(state.activeView.slice(6));
-    return g ? g.name : '分组';
-  }
-  return '全部内容';
-}
-
-function renderList() {
-  const items = getFilteredItems();
-  els.listHeading.textContent = getCurrentHeading();
-  els.listCount.textContent = `${items.length} 项`;
-
-  els.quickTypeBtn.textContent = state.quickIsTodo ? '☐ 待办' : '✎ 笔记';
-  els.quickTypeBtn.classList.toggle('is-todo', state.quickIsTodo);
-
-  els.itemList.innerHTML = '';
-  if (items.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'empty-state';
-    empty.innerHTML = `<strong>这里还是空的</strong><p>${
-      state.searchQuery.trim()
-        ? '没有找到匹配的条目，试试切换关键词或分组。'
-        : '在上方输入框回车即可快速添加一条待办或笔记。'
-    }</p>`;
-    els.itemList.appendChild(empty);
-    return;
-  }
-
-  for (const item of items) {
-    const group = getGroupById(item.groupId);
-    const card = document.createElement('div');
-    card.className = `item-card${state.selectedItemId === item.id ? ' selected' : ''}${
-      item.isTodo && item.done ? ' is-done' : ''
-    }`;
-    card.dataset.itemId = item.id;
-
-    if (item.isTodo) {
-      const checkBtn = document.createElement('button');
-      checkBtn.type = 'button';
-      checkBtn.className = `item-check${item.done ? ' checked' : ''}`;
-      checkBtn.setAttribute('aria-label', item.done ? '标记为未完成' : '标记为已完成');
-      checkBtn.textContent = item.done ? '✓' : '';
-      checkBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        toggleItemDone(item.id);
-      });
-      card.appendChild(checkBtn);
-    } else {
-      const glyph = document.createElement('span');
-      glyph.className = 'item-note-glyph';
-      glyph.setAttribute('aria-hidden', 'true');
-      glyph.textContent = '文';
-      card.appendChild(glyph);
-    }
-
-    const body = document.createElement('div');
-    body.className = 'item-body';
-
-    const titleLine = document.createElement('div');
-    titleLine.className = 'item-title-line';
-    const titleEl = document.createElement('span');
-    titleEl.className = 'item-title';
-    titleEl.textContent = item.title.trim() || '无标题';
-    titleLine.appendChild(titleEl);
-    if (item.pinned) {
-      const pin = document.createElement('span');
-      pin.className = 'pin-badge';
-      pin.textContent = '★';
-      titleLine.appendChild(pin);
-    }
-    body.appendChild(titleLine);
-
-    if (item.content.trim()) {
-      const preview = document.createElement('div');
-      preview.className = 'item-preview';
-      preview.textContent = item.content.replace(/\s+/g, ' ').trim();
-      body.appendChild(preview);
-    }
-
-    const footer = document.createElement('div');
-    footer.className = 'item-footer';
-    if (group) {
-      const pill = document.createElement('span');
-      pill.className = 'item-group-pill';
-      const dot = document.createElement('span');
-      dot.className = 'group-dot';
-      dot.style.backgroundColor = group.color;
-      dot.style.width = '7px';
-      dot.style.height = '7px';
-      const gName = document.createElement('span');
-      gName.textContent = group.name;
-      pill.append(dot, gName);
-      footer.appendChild(pill);
-    }
-    const timeEl = document.createElement('span');
-    timeEl.textContent = formatRelativeTime(item.updatedAt);
-    footer.appendChild(timeEl);
-    body.appendChild(footer);
-
-    card.appendChild(body);
-    card.addEventListener('click', () => {
-      selectItem(item.id, { openMobileEditor: true });
-    });
-
-    els.itemList.appendChild(card);
-  }
-}
-
-function renderEditorStatus() {
-  const item = getSelectedItem();
-  if (!item) return;
-  const chars = item.content.length;
-  els.editorMetaLeft.textContent = `更新于 ${formatRelativeTime(item.updatedAt)} · ${chars} 字`;
-
-  if (!isWebDAVReady()) {
-    els.editorMetaRight.textContent = '已保存本地（未连接网盘）';
-  } else if (state.syncStatus === 'syncing') {
-    els.editorMetaRight.textContent = '正在同步至云端…';
-  } else if (state.syncStatus === 'pending' || state.dirty) {
-    els.editorMetaRight.textContent = '已存本地 · 即将同步云端';
-  } else if (state.syncStatus === 'error') {
-    els.editorMetaRight.textContent = '已存本地 · 云端同步失败';
-  } else {
-    els.editorMetaRight.textContent = '已同步至 WebDAV';
-  }
-}
-
-function renderEditor() {
-  const item = getSelectedItem();
-  if (!item) {
-    els.editorEmpty.hidden = false;
-    els.editorWrap.hidden = true;
-    return;
-  }
-
-  els.editorEmpty.hidden = true;
-  els.editorWrap.hidden = false;
-
-  els.toggleTodoBtn.textContent = item.isTodo ? '☐ 待办' : '✎ 笔记';
-  els.toggleTodoBtn.classList.toggle('active', item.isTodo);
-
-  els.toggleDoneBtn.hidden = !item.isTodo;
-  els.toggleDoneBtn.textContent = item.done ? '✓ 已完成' : '○ 未完成';
-  els.toggleDoneBtn.classList.toggle('done-active', item.done);
-
-  els.togglePinBtn.classList.toggle('active', item.pinned);
-  els.togglePinBtn.textContent = item.pinned ? '★ 已置顶' : '☆ 置顶';
-
-  els.togglePreviewBtn.classList.toggle('active', state.previewMode);
-  els.togglePreviewBtn.textContent = state.previewMode ? '编辑' : '预览';
-
-  // Populate group selector
-  const groups = getActiveGroups();
-  els.editorGroupSelect.innerHTML = '';
-  for (const g of groups) {
-    const opt = document.createElement('option');
-    opt.value = g.id;
-    opt.textContent = g.name;
-    if (g.id === item.groupId) opt.selected = true;
-    els.editorGroupSelect.appendChild(opt);
-  }
-
-  if (document.activeElement !== els.editorTitle) {
-    els.editorTitle.value = item.title;
-  }
-  if (document.activeElement !== els.editorContent) {
-    els.editorContent.value = item.content;
-  }
-
-  els.editorContent.hidden = state.previewMode;
-  els.markdownPreview.hidden = !state.previewMode;
-  if (state.previewMode) {
-    els.markdownPreview.innerHTML = renderSafeMarkdown(item.content);
-  }
-
-  renderEditorStatus();
-}
-
-function renderAll() {
-  // Ensure selected item still exists
-  if (state.selectedItemId && !getSelectedItem()) {
-    state.selectedItemId = null;
-  }
-  // On desktop, auto-select first visible item if nothing selected
-  if (!state.selectedItemId && window.innerWidth > 900) {
-    const first = getFilteredItems()[0];
-    if (first) state.selectedItemId = first.id;
-  }
-
-  renderSyncStatus();
-  renderSidebar();
-  renderList();
-  renderEditor();
-}
-
-// ---------- Item & Group Actions ----------
-function selectItem(id, { openMobileEditor = false } = {}) {
-  state.selectedItemId = id;
-  state.previewMode = false;
-  if (openMobileEditor && window.innerWidth <= 900) {
-    els.workspace.classList.add('mobile-editor-open');
-  }
-  renderList();
-  renderEditor();
-}
-
-function createItem({ title = '', content = '', isTodo = state.quickIsTodo } = {}) {
+function createPage(groupId, { title = '', content = '', icon = '📝', tags = [], openInEdit = true } = {}) {
+  const targetGroup = getGroupById(groupId) || getActiveGroups()[0];
   const now = Date.now();
   const item = {
     id: generateId('note'),
-    groupId: getTargetGroupForNewItem(),
-    title: title.trim(),
+    groupId: targetGroup.id,
+    icon,
+    tags,
+    title,
     content,
-    isTodo: Boolean(isTodo),
+    isTodo: false,
     done: false,
-    pinned: state.activeView === 'pinned',
+    pinned: false,
     createdAt: now,
     updatedAt: now,
     deleted: false,
   };
   state.dataset.items.unshift(item);
-  state.selectedItemId = item.id;
-  state.previewMode = false;
-  markLocalChanged();
-
-  if (window.innerWidth <= 900) {
-    els.workspace.classList.add('mobile-editor-open');
+  state.collapsedProjects.delete(targetGroup.id);
+  if (openInEdit && state.docMode === 'read') {
+    state.docMode = window.innerWidth > 1080 ? 'split' : 'edit';
+    saveUiPrefs();
   }
-  renderAll();
+  markLocalChanged();
+  navigate({ type: 'page', itemId: item.id });
+  setTimeout(() => {
+    const titleEl = document.getElementById('doc-title-input');
+    if (titleEl && !title) titleEl.focus();
+  }, 30);
   return item;
 }
 
-function updateSelectedItem(patch, { reRenderList = true } = {}) {
-  const item = getSelectedItem();
+function updateItem(itemId, patch, { skipCanvasRender = false } = {}) {
+  const item = getItemById(itemId);
   if (!item) return;
   Object.assign(item, patch, { updatedAt: Date.now() });
   markLocalChanged();
-  if (reRenderList) {
-    renderSidebar();
-    renderList();
-  }
-  renderEditor();
-}
-
-function toggleItemDone(id) {
-  const item = state.dataset.items.find((it) => it.id === id && !it.deleted);
-  if (!item) return;
-  item.done = !item.done;
-  item.updatedAt = Date.now();
-  markLocalChanged();
   renderSidebar();
-  renderList();
-  if (state.selectedItemId === id) renderEditor();
+  renderTopbar();
+  if (!skipCanvasRender) {
+    renderCanvas();
+  } else {
+    renderOutline(item);
+  }
 }
 
-function deleteSelectedItem() {
-  const item = getSelectedItem();
+function deletePage(itemId) {
+  const item = getItemById(itemId);
   if (!item) return;
-  const snapshot = { ...item };
+  const snap = { ...item };
   item.deleted = true;
   item.updatedAt = Date.now();
-  state.lastDeletedItem = snapshot;
-
-  const remaining = getFilteredItems();
-  state.selectedItemId = window.innerWidth > 900 ? remaining[0]?.id || null : null;
-  els.workspace.classList.remove('mobile-editor-open');
-
   markLocalChanged();
-  renderAll();
 
-  showToast(`已删除「${snapshot.title || '无标题'}」`, {
+  navigate({ type: 'project', groupId: snap.groupId });
+  showToast(`已删除「${snap.title || '无标题页面'}」`, {
     actionLabel: '撤销',
     duration: 5500,
     onAction: () => {
-      const target = state.dataset.items.find((it) => it.id === snapshot.id);
+      const target = state.dataset.items.find((it) => it.id === snap.id);
       if (target) {
         target.deleted = false;
         target.updatedAt = Date.now();
-        state.selectedItemId = target.id;
         markLocalChanged();
-        renderAll();
+        navigate({ type: 'page', itemId: target.id });
       }
     },
   });
 }
 
-function deleteGroup(groupId) {
-  const group = state.dataset.groups.find((g) => g.id === groupId && !g.deleted);
-  if (!group) return;
-  const activeGroups = getActiveGroups();
-  if (activeGroups.length <= 1) return;
+function deleteProject(groupId) {
+  const group = getGroupById(groupId);
+  const active = getActiveGroups();
+  if (!group || active.length <= 1) return;
 
-  const fallback = activeGroups.find((g) => g.id !== groupId && g.id === DEFAULT_GROUP_ID) ||
-    activeGroups.find((g) => g.id !== groupId);
+  const fallback =
+    active.find((g) => g.id !== groupId && g.id === DEFAULT_GROUP_ID) ||
+    active.find((g) => g.id !== groupId);
   const now = Date.now();
 
   for (const item of state.dataset.items) {
@@ -951,55 +647,1335 @@ function deleteGroup(groupId) {
   }
   group.deleted = true;
   group.updatedAt = now;
-
-  if (state.activeView === `group:${groupId}`) {
-    state.activeView = 'all';
-  }
   markLocalChanged();
-  renderAll();
-  showToast(`已删除分组「${group.name}」，条目已移至「${fallback.name}」`);
+
+  if (state.route.type === 'project' && state.route.groupId === groupId) {
+    navigate({ type: 'home' });
+  } else {
+    renderAll();
+  }
+  showToast(`已删除项目「${group.name}」，页面已移入「${fallback.name}」`);
 }
 
-// ---------- Group Modal ----------
-function renderColorPalette() {
-  els.groupColorPalette.innerHTML = '';
+// ---------- Rendering: Sync Status, Sidebar, Topbar, Outline ----------
+function renderSyncStatus() {
+  const ready = isWebDAVReady();
+  els.syncNowBtn.disabled = !ready || state.syncStatus === 'syncing';
+  els.syncNowBtn.classList.toggle('spin', state.syncStatus === 'syncing');
+
+  if (!ready) {
+    els.connectionBtn.dataset.state = 'local';
+    els.connectionText.textContent = '连接 WebDAV · 本地模式';
+    return;
+  }
+
+  const host = isJianguoyunUrl(state.config.baseUrl) ? '坚果云' : 'WebDAV';
+  els.connectionBtn.dataset.state = state.syncStatus;
+
+  if (state.syncStatus === 'syncing') {
+    els.connectionText.textContent = `${host} · 同步中…`;
+  } else if (state.syncStatus === 'pending') {
+    els.connectionText.textContent = `${host} · 待同步`;
+  } else if (state.syncStatus === 'error') {
+    els.connectionText.textContent = `${host} · 同步异常（点击排查）`;
+  } else {
+    const ago = state.syncMeta.lastSyncedAt ? formatRelativeTime(state.syncMeta.lastSyncedAt) : '已连接';
+    els.connectionText.textContent = `${host} · ${ago}`;
+  }
+}
+
+function renderSidebar() {
+  const activeItems = getActiveItems();
+  const openTasks = countAllOpenTasks();
+  const starredCount = activeItems.filter((i) => i.pinned).length;
+
+  const views = [
+    { type: 'home', icon: '⌂', label: '工作台总览', count: activeItems.length },
+    { type: 'tasks', icon: '☑', label: '全部待办', count: openTasks },
+    { type: 'starred', icon: '★', label: '星标收藏', count: starredCount },
+  ];
+
+  els.workspaceViews.innerHTML = '';
+  for (const v of views) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `nav-row${state.route.type === v.type ? ' active' : ''}`;
+    btn.innerHTML = `<span aria-hidden="true">${v.icon}</span><span class="nav-row-label"></span><span class="nav-badge">${v.count}</span>`;
+    btn.querySelector('.nav-row-label').textContent = v.label;
+    btn.addEventListener('click', () => navigate({ type: v.type }));
+    els.workspaceViews.appendChild(btn);
+  }
+
+  const groups = getActiveGroups();
+  els.projectTree.innerHTML = '';
+
+  for (const group of groups) {
+    const items = getItemsInGroup(group.id);
+    const collapsed = state.collapsedProjects.has(group.id);
+
+    const wrap = document.createElement('div');
+    wrap.className = 'tree-project';
+
+    const row = document.createElement('div');
+    const isActiveProject = state.route.type === 'project' && state.route.groupId === group.id;
+    row.className = `tree-project-row${isActiveProject ? ' active' : ''}`;
+
+    const chev = document.createElement('button');
+    chev.type = 'button';
+    chev.className = 'tree-chevron';
+    chev.setAttribute('aria-label', collapsed ? '展开项目' : '折叠项目');
+    chev.textContent = collapsed ? '▸' : '▾';
+    chev.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.collapsedProjects.has(group.id)) state.collapsedProjects.delete(group.id);
+      else state.collapsedProjects.add(group.id);
+      saveUiPrefs();
+      renderSidebar();
+    });
+    row.appendChild(chev);
+
+    const projBtn = document.createElement('button');
+    projBtn.type = 'button';
+    projBtn.className = 'tree-project-btn';
+    projBtn.innerHTML = `<span class="project-dot"></span><span class="nav-row-label"></span><span class="nav-badge">${items.length}</span>`;
+    projBtn.querySelector('.project-dot').style.backgroundColor = group.color;
+    projBtn.querySelector('.nav-row-label').textContent = group.name;
+    projBtn.addEventListener('click', () => navigate({ type: 'project', groupId: group.id }));
+    row.appendChild(projBtn);
+
+    const actions = document.createElement('div');
+    actions.className = 'tree-actions';
+
+    const addPageBtn = document.createElement('button');
+    addPageBtn.type = 'button';
+    addPageBtn.className = 'tree-action-btn';
+    addPageBtn.title = `在「${group.name}」下新建页面`;
+    addPageBtn.textContent = '+';
+    addPageBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      createPage(group.id);
+    });
+    actions.appendChild(addPageBtn);
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'tree-action-btn';
+    editBtn.title = '编辑项目';
+    editBtn.textContent = '✎';
+    editBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openProjectModal(group);
+    });
+    actions.appendChild(editBtn);
+
+    if (groups.length > 1 && group.id !== DEFAULT_GROUP_ID) {
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'tree-action-btn danger';
+      delBtn.title = '删除项目';
+      delBtn.textContent = '×';
+      delBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteProject(group.id);
+      });
+      actions.appendChild(delBtn);
+    }
+
+    row.appendChild(actions);
+    wrap.appendChild(row);
+
+    if (!collapsed) {
+      const children = document.createElement('div');
+      children.className = 'tree-children';
+      if (items.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'tree-empty-hint';
+        empty.textContent = '暂无页面，点 + 新建';
+        children.appendChild(empty);
+      } else {
+        for (const item of items) {
+          const pBtn = document.createElement('button');
+          pBtn.type = 'button';
+          const isCurrent = state.route.type === 'page' && state.route.itemId === item.id;
+          pBtn.className = `tree-page-btn${isCurrent ? ' active' : ''}`;
+          pBtn.innerHTML = `<span class="tree-page-icon"></span><span class="tree-page-title"></span>`;
+          pBtn.querySelector('.tree-page-icon').textContent = getPageIcon(item);
+          pBtn.querySelector('.tree-page-title').textContent = item.title.trim() || '无标题页面';
+          pBtn.addEventListener('click', () => navigate({ type: 'page', itemId: item.id }));
+          children.appendChild(pBtn);
+        }
+      }
+      wrap.appendChild(children);
+    }
+
+    els.projectTree.appendChild(wrap);
+  }
+}
+
+function renderTopbar() {
+  els.breadcrumbs.innerHTML = '';
+  const isPage = state.route.type === 'page';
+  const item = isPage ? getItemById(state.route.itemId) : null;
+
+  els.modeSwitch.hidden = !item;
+  els.docPinBtn.hidden = !item;
+  els.docDeleteBtn.hidden = !item;
+  els.outlineToggleBtn.hidden = !item;
+
+  if (state.route.type === 'home') {
+    els.breadcrumbs.innerHTML = '<span class="crumb-current">工作台总览</span>';
+  } else if (state.route.type === 'tasks') {
+    els.breadcrumbs.innerHTML = '<span class="crumb-current">全部待办汇总</span>';
+  } else if (state.route.type === 'starred') {
+    els.breadcrumbs.innerHTML = '<span class="crumb-current">星标收藏</span>';
+  } else if (state.route.type === 'project') {
+    const g = getGroupById(state.route.groupId);
+    const span = document.createElement('span');
+    span.className = 'crumb-current';
+    span.textContent = g ? g.name : '项目';
+    els.breadcrumbs.appendChild(span);
+  } else if (item) {
+    const g = getGroupById(item.groupId);
+    if (g) {
+      const gBtn = document.createElement('button');
+      gBtn.type = 'button';
+      gBtn.className = 'crumb-btn';
+      gBtn.textContent = g.name;
+      gBtn.addEventListener('click', () => navigate({ type: 'project', groupId: g.id }));
+      els.breadcrumbs.appendChild(gBtn);
+
+      const sep = document.createElement('span');
+      sep.className = 'crumb-sep';
+      sep.textContent = '/';
+      els.breadcrumbs.appendChild(sep);
+    }
+
+    const cur = document.createElement('span');
+    cur.className = 'crumb-current';
+    cur.textContent = `${getPageIcon(item)} ${item.title.trim() || '无标题页面'}`;
+    els.breadcrumbs.appendChild(cur);
+
+    for (const btn of els.modeBtns) {
+      btn.classList.toggle('active', btn.dataset.mode === state.docMode);
+    }
+    els.docPinBtn.textContent = item.pinned ? '★' : '☆';
+    els.docPinBtn.classList.toggle('active', item.pinned);
+    els.outlineToggleBtn.classList.toggle('active', state.showOutline);
+  }
+}
+
+function renderOutline(item) {
+  if (!item || !state.showOutline || state.route.type !== 'page') {
+    els.outlinePane.hidden = true;
+    return;
+  }
+  els.outlinePane.hidden = false;
+  const headings = extractOutline(item.content);
+  els.outlineList.innerHTML = '';
+
+  if (headings.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'outline-empty';
+    empty.textContent = '使用 # / ## 标题即可自动生成文档大纲。';
+    els.outlineList.appendChild(empty);
+    return;
+  }
+
+  for (const h of headings) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `outline-item level-${h.level}`;
+    btn.textContent = h.text;
+    btn.title = h.text;
+    btn.addEventListener('click', () => {
+      const target = document.getElementById(h.id);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        // In edit mode, jump textarea cursor to heading line
+        const ta = document.getElementById('doc-textarea');
+        if (ta) {
+          const lines = ta.value.split('\n');
+          let offset = 0;
+          for (let i = 0; i < h.lineIndex && i < lines.length; i += 1) {
+            offset += lines[i].length + 1;
+          }
+          ta.focus();
+          ta.setSelectionRange(offset, offset);
+        }
+      }
+    });
+    els.outlineList.appendChild(btn);
+  }
+}
+
+// ---------- Rendering: Main Canvas Views ----------
+function buildPageCard(item, { showGroup = false } = {}) {
+  const card = document.createElement('article');
+  card.className = 'page-card';
+  const group = getGroupById(item.groupId);
+  const stats = getItemTaskStats(item);
+  const snippet = plainSnippet(item.content);
+
+  const head = document.createElement('div');
+  head.className = 'page-card-head';
+  head.innerHTML = `<span class="page-card-icon"></span><div class="page-card-title"></div>`;
+  head.querySelector('.page-card-icon').textContent = getPageIcon(item);
+  head.querySelector('.page-card-title').textContent = item.title.trim() || '无标题页面';
+  if (item.pinned) {
+    const star = document.createElement('span');
+    star.style.color = '#eab308';
+    star.textContent = '★';
+    head.appendChild(star);
+  }
+  card.appendChild(head);
+
+  if (snippet) {
+    const snip = document.createElement('div');
+    snip.className = 'page-card-snippet';
+    snip.textContent = snippet;
+    card.appendChild(snip);
+  }
+
+  const meta = document.createElement('div');
+  meta.className = 'page-card-meta';
+  if (showGroup && group) {
+    const gTag = document.createElement('span');
+    gTag.className = 'tag-chip';
+    gTag.innerHTML = `<span class="project-dot" style="width:6px;height:6px;background:${group.color}"></span><span></span>`;
+    gTag.querySelector('span:last-child').textContent = group.name;
+    meta.appendChild(gTag);
+  }
+  for (const tag of (item.tags || []).slice(0, 3)) {
+    const tEl = document.createElement('span');
+    tEl.className = 'tag-chip';
+    tEl.textContent = `#${tag}`;
+    meta.appendChild(tEl);
+  }
+  if (stats.total > 0) {
+    const pEl = document.createElement('span');
+    pEl.className = 'progress-pill';
+    pEl.textContent = `✓ ${stats.done}/${stats.total}`;
+    meta.appendChild(pEl);
+  }
+  const time = document.createElement('span');
+  time.style.marginLeft = 'auto';
+  time.textContent = formatRelativeTime(item.updatedAt);
+  meta.appendChild(time);
+
+  card.appendChild(meta);
+  card.addEventListener('click', () => navigate({ type: 'page', itemId: item.id }));
+  return card;
+}
+
+function renderHomeView() {
+  const groups = getActiveGroups();
+  const items = getActiveItems().sort((a, b) => b.updatedAt - a.updatedAt);
+  const openTasks = countAllOpenTasks();
+
+  const container = document.createElement('div');
+  container.className = 'view-container';
+
+  const hero = document.createElement('div');
+  hero.className = 'view-hero';
+  hero.innerHTML = `
+    <div>
+      <h1>工作台总览</h1>
+      <p class="view-hero-sub">${groups.length} 个项目 · ${items.length} 篇笔记 · ${openTasks} 项未完成待办</p>
+    </div>
+    <div class="view-hero-actions">
+      <button class="secondary-btn" id="home-new-proj-btn" type="button">+ 新建项目</button>
+      <button class="primary-btn" id="home-new-page-btn" type="button">+ 新建页面</button>
+    </div>
+  `;
+  container.appendChild(hero);
+
+  // Projects grid
+  const projLabel = document.createElement('div');
+  projLabel.className = 'section-label';
+  projLabel.textContent = '项目空间';
+  container.appendChild(projLabel);
+
+  const projGrid = document.createElement('div');
+  projGrid.className = 'card-grid';
+  for (const g of groups) {
+    const gItems = getItemsInGroup(g.id);
+    let total = 0;
+    let done = 0;
+    for (const it of gItems) {
+      const s = getItemTaskStats(it);
+      total += s.total;
+      done += s.done;
+    }
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+
+    const card = document.createElement('article');
+    card.className = 'page-card';
+    card.innerHTML = `
+      <div class="page-card-head">
+        <span class="project-dot" style="width:11px;height:11px;margin-top:5px;background:${g.color}"></span>
+        <div class="page-card-title"></div>
+      </div>
+      <div class="page-card-snippet">${gItems.length} 篇笔记${total > 0 ? ` · 待办完成 ${done}/${total} (${pct}%)` : ''}</div>
+      ${total > 0 ? `<div class="progress-bar"><div class="progress-bar-fill" style="width:${pct}%"></div></div>` : ''}
+    `;
+    card.querySelector('.page-card-title').textContent = g.name;
+    card.addEventListener('click', () => navigate({ type: 'project', groupId: g.id }));
+    projGrid.appendChild(card);
+  }
+  container.appendChild(projGrid);
+
+  // Recent pages
+  const recentLabel = document.createElement('div');
+  recentLabel.className = 'section-label';
+  recentLabel.textContent = '最近更新';
+  container.appendChild(recentLabel);
+
+  if (items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-box';
+    empty.textContent = '还没有笔记页面，点击右上角「+ 新建页面」开始记录。';
+    container.appendChild(empty);
+  } else {
+    const grid = document.createElement('div');
+    grid.className = 'card-grid';
+    for (const it of items.slice(0, 9)) {
+      grid.appendChild(buildPageCard(it, { showGroup: true }));
+    }
+    container.appendChild(grid);
+  }
+
+  els.canvasScroll.innerHTML = '';
+  els.canvasScroll.appendChild(container);
+
+  document.getElementById('home-new-proj-btn').addEventListener('click', () => openProjectModal(null));
+  document.getElementById('home-new-page-btn').addEventListener('click', () => {
+    const preferred = groups.find((g) => g.name.toLowerCase() === 'llm') || groups[0];
+    createPage(preferred.id);
+  });
+}
+
+function renderProjectView(groupId) {
+  const group = getGroupById(groupId);
+  if (!group) {
+    navigate({ type: 'home' });
+    return;
+  }
+
+  const allItems = getItemsInGroup(group.id);
+  let totalTasks = 0;
+  let doneTasks = 0;
+  const tagSet = new Set();
+  for (const it of allItems) {
+    const s = getItemTaskStats(it);
+    totalTasks += s.total;
+    doneTasks += s.done;
+    for (const t of it.tags || []) tagSet.add(t);
+  }
+
+  const items = state.projectTagFilter
+    ? allItems.filter((it) => (it.tags || []).includes(state.projectTagFilter))
+    : allItems;
+
+  const container = document.createElement('div');
+  container.className = 'view-container';
+
+  const hero = document.createElement('div');
+  hero.className = 'view-hero';
+  hero.innerHTML = `
+    <div>
+      <div class="view-hero-title">
+        <span class="view-hero-dot" style="background:${group.color}"></span>
+        <h1 id="proj-hero-name"></h1>
+      </div>
+      <p class="view-hero-sub">${allItems.length} 篇页面${
+        totalTasks > 0 ? ` · 清单进度 ${doneTasks}/${totalTasks}` : ''
+      }</p>
+    </div>
+    <div class="view-hero-actions">
+      <button class="secondary-btn" id="proj-edit-btn" type="button">编辑项目</button>
+      <button class="secondary-btn" id="proj-new-plan-btn" type="button">+ 新建计划模板</button>
+      <button class="primary-btn" id="proj-new-page-btn" type="button">+ 新建页面</button>
+    </div>
+  `;
+  hero.querySelector('#proj-hero-name').textContent = group.name;
+  container.appendChild(hero);
+
+  // Tag filter pills if tags exist
+  if (tagSet.size > 0) {
+    const tagRow = document.createElement('div');
+    tagRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px;';
+    const allChip = document.createElement('button');
+    allChip.type = 'button';
+    allChip.className = `secondary-btn`;
+    allChip.style.height = '28px';
+    allChip.style.fontSize = '0.78rem';
+    allChip.style.borderColor = !state.projectTagFilter ? 'var(--accent)' : '';
+    allChip.textContent = '全部标签';
+    allChip.addEventListener('click', () => {
+      state.projectTagFilter = '';
+      renderCanvas();
+    });
+    tagRow.appendChild(allChip);
+
+    for (const tag of tagSet) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'secondary-btn';
+      chip.style.height = '28px';
+      chip.style.fontSize = '0.78rem';
+      if (state.projectTagFilter === tag) {
+        chip.style.borderColor = 'var(--accent)';
+        chip.style.color = 'var(--accent)';
+      }
+      chip.textContent = `#${tag}`;
+      chip.addEventListener('click', () => {
+        state.projectTagFilter = state.projectTagFilter === tag ? '' : tag;
+        renderCanvas();
+      });
+      tagRow.appendChild(chip);
+    }
+    container.appendChild(tagRow);
+  }
+
+  if (items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-box';
+    empty.textContent = '该项目下还没有页面，点击右上角「+ 新建页面」或「+ 新建计划模板」。';
+    container.appendChild(empty);
+  } else {
+    const grid = document.createElement('div');
+    grid.className = 'card-grid';
+    for (const it of items) {
+      grid.appendChild(buildPageCard(it));
+    }
+    container.appendChild(grid);
+  }
+
+  els.canvasScroll.innerHTML = '';
+  els.canvasScroll.appendChild(container);
+
+  document.getElementById('proj-edit-btn').addEventListener('click', () => openProjectModal(group));
+  document.getElementById('proj-new-page-btn').addEventListener('click', () => createPage(group.id));
+  document.getElementById('proj-new-plan-btn').addEventListener('click', () => {
+    createPage(group.id, {
+      icon: '🧭',
+      title: `${group.name} 阶段计划`,
+      tags: ['计划'],
+      content: PLAN_TEMPLATE,
+    });
+  });
+}
+
+function renderStarredView() {
+  const items = getActiveItems()
+    .filter((i) => i.pinned)
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+
+  const container = document.createElement('div');
+  container.className = 'view-container';
+  container.innerHTML = `
+    <div class="view-hero">
+      <div>
+        <h1>★ 星标收藏</h1>
+        <p class="view-hero-sub">置顶的重要计划与常用参考页面（${items.length} 篇）</p>
+      </div>
+    </div>
+  `;
+
+  if (items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-box';
+    empty.textContent = '还没有收藏页面，打开任意页面点击右上角「☆」即可置顶收藏。';
+    container.appendChild(empty);
+  } else {
+    const grid = document.createElement('div');
+    grid.className = 'card-grid';
+    for (const it of items) grid.appendChild(buildPageCard(it, { showGroup: true }));
+    container.appendChild(grid);
+  }
+
+  els.canvasScroll.innerHTML = '';
+  els.canvasScroll.appendChild(container);
+}
+
+function renderTasksView() {
+  const items = getActiveItems().sort((a, b) => b.updatedAt - a.updatedAt);
+  const groupsWithTasks = [];
+  let totalAll = 0;
+  let openAll = 0;
+
+  for (const item of items) {
+    const md = extractChecklistTasks(item.content);
+    const entries = [];
+    if (md.total > 0) {
+      for (const t of md.tasks) {
+        totalAll += 1;
+        if (!t.checked) openAll += 1;
+        if (state.taskFilter === 'open' && t.checked) continue;
+        if (state.taskFilter === 'done' && !t.checked) continue;
+        entries.push({ kind: 'md', lineIndex: t.lineIndex, checked: t.checked, text: t.text });
+      }
+    } else if (item.isTodo) {
+      totalAll += 1;
+      if (!item.done) openAll += 1;
+      if (state.taskFilter === 'open' && item.done) continue;
+      if (state.taskFilter === 'done' && !item.done) continue;
+      entries.push({ kind: 'legacy', checked: item.done, text: item.title || '无标题待办' });
+    }
+    if (entries.length > 0) {
+      groupsWithTasks.push({ item, group: getGroupById(item.groupId), entries });
+    }
+  }
+
+  const container = document.createElement('div');
+  container.className = 'view-container';
+
+  const hero = document.createElement('div');
+  hero.className = 'view-hero';
+  hero.innerHTML = `
+    <div>
+      <h1>☑ 全部待办汇总</h1>
+      <p class="view-hero-sub">自动聚合所有笔记中的 <code>- [ ]</code> 清单任务 · 待完成 ${openAll} / 总计 ${totalAll}</p>
+    </div>
+    <div class="mode-switch">
+      <button class="mode-btn${state.taskFilter === 'open' ? ' active' : ''}" type="button" data-tf="open">待完成</button>
+      <button class="mode-btn${state.taskFilter === 'all' ? ' active' : ''}" type="button" data-tf="all">全部</button>
+      <button class="mode-btn${state.taskFilter === 'done' ? ' active' : ''}" type="button" data-tf="done">已完成</button>
+    </div>
+  `;
+  for (const btn of hero.querySelectorAll('[data-tf]')) {
+    btn.addEventListener('click', () => {
+      state.taskFilter = btn.dataset.tf;
+      renderCanvas();
+    });
+  }
+  container.appendChild(hero);
+
+  if (groupsWithTasks.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-box';
+    empty.textContent =
+      state.taskFilter === 'open'
+        ? '太棒了，当前没有未完成的待办项！'
+        : '在任意笔记正文中使用「- [ ] 任务内容」即可自动汇总到这里。';
+    container.appendChild(empty);
+  } else {
+    for (const block of groupsWithTasks) {
+      const card = document.createElement('div');
+      card.className = 'task-group-card';
+
+      const head = document.createElement('div');
+      head.className = 'task-group-head';
+      const linkBtn = document.createElement('button');
+      linkBtn.type = 'button';
+      linkBtn.className = 'task-group-link';
+      linkBtn.textContent = `${getPageIcon(block.item)} ${block.item.title || '无标题页面'}`;
+      linkBtn.addEventListener('click', () => navigate({ type: 'page', itemId: block.item.id }));
+      head.appendChild(linkBtn);
+
+      if (block.group) {
+        const gBadge = document.createElement('span');
+        gBadge.className = 'tag-chip';
+        gBadge.innerHTML = `<span class="project-dot" style="width:6px;height:6px;background:${block.group.color}"></span><span></span>`;
+        gBadge.querySelector('span:last-child').textContent = block.group.name;
+        head.appendChild(gBadge);
+      }
+      card.appendChild(head);
+
+      for (const entry of block.entries) {
+        const row = document.createElement('div');
+        row.className = `agg-task-row${entry.checked ? ' is-checked' : ''}`;
+        const chk = document.createElement('button');
+        chk.type = 'button';
+        chk.className = 'md-check-btn';
+        chk.textContent = entry.checked ? '✓' : '';
+        chk.addEventListener('click', () => {
+          if (entry.kind === 'md') {
+            const nextMd = toggleChecklistLine(block.item.content, entry.lineIndex);
+            updateItem(block.item.id, { content: nextMd });
+          } else {
+            updateItem(block.item.id, { done: !block.item.done });
+          }
+        });
+
+        const txt = document.createElement('div');
+        txt.className = 'agg-task-text';
+        txt.innerHTML = renderInlineMarkdown(escapeHtml(entry.text));
+
+        row.append(chk, txt);
+        card.appendChild(row);
+      }
+      container.appendChild(card);
+    }
+  }
+
+  els.canvasScroll.innerHTML = '';
+  els.canvasScroll.appendChild(container);
+}
+
+// ---------- Document Page View (Notion Header + Obsidian Editor/Reader) ----------
+function buildDocHeaderElement(item) {
+  const header = document.createElement('div');
+  header.className = 'doc-header';
+
+  const titleRow = document.createElement('div');
+  titleRow.className = 'doc-title-row';
+
+  const iconBtn = document.createElement('button');
+  iconBtn.type = 'button';
+  iconBtn.className = 'page-icon-btn';
+  iconBtn.title = '更换页面图标';
+  iconBtn.textContent = getPageIcon(item);
+
+  const iconPopover = document.createElement('div');
+  iconPopover.className = 'icon-popover';
+  iconPopover.hidden = true;
+  for (const emoji of PAGE_ICONS) {
+    const opt = document.createElement('button');
+    opt.type = 'button';
+    opt.className = 'icon-option';
+    opt.textContent = emoji;
+    opt.addEventListener('click', (e) => {
+      e.stopPropagation();
+      iconPopover.hidden = true;
+      iconBtn.textContent = emoji;
+      updateItem(item.id, { icon: emoji }, { skipCanvasRender: true });
+    });
+    iconPopover.appendChild(opt);
+  }
+  iconBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willOpen = iconPopover.hidden;
+    iconPopover.hidden = !willOpen;
+    if (willOpen) {
+      document.addEventListener(
+        'click',
+        () => {
+          iconPopover.hidden = true;
+        },
+        { once: true }
+      );
+    }
+  });
+
+  const titleInput = document.createElement('input');
+  titleInput.id = 'doc-title-input';
+  titleInput.className = 'doc-title-input';
+  titleInput.type = 'text';
+  titleInput.placeholder = '无标题页面';
+  titleInput.value = item.title;
+  titleInput.addEventListener('input', (e) => {
+    updateItem(item.id, { title: e.target.value }, { skipCanvasRender: true });
+  });
+  titleInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (state.docMode === 'read') {
+        state.docMode = 'edit';
+        saveUiPrefs();
+        renderAll();
+      }
+      setTimeout(() => document.getElementById('doc-textarea')?.focus(), 20);
+    }
+  });
+
+  titleRow.append(iconBtn, iconPopover, titleInput);
+  header.appendChild(titleRow);
+
+  // Notion Property Grid
+  const props = document.createElement('div');
+  props.className = 'doc-props';
+
+  // Row 1: Project
+  const rowProj = document.createElement('div');
+  rowProj.className = 'prop-row';
+  rowProj.innerHTML = '<span class="prop-key">所属项目</span><div class="prop-val"></div>';
+  const select = document.createElement('select');
+  select.className = 'prop-select';
+  select.setAttribute('aria-label', '所属项目');
+  for (const g of getActiveGroups()) {
+    const opt = document.createElement('option');
+    opt.value = g.id;
+    opt.textContent = g.name;
+    if (g.id === item.groupId) opt.selected = true;
+    select.appendChild(opt);
+  }
+  select.addEventListener('change', (e) => {
+    state.collapsedProjects.delete(e.target.value);
+    updateItem(item.id, { groupId: e.target.value }, { skipCanvasRender: true });
+  });
+  rowProj.querySelector('.prop-val').appendChild(select);
+  props.appendChild(rowProj);
+
+  // Row 2: Tags
+  const rowTags = document.createElement('div');
+  rowTags.className = 'prop-row';
+  rowTags.innerHTML = '<span class="prop-key">标签</span><div class="prop-val" id="doc-tags-wrap"></div>';
+  const tagsWrap = rowTags.querySelector('#doc-tags-wrap');
+
+  const renderTagsInner = () => {
+    tagsWrap.innerHTML = '';
+    for (const tag of item.tags || []) {
+      const chip = document.createElement('span');
+      chip.className = 'tag-removable';
+      chip.innerHTML = '<span></span><button type="button" class="tag-remove-btn" aria-label="移除标签">×</button>';
+      chip.querySelector('span').textContent = `#${tag}`;
+      chip.querySelector('.tag-remove-btn').addEventListener('click', () => {
+        const nextTags = (item.tags || []).filter((t) => t !== tag);
+        updateItem(item.id, { tags: nextTags }, { skipCanvasRender: true });
+        renderTagsInner();
+      });
+      tagsWrap.appendChild(chip);
+    }
+
+    const addInput = document.createElement('input');
+    addInput.type = 'text';
+    addInput.className = 'tag-add-input';
+    addInput.placeholder = '+ 添加标签';
+    addInput.maxLength = 24;
+    addInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const val = addInput.value.trim().replace(/^#/, '');
+        if (val && !(item.tags || []).includes(val)) {
+          const nextTags = [...(item.tags || []), val];
+          updateItem(item.id, { tags: nextTags }, { skipCanvasRender: true });
+          renderTagsInner();
+        } else {
+          addInput.value = '';
+        }
+      }
+    });
+    tagsWrap.appendChild(addInput);
+  };
+  renderTagsInner();
+  props.appendChild(rowTags);
+
+  // Row 3: Progress & Updated
+  const stats = getItemTaskStats(item);
+  const rowMeta = document.createElement('div');
+  rowMeta.className = 'prop-row';
+  rowMeta.innerHTML = '<span class="prop-key">状态信息</span><div class="prop-val" id="doc-meta-prop"></div>';
+  const metaVal = rowMeta.querySelector('#doc-meta-prop');
+  if (stats.total > 0) {
+    const p = document.createElement('span');
+    p.className = 'progress-pill';
+    p.id = 'doc-progress-pill';
+    p.textContent = `✓ 清单 ${stats.done}/${stats.total}`;
+    metaVal.appendChild(p);
+  }
+  const timeEl = document.createElement('span');
+  timeEl.style.color = 'var(--text-muted)';
+  timeEl.style.fontSize = '0.8rem';
+  timeEl.textContent = `更新于 ${formatRelativeTime(item.updatedAt)} · ${item.content.length} 字`;
+  metaVal.appendChild(timeEl);
+  props.appendChild(rowMeta);
+
+  header.appendChild(props);
+
+  return header;
+}
+
+function attachInteractiveChecklistHandler(articleEl, item, onUpdated = null) {
+  articleEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-task-line]');
+    if (!btn) return;
+    e.stopPropagation();
+    const lineIdx = Number(btn.dataset.taskLine);
+    const nextContent = toggleChecklistLine(item.content, lineIdx);
+    if (nextContent !== item.content) {
+      updateItem(item.id, { content: nextContent }, { skipCanvasRender: Boolean(onUpdated) });
+      if (onUpdated) onUpdated(nextContent);
+    }
+  });
+}
+
+function buildEditorBlock(item, { livePreviewEl = null } = {}) {
+  const wrap = document.createElement('div');
+  wrap.className = 'editor-container';
+
+  const bar = document.createElement('div');
+  bar.className = 'format-bar';
+  const tools = [
+    { label: 'H1', action: () => insertLinePrefix(ta, '# ') },
+    { label: 'H2', action: () => insertLinePrefix(ta, '## ') },
+    { label: 'H3', action: () => insertLinePrefix(ta, '### ') },
+    { sep: true },
+    { label: 'B', action: () => wrapSelection(ta, '**', '**') },
+    { label: 'I', action: () => wrapSelection(ta, '*', '*') },
+    { label: '`代码`', action: () => wrapSelection(ta, '`', '`') },
+    { sep: true },
+    { label: '☑ 清单', action: () => insertLinePrefix(ta, '- [ ] ') },
+    { label: '• 列表', action: () => insertLinePrefix(ta, '- ') },
+    { label: '❝ 引用', action: () => insertLinePrefix(ta, '> ') },
+    { label: '🧭 计划模板', action: () => insertBlockText(ta, PLAN_TEMPLATE) },
+  ];
+
+  const ta = document.createElement('textarea');
+  ta.id = 'doc-textarea';
+  ta.className = 'doc-textarea';
+  ta.placeholder = '输入正文内容…（支持 Markdown，输入 / 呼出命令菜单，回车自动续写待办清单）';
+  ta.value = item.content;
+
+  for (const t of tools) {
+    if (t.sep) {
+      const sep = document.createElement('span');
+      sep.className = 'fmt-divider';
+      bar.appendChild(sep);
+    } else {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'fmt-btn';
+      btn.textContent = t.label;
+      btn.addEventListener('click', () => t.action());
+      bar.appendChild(btn);
+    }
+  }
+  const hint = document.createElement('span');
+  hint.className = 'fmt-hint';
+  hint.textContent = '输入 / 呼出命令 · Tab 缩进';
+  bar.appendChild(hint);
+
+  const syncFromTextarea = () => {
+    updateItem(item.id, { content: ta.value }, { skipCanvasRender: true });
+    if (livePreviewEl) {
+      livePreviewEl.innerHTML = renderSafeMarkdown(ta.value);
+    }
+    const pill = document.getElementById('doc-progress-pill');
+    const st = getItemTaskStats(item);
+    if (pill && st.total > 0) {
+      pill.textContent = `✓ 清单 ${st.done}/${st.total}`;
+    }
+    if (!livePreviewEl) autoSizeTextarea(ta);
+  };
+
+  ta.addEventListener('input', () => {
+    syncFromTextarea();
+    maybeTriggerSlashMenu(ta);
+  });
+
+  ta.addEventListener('keydown', (e) => {
+    if (state.slashOpen) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        state.slashIndex = (state.slashIndex + 1) % SLASH_COMMANDS.length;
+        renderSlashMenu();
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        state.slashIndex = (state.slashIndex - 1 + SLASH_COMMANDS.length) % SLASH_COMMANDS.length;
+        renderSlashMenu();
+        return;
+      }
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        applySlashCommand(SLASH_COMMANDS[state.slashIndex]);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeSlashMenu();
+        return;
+      }
+    }
+
+    // Obsidian-style Tab indentation
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const start = ta.selectionStart;
+      const end = ta.selectionEnd;
+      const val = ta.value;
+      const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+      if (e.shiftKey) {
+        if (val.slice(lineStart, lineStart + 2) === '  ') {
+          ta.value = val.slice(0, lineStart) + val.slice(lineStart + 2);
+          ta.setSelectionRange(Math.max(lineStart, start - 2), Math.max(lineStart, end - 2));
+          syncFromTextarea();
+        }
+      } else {
+        ta.value = val.slice(0, start) + '  ' + val.slice(end);
+        ta.setSelectionRange(start + 2, start + 2);
+        syncFromTextarea();
+      }
+      return;
+    }
+
+    // Obsidian-style Enter auto-continuation for checklists & lists
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      const pos = ta.selectionStart;
+      if (pos === ta.selectionEnd) {
+        const val = ta.value;
+        const lineStart = val.lastIndexOf('\n', pos - 1) + 1;
+        const currentLine = val.slice(lineStart, pos);
+
+        const taskMatch = currentLine.match(/^(\s*[-*+]\s+)\[[ xX]\]\s+(.*)$/);
+        if (taskMatch) {
+          e.preventDefault();
+          if (!taskMatch[2].trim()) {
+            // Empty checklist line -> exit list cleanly
+            ta.value = val.slice(0, lineStart) + val.slice(pos);
+            ta.setSelectionRange(lineStart, lineStart);
+          } else {
+            const insert = `\n${taskMatch[1]}[ ] `;
+            ta.value = val.slice(0, pos) + insert + val.slice(pos);
+            ta.setSelectionRange(pos + insert.length, pos + insert.length);
+          }
+          syncFromTextarea();
+          return;
+        }
+
+        const bulletMatch = currentLine.match(/^(\s*[-*+]\s+)(.*)$/);
+        if (bulletMatch) {
+          e.preventDefault();
+          if (!bulletMatch[2].trim()) {
+            ta.value = val.slice(0, lineStart) + val.slice(pos);
+            ta.setSelectionRange(lineStart, lineStart);
+          } else {
+            const insert = `\n${bulletMatch[1]}`;
+            ta.value = val.slice(0, pos) + insert + val.slice(pos);
+            ta.setSelectionRange(pos + insert.length, pos + insert.length);
+          }
+          syncFromTextarea();
+          return;
+        }
+
+        const numMatch = currentLine.match(/^(\s*)(\d+)\.\s+(.*)$/);
+        if (numMatch) {
+          e.preventDefault();
+          if (!numMatch[3].trim()) {
+            ta.value = val.slice(0, lineStart) + val.slice(pos);
+            ta.setSelectionRange(lineStart, lineStart);
+          } else {
+            const insert = `\n${numMatch[1]}${Number(numMatch[2]) + 1}. `;
+            ta.value = val.slice(0, pos) + insert + val.slice(pos);
+            ta.setSelectionRange(pos + insert.length, pos + insert.length);
+          }
+          syncFromTextarea();
+        }
+      }
+    }
+  });
+
+  wrap.append(bar, ta);
+  if (!livePreviewEl) {
+    setTimeout(() => autoSizeTextarea(ta), 0);
+  }
+  return { wrap, textarea: ta };
+}
+
+function autoSizeTextarea(ta) {
+  ta.style.height = 'auto';
+  ta.style.height = `${Math.max(ta.scrollHeight + 40, window.innerHeight * 0.52)}px`;
+}
+
+function insertLinePrefix(ta, prefix) {
+  const pos = ta.selectionStart;
+  const val = ta.value;
+  const lineStart = val.lastIndexOf('\n', pos - 1) + 1;
+  ta.value = val.slice(0, lineStart) + prefix + val.slice(lineStart);
+  ta.focus();
+  ta.setSelectionRange(pos + prefix.length, pos + prefix.length);
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function wrapSelection(ta, before, after) {
+  const start = ta.selectionStart;
+  const end = ta.selectionEnd;
+  const selected = ta.value.slice(start, end) || '文本';
+  ta.value = ta.value.slice(0, start) + before + selected + after + ta.value.slice(end);
+  ta.focus();
+  ta.setSelectionRange(start + before.length, start + before.length + selected.length);
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function insertBlockText(ta, block) {
+  const pos = ta.selectionStart;
+  const val = ta.value;
+  const prefix = pos > 0 && val[pos - 1] !== '\n' ? '\n\n' : '';
+  ta.value = val.slice(0, pos) + prefix + block + '\n' + val.slice(pos);
+  ta.focus();
+  const nextPos = pos + prefix.length + block.length + 1;
+  ta.setSelectionRange(nextPos, nextPos);
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function maybeTriggerSlashMenu(ta) {
+  const pos = ta.selectionStart;
+  const val = ta.value;
+  const lineStart = val.lastIndexOf('\n', pos - 1) + 1;
+  const lineBefore = val.slice(lineStart, pos);
+  if (lineBefore === '/') {
+    state.slashOpen = true;
+    state.slashIndex = 0;
+    state.slashAnchorPos = pos - 1;
+    state.slashTextarea = ta;
+    const rect = ta.getBoundingClientRect();
+    els.slashMenu.style.left = `${Math.min(rect.left + 20, window.innerWidth - 268)}px`;
+    els.slashMenu.style.top = `${Math.min(rect.top + 48, window.innerHeight - 360)}px`;
+    renderSlashMenu();
+    els.slashMenu.hidden = false;
+  } else if (state.slashOpen) {
+    closeSlashMenu();
+  }
+}
+
+function renderSlashMenu() {
+  els.slashMenu.innerHTML = '';
+  SLASH_COMMANDS.forEach((cmd, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `slash-item${idx === state.slashIndex ? ' active' : ''}`;
+    btn.innerHTML = `<span class="slash-icon">${cmd.icon}</span><span><strong>${cmd.label}</strong><span class="slash-desc">${cmd.desc}</span></span>`;
+    btn.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      applySlashCommand(cmd);
+    });
+    els.slashMenu.appendChild(btn);
+  });
+}
+
+function applySlashCommand(cmd) {
+  const ta = state.slashTextarea;
+  if (!ta) return;
+  const start = state.slashAnchorPos;
+  const end = ta.selectionStart;
+  ta.value = ta.value.slice(0, start) + cmd.insert + ta.value.slice(end);
+  const nextCursor = start + (cmd.cursorOffset ?? cmd.insert.length);
+  closeSlashMenu();
+  ta.focus();
+  ta.setSelectionRange(nextCursor, nextCursor);
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function closeSlashMenu() {
+  state.slashOpen = false;
+  state.slashTextarea = null;
+  els.slashMenu.hidden = true;
+}
+
+function renderPageView(itemId) {
+  const item = getItemById(itemId);
+  if (!item) {
+    navigate({ type: 'home' });
+    return;
+  }
+
+  const effectiveMode = window.innerWidth <= 860 && state.docMode === 'split' ? 'edit' : state.docMode;
+  els.canvasScroll.classList.toggle('is-split', effectiveMode === 'split');
+  els.canvasScroll.innerHTML = '';
+
+  if (effectiveMode === 'split') {
+    const splitLayout = document.createElement('div');
+    splitLayout.className = 'split-layout';
+
+    const topHeader = document.createElement('div');
+    topHeader.className = 'split-top-header';
+    topHeader.appendChild(buildDocHeaderElement(item));
+    splitLayout.appendChild(topHeader);
+
+    const panes = document.createElement('div');
+    panes.className = 'split-panes';
+
+    const previewCol = document.createElement('div');
+    previewCol.className = 'split-preview-col';
+    const article = document.createElement('article');
+    article.className = 'md-article';
+    article.innerHTML = renderSafeMarkdown(item.content);
+    previewCol.appendChild(article);
+
+    const editorCol = document.createElement('div');
+    editorCol.className = 'split-editor-col';
+    const { wrap, textarea } = buildEditorBlock(item, { livePreviewEl: article });
+    textarea.style.height = '100%';
+    textarea.style.minHeight = '400px';
+    editorCol.appendChild(wrap);
+
+    attachInteractiveChecklistHandler(article, item, (nextContent) => {
+      textarea.value = nextContent;
+      article.innerHTML = renderSafeMarkdown(nextContent);
+      renderOutline(item);
+    });
+
+    panes.append(editorCol, previewCol);
+    splitLayout.appendChild(panes);
+    els.canvasScroll.appendChild(splitLayout);
+  } else {
+    const shell = document.createElement('div');
+    shell.className = 'doc-shell';
+    shell.appendChild(buildDocHeaderElement(item));
+
+    if (effectiveMode === 'read') {
+      const article = document.createElement('article');
+      article.className = 'md-article';
+      article.id = 'md-read-article';
+      article.innerHTML = renderSafeMarkdown(item.content);
+      attachInteractiveChecklistHandler(article, item);
+      article.addEventListener('dblclick', (e) => {
+        if (e.target.closest('button, a')) return;
+        state.docMode = 'edit';
+        saveUiPrefs();
+        renderAll();
+        setTimeout(() => document.getElementById('doc-textarea')?.focus(), 20);
+      });
+      shell.appendChild(article);
+    } else {
+      const { wrap } = buildEditorBlock(item);
+      shell.appendChild(wrap);
+    }
+
+    els.canvasScroll.appendChild(shell);
+  }
+
+  renderOutline(item);
+}
+
+function renderCanvas() {
+  els.canvasScroll.classList.remove('is-split');
+  if (state.route.type === 'home') {
+    els.outlinePane.hidden = true;
+    renderHomeView();
+  } else if (state.route.type === 'tasks') {
+    els.outlinePane.hidden = true;
+    renderTasksView();
+  } else if (state.route.type === 'starred') {
+    els.outlinePane.hidden = true;
+    renderStarredView();
+  } else if (state.route.type === 'project') {
+    els.outlinePane.hidden = true;
+    renderProjectView(state.route.groupId);
+  } else if (state.route.type === 'page') {
+    renderPageView(state.route.itemId);
+  }
+}
+
+function renderAll() {
+  // Validate current route
+  if (state.route.type === 'page' && !getItemById(state.route.itemId)) {
+    state.route = { type: 'home' };
+  }
+  if (state.route.type === 'project' && !getGroupById(state.route.groupId)) {
+    state.route = { type: 'home' };
+  }
+  renderSyncStatus();
+  renderSidebar();
+  renderTopbar();
+  renderCanvas();
+}
+
+// ---------- Quick Switcher (Cmd/Ctrl + K) ----------
+function openSwitcher() {
+  els.switcherModal.hidden = false;
+  els.switcherInput.value = '';
+  state.switcherIndex = 0;
+  renderSwitcherResults();
+  setTimeout(() => els.switcherInput.focus(), 20);
+}
+
+function closeSwitcher() {
+  els.switcherModal.hidden = true;
+}
+
+function renderSwitcherResults() {
+  const q = els.switcherInput.value.trim().toLowerCase();
+  const items = getActiveItems().sort((a, b) => b.updatedAt - a.updatedAt);
+  const matches = [];
+
+  for (const it of items) {
+    const group = getGroupById(it.groupId);
+    const hay = `${it.title} ${(it.tags || []).join(' ')} ${group?.name || ''} ${it.content}`.toLowerCase();
+    if (!q || hay.includes(q)) {
+      matches.push({ kind: 'page', item: it, group });
+    }
+    if (matches.length >= 12) break;
+  }
+
+  if (q) {
+    const targetGroupId =
+      state.route.type === 'project'
+        ? state.route.groupId
+        : state.route.type === 'page'
+        ? getItemById(state.route.itemId)?.groupId || getActiveGroups()[0].id
+        : getActiveGroups()[0].id;
+    matches.push({ kind: 'create', title: els.switcherInput.value.trim(), groupId: targetGroupId });
+  }
+
+  state.switcherMatches = matches;
+  if (state.switcherIndex >= matches.length) state.switcherIndex = 0;
+
+  els.switcherResults.innerHTML = '';
+  if (matches.length === 0) {
+    els.switcherResults.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:0.85rem;">没有匹配结果</div>';
+    return;
+  }
+
+  matches.forEach((m, idx) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `switcher-item${idx === state.switcherIndex ? ' active' : ''}`;
+    if (m.kind === 'page') {
+      btn.innerHTML = `<span>${getPageIcon(m.item)}</span><div class="switcher-item-main"><div class="switcher-item-title"></div><div class="switcher-item-sub"></div></div>`;
+      btn.querySelector('.switcher-item-title').textContent = m.item.title.trim() || '无标题页面';
+      btn.querySelector('.switcher-item-sub').textContent = `${m.group?.name || ''}${
+        m.item.tags?.length ? ` · ${m.item.tags.map((t) => `#${t}`).join(' ')}` : ''
+      }`;
+      btn.addEventListener('click', () => {
+        closeSwitcher();
+        navigate({ type: 'page', itemId: m.item.id });
+      });
+    } else {
+      const g = getGroupById(m.groupId);
+      btn.innerHTML = `<span>＋</span><div class="switcher-item-main"><div class="switcher-item-title"></div><div class="switcher-item-sub">在「${escapeHtml(g?.name || '默认项目')}」中创建新页面</div></div>`;
+      btn.querySelector('.switcher-item-title').textContent = `新建页面「${m.title}」`;
+      btn.addEventListener('click', () => {
+        closeSwitcher();
+        createPage(m.groupId, { title: m.title });
+      });
+    }
+    els.switcherResults.appendChild(btn);
+  });
+}
+
+// ---------- Project Modal ----------
+function renderProjectPalette() {
+  els.projectColorPalette.innerHTML = '';
   for (const color of GROUP_COLORS) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `color-swatch${state.selectedGroupColor === color ? ' selected' : ''}`;
+    btn.className = `color-swatch${state.selectedProjectColor === color ? ' selected' : ''}`;
     btn.style.backgroundColor = color;
-    btn.setAttribute('aria-label', color);
     btn.addEventListener('click', () => {
-      state.selectedGroupColor = color;
-      renderColorPalette();
+      state.selectedProjectColor = color;
+      renderProjectPalette();
     });
-    els.groupColorPalette.appendChild(btn);
+    els.projectColorPalette.appendChild(btn);
   }
 }
 
-function openGroupModal(group = null) {
-  state.editingGroupId = group ? group.id : null;
-  state.selectedGroupColor = group ? group.color : GROUP_COLORS[getActiveGroups().length % GROUP_COLORS.length];
-  els.groupModalTitle.textContent = group ? '编辑分组' : '新建分组';
-  els.groupNameInput.value = group ? group.name : '';
-  renderColorPalette();
-  els.groupModal.hidden = false;
-  setTimeout(() => els.groupNameInput.focus(), 30);
+function openProjectModal(group = null) {
+  state.editingProjectId = group ? group.id : null;
+  state.selectedProjectColor = group ? group.color : GROUP_COLORS[getActiveGroups().length % GROUP_COLORS.length];
+  els.projectModalTitle.textContent = group ? '编辑项目' : '新建项目';
+  els.projectNameInput.value = group ? group.name : '';
+  renderProjectPalette();
+  els.projectModal.hidden = false;
+  setTimeout(() => els.projectNameInput.focus(), 20);
 }
 
-function closeGroupModal() {
-  els.groupModal.hidden = true;
+function closeProjectModal() {
+  els.projectModal.hidden = true;
 }
 
-// ---------- Config / Login Modal ----------
-function setConfigFeedback(message, type = 'info') {
-  if (!message) {
+// ---------- WebDAV Config Modal ----------
+function setConfigFeedback(msg, type = 'info') {
+  if (!msg) {
     els.configFeedback.hidden = true;
     return;
   }
   els.configFeedback.hidden = false;
   els.configFeedback.className = `alert-box ${type}`;
-  els.configFeedback.textContent = message;
+  els.configFeedback.textContent = msg;
 }
 
 function applyPresetUI(preset) {
@@ -1007,23 +1983,15 @@ function applyPresetUI(preset) {
   for (const tab of els.presetTabs) {
     tab.classList.toggle('active', tab.dataset.preset === preset);
   }
-
   const isLocal = preset === 'local';
   els.webdavFields.hidden = isLocal;
   els.localModeInfo.hidden = !isLocal;
   els.connectSubmitBtn.textContent = isLocal ? '切换为仅本地模式' : '验证并登录同步';
 
-  if (preset === 'jianguoyun') {
-    if (!els.cfgBaseUrl.value || !isJianguoyunUrl(els.cfgBaseUrl.value)) {
-      els.cfgBaseUrl.value = JIANGUOYUN_BASE_URL;
-    }
-    els.cfgPassword.placeholder = '坚果云第三方应用密码（非主密码）';
-  } else if (preset === 'custom') {
-    if (isJianguoyunUrl(els.cfgBaseUrl.value)) {
-      els.cfgBaseUrl.value = '';
-    }
-    els.cfgBaseUrl.placeholder = 'https://your-webdav-host/dav/';
-    els.cfgPassword.placeholder = 'WebDAV 密码或应用 Token';
+  if (preset === 'jianguoyun' && (!els.cfgBaseUrl.value || !isJianguoyunUrl(els.cfgBaseUrl.value))) {
+    els.cfgBaseUrl.value = JIANGUOYUN_BASE_URL;
+  } else if (preset === 'custom' && isJianguoyunUrl(els.cfgBaseUrl.value)) {
+    els.cfgBaseUrl.value = '';
   }
 }
 
@@ -1044,13 +2012,13 @@ function openConfigModal() {
   els.cfgProxyUrl.value = state.config.proxyUrl || '';
   els.cfgRemember.checked = state.config.remember !== false;
 
-  const initialPreset =
+  const preset =
     state.config.mode === 'local'
       ? 'jianguoyun'
       : isJianguoyunUrl(state.config.baseUrl)
       ? 'jianguoyun'
       : 'custom';
-  applyPresetUI(initialPreset);
+  applyPresetUI(preset);
 
   els.disconnectBtn.hidden = state.config.mode !== 'webdav';
   setConfigFeedback(
@@ -1067,14 +2035,9 @@ function closeConfigModal() {
 
 async function handleConfigSubmit(e) {
   e.preventDefault();
-
   if (state.activePreset === 'local') {
     clearTimeout(state.syncTimer);
-    saveConfig({
-      ...state.config,
-      mode: 'local',
-      password: '',
-    });
+    saveConfig({ ...state.config, mode: 'local', password: '' });
     state.syncStatus = 'local';
     state.syncMessage = '';
     renderSyncStatus();
@@ -1093,12 +2056,8 @@ async function handleConfigSubmit(e) {
     remember: els.cfgRemember.checked,
   };
 
-  if (!candidate.baseUrl) {
-    setConfigFeedback('请填写 WebDAV 服务器地址。', 'error');
-    return;
-  }
-  if (!candidate.username || !candidate.password) {
-    setConfigFeedback('请填写账号与应用密码。', 'error');
+  if (!candidate.baseUrl || !candidate.username || !candidate.password) {
+    setConfigFeedback('请填写服务器地址、账号与应用密码。', 'error');
     return;
   }
 
@@ -1108,32 +2067,26 @@ async function handleConfigSubmit(e) {
   try {
     const client = new WebDAVClient(candidate);
     const { created } = await client.connectAndEnsureFolder();
-
     saveConfig(candidate);
     saveSyncMeta({ etag: null, lastModified: null, lastSyncedAt: 0 });
-    setConfigFeedback(
-      created ? `连接成功，已自动创建目录 ${candidate.folder}，正在合并同步数据…` : '验证通过，正在合并同步数据…',
-      'success'
-    );
+    setConfigFeedback(created ? `连接成功，已创建目录 ${candidate.folder}，正在同步…` : '验证通过，正在合并同步…', 'success');
 
     const ok = await syncWithCloud({ silent: true, forcePull: true });
     if (ok) {
       closeConfigModal();
-      showToast(created ? `已登录并创建目录「${candidate.folder}」` : '已登录 WebDAV 并完成云端同步');
+      showToast(created ? `已登录并创建目录「${candidate.folder}」` : '已登录 WebDAV 并同步完成');
     } else {
-      setConfigFeedback(state.syncMessage || '目录校验通过，但同步数据失败。', 'error');
+      setConfigFeedback(state.syncMessage || '同步失败', 'error');
     }
   } catch (err) {
-    setConfigFeedback(err?.message || '连接失败，请检查配置。', 'error');
-    if (err && err.code === 'CORS_BLOCKED') {
-      els.proxyGuide.open = true;
-    }
+    setConfigFeedback(err?.message || '连接失败', 'error');
+    if (err?.code === 'CORS_BLOCKED') els.proxyGuide.open = true;
   } finally {
     els.connectSubmitBtn.disabled = false;
   }
 }
 
-// ---------- Import & Export ----------
+// ---------- Import / Export / Theme ----------
 function triggerDownload(filename, content, mimeType) {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
@@ -1146,186 +2099,151 @@ function triggerDownload(filename, content, mimeType) {
   URL.revokeObjectURL(url);
 }
 
-// ---------- Mobile Drawer & Theme ----------
-function closeMobileSidebar() {
-  els.workspace.classList.remove('sidebar-open');
-}
-
 function toggleTheme() {
   const isDark = document.documentElement.dataset.theme === 'dark';
   const next = isDark ? 'light' : 'dark';
-  if (next === 'dark') {
-    document.documentElement.dataset.theme = 'dark';
-  } else {
-    delete document.documentElement.dataset.theme;
-  }
+  if (next === 'dark') document.documentElement.dataset.theme = 'dark';
+  else delete document.documentElement.dataset.theme;
   try {
     localStorage.setItem(STORAGE_KEYS.SITE_THEME, next);
   } catch {}
 }
 
-// ---------- Event Bindings ----------
+function toggleSidebar() {
+  if (window.innerWidth <= 860) {
+    els.workspace.classList.toggle('mobile-sidebar-open');
+  } else {
+    els.workspace.classList.toggle('sidebar-collapsed');
+  }
+}
+
+// ---------- Bind Events ----------
 function bindEvents() {
-  els.mobileMenuBtn.addEventListener('click', () => {
-    els.workspace.classList.toggle('sidebar-open');
-  });
-  els.sidebarBackdrop.addEventListener('click', closeMobileSidebar);
-  els.mobileBackBtn.addEventListener('click', () => {
-    els.workspace.classList.remove('mobile-editor-open');
-  });
-
-  els.themeToggleBtn.addEventListener('click', toggleTheme);
+  els.sidebarToggleBtn.addEventListener('click', toggleSidebar);
+  els.sidebarBackdrop.addEventListener('click', () => els.workspace.classList.remove('mobile-sidebar-open'));
+  els.quickSearchBtn.addEventListener('click', openSwitcher);
+  els.newProjectBtn.addEventListener('click', () => openProjectModal(null));
   els.connectionBtn.addEventListener('click', openConfigModal);
-  els.openConfigBtn.addEventListener('click', () => {
-    closeMobileSidebar();
-    openConfigModal();
-  });
-  els.syncNowBtn.addEventListener('click', () => {
-    syncWithCloud({ silent: false, forcePull: true });
-  });
+  els.syncNowBtn.addEventListener('click', () => syncWithCloud({ silent: false, forcePull: true }));
+  els.themeToggleBtn.addEventListener('click', toggleTheme);
 
-  // Search, Filter & Sort
-  els.searchInput.addEventListener('input', (e) => {
-    state.searchQuery = e.target.value;
-    renderList();
-  });
-
-  for (const btn of els.typeFilterBtns) {
+  // Document topbar controls
+  for (const btn of els.modeBtns) {
     btn.addEventListener('click', () => {
-      state.typeFilter = btn.dataset.typeFilter;
-      for (const b of els.typeFilterBtns) {
-        b.classList.toggle('active', b === btn);
-      }
-      renderList();
+      state.docMode = btn.dataset.mode;
+      saveUiPrefs();
+      renderTopbar();
+      renderCanvas();
     });
   }
 
-  els.sortSelect.addEventListener('change', (e) => {
-    state.sortBy = e.target.value;
-    renderList();
+  els.docPinBtn.addEventListener('click', () => {
+    if (state.route.type !== 'page') return;
+    const item = getItemById(state.route.itemId);
+    if (!item) return;
+    updateItem(item.id, { pinned: !item.pinned }, { skipCanvasRender: true });
+    showToast(item.pinned ? '已加入星标收藏' : '已取消收藏');
   });
 
-  // Quick Add
-  els.quickTypeBtn.addEventListener('click', () => {
-    state.quickIsTodo = !state.quickIsTodo;
-    renderList();
+  els.docDeleteBtn.addEventListener('click', () => {
+    if (state.route.type === 'page') deletePage(state.route.itemId);
   });
 
-  els.quickAddForm.addEventListener('submit', (e) => {
+  els.outlineToggleBtn.addEventListener('click', () => {
+    state.showOutline = !state.showOutline;
+    saveUiPrefs();
+    renderTopbar();
+    if (state.route.type === 'page') renderOutline(getItemById(state.route.itemId));
+  });
+
+  // Switcher modal
+  els.switcherModal.addEventListener('click', (e) => {
+    if (e.target === els.switcherModal) closeSwitcher();
+  });
+  els.switcherInput.addEventListener('input', () => {
+    state.switcherIndex = 0;
+    renderSwitcherResults();
+  });
+  els.switcherInput.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (state.switcherMatches.length) {
+        state.switcherIndex = (state.switcherIndex + 1) % state.switcherMatches.length;
+        renderSwitcherResults();
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (state.switcherMatches.length) {
+        state.switcherIndex = (state.switcherIndex - 1 + state.switcherMatches.length) % state.switcherMatches.length;
+        renderSwitcherResults();
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = els.switcherResults.querySelectorAll('.switcher-item')[state.switcherIndex];
+      if (target) target.click();
+    } else if (e.key === 'Escape') {
+      closeSwitcher();
+    }
+  });
+
+  // Project modal
+  els.closeProjectBtn.addEventListener('click', closeProjectModal);
+  els.cancelProjectBtn.addEventListener('click', closeProjectModal);
+  els.projectModal.addEventListener('click', (e) => {
+    if (e.target === els.projectModal) closeProjectModal();
+  });
+  els.projectForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    const text = els.quickInput.value.trim();
-    if (!text) return;
-    els.quickInput.value = '';
-    createItem({ title: text, content: '', isTodo: state.quickIsTodo });
-  });
-
-  els.emptyNewBtn.addEventListener('click', () => {
-    createItem({ title: '', content: '', isTodo: false });
-    els.editorTitle.focus();
-  });
-
-  // Editor Events
-  els.editorTitle.addEventListener('input', (e) => {
-    updateSelectedItem({ title: e.target.value });
-  });
-
-  els.editorContent.addEventListener('input', (e) => {
-    updateSelectedItem({ content: e.target.value });
-  });
-
-  els.toggleTodoBtn.addEventListener('click', () => {
-    const item = getSelectedItem();
-    if (!item) return;
-    updateSelectedItem({ isTodo: !item.isTodo, done: item.isTodo ? false : item.done });
-  });
-
-  els.toggleDoneBtn.addEventListener('click', () => {
-    const item = getSelectedItem();
-    if (!item) return;
-    updateSelectedItem({ done: !item.done });
-  });
-
-  els.togglePinBtn.addEventListener('click', () => {
-    const item = getSelectedItem();
-    if (!item) return;
-    updateSelectedItem({ pinned: !item.pinned });
-  });
-
-  els.editorGroupSelect.addEventListener('change', (e) => {
-    updateSelectedItem({ groupId: e.target.value });
-  });
-
-  els.togglePreviewBtn.addEventListener('click', () => {
-    state.previewMode = !state.previewMode;
-    renderEditor();
-  });
-
-  els.deleteItemBtn.addEventListener('click', deleteSelectedItem);
-
-  // Group Modal
-  els.newGroupBtn.addEventListener('click', () => openGroupModal(null));
-  els.closeGroupBtn.addEventListener('click', closeGroupModal);
-  els.cancelGroupBtn.addEventListener('click', closeGroupModal);
-  els.groupModal.addEventListener('click', (e) => {
-    if (e.target === els.groupModal) closeGroupModal();
-  });
-
-  els.groupForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const name = els.groupNameInput.value.trim();
+    const name = els.projectNameInput.value.trim();
     if (!name) return;
     const now = Date.now();
-
-    if (state.editingGroupId) {
-      const target = state.dataset.groups.find((g) => g.id === state.editingGroupId);
+    if (state.editingProjectId) {
+      const target = getGroupById(state.editingProjectId);
       if (target) {
         target.name = name;
-        target.color = state.selectedGroupColor;
+        target.color = state.selectedProjectColor;
         target.updatedAt = now;
       }
+      closeProjectModal();
+      markLocalChanged();
+      renderAll();
     } else {
-      const newGroup = {
+      const group = {
         id: generateId('grp'),
         name,
-        color: state.selectedGroupColor,
+        color: state.selectedProjectColor,
         order: getActiveGroups().length,
         createdAt: now,
         updatedAt: now,
         deleted: false,
       };
-      state.dataset.groups.push(newGroup);
-      state.activeView = `group:${newGroup.id}`;
+      state.dataset.groups.push(group);
+      closeProjectModal();
+      markLocalChanged();
+      navigate({ type: 'project', groupId: group.id });
     }
-
-    closeGroupModal();
-    markLocalChanged();
-    renderAll();
   });
 
-  // Config Modal
+  // Config modal
   els.closeConfigBtn.addEventListener('click', closeConfigModal);
   els.cancelConfigBtn.addEventListener('click', closeConfigModal);
   els.configModal.addEventListener('click', (e) => {
     if (e.target === els.configModal) closeConfigModal();
   });
-
   for (const tab of els.presetTabs) {
     tab.addEventListener('click', () => applyPresetUI(tab.dataset.preset));
   }
-
   els.togglePwBtn.addEventListener('click', () => {
-    const showing = els.cfgPassword.type === 'text';
-    els.cfgPassword.type = showing ? 'password' : 'text';
-    els.togglePwBtn.textContent = showing ? '显示' : '隐藏';
+    const show = els.cfgPassword.type === 'password';
+    els.cfgPassword.type = show ? 'text' : 'password';
+    els.togglePwBtn.textContent = show ? '隐藏' : '显示';
   });
-
   for (const tab of els.codeTabs) {
     tab.addEventListener('click', () => {
       state.activeSnippet = tab.dataset.snippet;
       renderProxySnippet();
     });
   }
-
   els.copyProxyCodeBtn.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(PROXY_SNIPPETS[state.activeSnippet]);
@@ -1334,35 +2252,27 @@ function bindEvents() {
         els.copyProxyCodeBtn.textContent = '复制';
       }, 1500);
     } catch {
-      showToast('复制失败，请手动选中代码复制');
+      showToast('请手动选中代码复制');
     }
   });
-
   els.disconnectBtn.addEventListener('click', () => {
     clearTimeout(state.syncTimer);
-    saveConfig({
-      ...state.config,
-      mode: 'local',
-      password: '',
-    });
+    saveConfig({ ...state.config, mode: 'local', password: '' });
     saveSyncMeta({ etag: null, lastModified: null, lastSyncedAt: 0 });
     state.syncStatus = 'local';
     state.syncMessage = '';
     renderSyncStatus();
     closeConfigModal();
-    showToast('已退出 WebDAV 登录（本地缓存保留）');
+    showToast('已退出 WebDAV 登录');
   });
-
   els.configForm.addEventListener('submit', handleConfigSubmit);
 
-  // Import & Export
+  // Export & Import
   els.exportMdBtn.addEventListener('click', () => {
-    const md = exportDatasetToMarkdown(state.dataset);
     const stamp = new Date().toISOString().slice(0, 10);
-    triggerDownload(`webdav-notes-${stamp}.md`, md, 'text/markdown;charset=utf-8');
-    showToast('已导出 Markdown 文件');
+    triggerDownload(`webdav-notes-${stamp}.md`, exportDatasetToMarkdown(state.dataset), 'text/markdown;charset=utf-8');
+    showToast('已导出 Markdown');
   });
-
   els.exportJsonBtn.addEventListener('click', () => {
     const stamp = new Date().toISOString().slice(0, 10);
     triggerDownload(
@@ -1372,60 +2282,58 @@ function bindEvents() {
     );
     showToast('已导出 JSON 备份');
   });
-
-  els.importJsonBtn.addEventListener('click', () => {
-    els.importFileInput.click();
-  });
-
+  els.importJsonBtn.addEventListener('click', () => els.importFileInput.click());
   els.importFileInput.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
+      const parsed = JSON.parse(await file.text());
       const { dataset } = mergeDatasets(state.dataset, parsed);
       state.dataset = dataset;
       markLocalChanged();
       renderAll();
-      showToast('导入并合并成功');
+      showToast('已导入并合并备份');
     } catch {
-      showToast('导入失败：请选择合法的备份 JSON 文件');
+      showToast('导入失败：文件不是合法的 JSON 备份');
     }
   });
 
-  // Keyboard shortcuts
+  // Global keyboard shortcuts
   document.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (els.switcherModal.hidden) openSwitcher();
+      else closeSwitcher();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key === '\\') {
+      e.preventDefault();
+      toggleSidebar();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
-      if (isWebDAVReady()) {
-        syncWithCloud({ silent: false, forcePull: true });
-      } else {
+      if (isWebDAVReady()) syncWithCloud({ silent: false, forcePull: true });
+      else {
         saveLocalDataset(state.dataset);
         showToast('已保存本地');
       }
       return;
     }
-
     if (e.key === 'Escape') {
-      if (!els.configModal.hidden) closeConfigModal();
-      if (!els.groupModal.hidden) closeGroupModal();
-      return;
-    }
-
-    const activeTag = document.activeElement?.tagName;
-    const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
-    if (!isTyping && e.key === '/') {
-      e.preventDefault();
-      els.searchInput.focus();
+      if (state.slashOpen) closeSlashMenu();
+      else if (!els.switcherModal.hidden) closeSwitcher();
+      else if (!els.configModal.hidden) closeConfigModal();
+      else if (!els.projectModal.hidden) closeProjectModal();
     }
   });
 
-  // Flush pending sync when switching away on mobile/desktop
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden' && state.dirty && isWebDAVReady()) {
+    if (!isWebDAVReady()) return;
+    if (document.visibilityState === 'hidden' && state.dirty) {
       syncWithCloud({ silent: true });
-    } else if (document.visibilityState === 'visible' && isWebDAVReady()) {
+    } else if (document.visibilityState === 'visible') {
       syncWithCloud({ silent: true });
     }
   });
@@ -1434,6 +2342,7 @@ function bindEvents() {
 // ---------- Boot ----------
 function init() {
   bindEvents();
+  // Smart landing: if user already has a project like llm or active pages, start cleanly on Home
   if (isWebDAVReady()) {
     state.syncStatus = 'connected';
     renderAll();

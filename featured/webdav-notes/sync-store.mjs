@@ -1,10 +1,15 @@
 /**
- * Dataset schema, multi-device conflict-free merge, safe Markdown renderer,
- * and JSON/Markdown export helpers. Pure ES module (browser + Node.js).
+ * Dataset schema, multi-device conflict-free merge, interactive Markdown parser/renderer,
+ * outline extractor, task aggregator, and export helpers. Pure ES module (browser + Node.js).
  */
 
 export const SCHEMA_VERSION = 1;
 export const DEFAULT_GROUP_ID = 'inbox';
+export const DEFAULT_PAGE_ICON = '📄';
+export const PAGE_ICONS = [
+  '📄', '📝', '🧭', '⚙️', '🌿', '📚', '💡', '🎯',
+  '🔥', '✅', '📌', '🧪', '💻', '🧠', '🗂️', '✨',
+];
 export const GROUP_COLORS = [
   '#2563eb',
   '#0f766e',
@@ -29,7 +34,7 @@ export function createStarterDataset(now = Date.now()) {
   const defaultGroups = [
     {
       id: DEFAULT_GROUP_ID,
-      name: '收件箱',
+      name: '快速记录',
       color: '#2563eb',
       order: 0,
       createdAt: now,
@@ -47,7 +52,7 @@ export function createStarterDataset(now = Date.now()) {
     },
     {
       id: 'life',
-      name: '日常清单',
+      name: '日常计划',
       color: '#d97706',
       order: 2,
       createdAt: now,
@@ -60,33 +65,23 @@ export function createStarterDataset(now = Date.now()) {
     {
       id: 'welcome_note',
       groupId: DEFAULT_GROUP_ID,
-      title: '欢迎使用 WebDAV Cloud Notes',
+      icon: '✨',
+      tags: ['指南'],
+      title: '欢迎使用 WebDAV Notes 知识库',
       content: [
-        '这是一个面向 PC 与手机浏览器的分组 Todo / 笔记工作台，所有内容保存在你自己的 WebDAV 网盘中（如坚果云、Nextcloud、自建 WebDAV）。',
+        '> 基于 WebDAV（坚果云 / 自建网盘）的多端个人笔记空间，支持 PC 与手机浏览器实时同步。',
         '',
-        '- [x] 点击左上角「连接网盘」填入 WebDAV 账号与应用密码即可登录同步',
-        '- [ ] 左侧创建不同分组（Group）整理待办与文字笔记',
-        '- [ ] 支持多端离线编辑，联网时自动按条目时间戳合并，不互相覆盖',
-        '',
-        '提示：在手机浏览器中可以将本页「添加到主屏幕」，获得类似 App 的全屏体验。',
+        '## 快速上手',
+        '- [x] 点击左下角或右上角连接你的 WebDAV 网盘',
+        '- [ ] 左侧按项目建立文件夹，点击项目名查看卡片总览，点击 `+` 新建页面',
+        '- [ ] 在阅读模式下**直接点击复选框**即可勾选待办，自动写回 Markdown 并同步',
+        '- [ ] 写作时输入 `/` 呼出斜杠命令菜单，按 `Ctrl/Cmd + K` 快速搜索跳转任意页面',
       ].join('\n'),
       isTodo: false,
       done: false,
       pinned: true,
       createdAt: now,
       updatedAt: now,
-      deleted: false,
-    },
-    {
-      id: 'welcome_todo',
-      groupId: DEFAULT_GROUP_ID,
-      title: '配置坚果云 WebDAV 应用密码并测试同步',
-      content: '在坚果云网页端「账户信息 → 安全选项 → 第三方应用管理」添加应用密码后，在右上角连接网盘即可开始多端同步。',
-      isTodo: true,
-      done: false,
-      pinned: false,
-      createdAt: now - 1000,
-      updatedAt: now - 1000,
       deleted: false,
     },
   ];
@@ -104,7 +99,7 @@ export function createEmptyDataset(now = Date.now()) {
     groups: [
       {
         id: DEFAULT_GROUP_ID,
-        name: '收件箱',
+        name: '快速记录',
         color: '#2563eb',
         order: 0,
         createdAt: now,
@@ -122,8 +117,11 @@ function sanitizeGroup(raw, fallbackTime = Date.now(), index = 0) {
   const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt;
   return {
     id: String(raw.id),
-    name: String(raw.name || '未命名分组').slice(0, 60),
-    color: typeof raw.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(raw.color) ? raw.color : GROUP_COLORS[index % GROUP_COLORS.length],
+    name: String(raw.name || '未命名项目').slice(0, 60),
+    color:
+      typeof raw.color === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(raw.color)
+        ? raw.color
+        : GROUP_COLORS[index % GROUP_COLORS.length],
     order: Number.isFinite(Number(raw.order)) ? Number(raw.order) : index,
     createdAt,
     updatedAt,
@@ -131,13 +129,31 @@ function sanitizeGroup(raw, fallbackTime = Date.now(), index = 0) {
   };
 }
 
+function sanitizeTags(rawTags) {
+  if (!Array.isArray(rawTags)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const t of rawTags) {
+    const clean = String(t || '').trim().slice(0, 24);
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+      if (out.length >= 12) break;
+    }
+  }
+  return out;
+}
+
 function sanitizeItem(raw, fallbackTime = Date.now()) {
   if (!raw || typeof raw !== 'object' || !raw.id) return null;
   const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : fallbackTime;
   const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt;
+  const icon = typeof raw.icon === 'string' && raw.icon.trim() ? raw.icon.trim().slice(0, 8) : '';
   return {
     id: String(raw.id),
     groupId: String(raw.groupId || DEFAULT_GROUP_ID),
+    icon,
+    tags: sanitizeTags(raw.tags),
     title: String(raw.title ?? '').slice(0, 200),
     content: String(raw.content ?? ''),
     isTodo: Boolean(raw.isTodo),
@@ -160,7 +176,6 @@ export function normalizeDataset(raw, now = Date.now()) {
     ? raw.items.map((it) => sanitizeItem(it, now)).filter(Boolean)
     : [];
 
-  // Ensure at least one active inbox group exists if no active groups exist
   const hasActiveGroup = groups.some((g) => !g.deleted);
   if (!hasActiveGroup) {
     const existingInbox = groups.find((g) => g.id === DEFAULT_GROUP_ID);
@@ -170,7 +185,7 @@ export function normalizeDataset(raw, now = Date.now()) {
     } else {
       groups.unshift({
         id: DEFAULT_GROUP_ID,
-        name: '收件箱',
+        name: '快速记录',
         color: '#2563eb',
         order: 0,
         createdAt: now,
@@ -187,10 +202,6 @@ export function normalizeDataset(raw, now = Date.now()) {
   };
 }
 
-/**
- * Deterministic LWW (Last-Write-Wins) per-record merge with soft-delete tombstones.
- * Prevents PC & mobile edits from silently overwriting each other.
- */
 function mergeRecords(localList, remoteList, { preferLocalOnTie = true } = {}) {
   const map = new Map();
   let changedFromLocal = false;
@@ -214,7 +225,6 @@ function mergeRecords(localList, remoteList, { preferLocalOnTie = true } = {}) {
     } else if (loc.updatedAt > rem.updatedAt) {
       changedFromRemote = true;
     } else {
-      // Exact timestamp tie: compare serialized state; deterministic choice
       const same = JSON.stringify(loc) === JSON.stringify(rem);
       if (!same) {
         if (preferLocalOnTie) {
@@ -227,7 +237,6 @@ function mergeRecords(localList, remoteList, { preferLocalOnTie = true } = {}) {
     }
   }
 
-  // Check if local has records remote doesn't have
   const remoteIds = new Set(remoteList.map((r) => r.id));
   for (const loc of localList) {
     if (!remoteIds.has(loc.id)) {
@@ -258,7 +267,6 @@ export function mergeDatasets(localRaw, remoteRaw, now = Date.now()) {
 
   groupMerge.merged.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
 
-  // Repair orphan items whose group no longer exists or is deleted
   const activeGroups = groupMerge.merged.filter((g) => !g.deleted);
   const fallbackGroupId =
     (activeGroups.find((g) => g.id === DEFAULT_GROUP_ID) || activeGroups[0])?.id || DEFAULT_GROUP_ID;
@@ -283,10 +291,6 @@ export function mergeDatasets(localRaw, remoteRaw, now = Date.now()) {
   };
 }
 
-/**
- * Prune deleted tombstones older than maxAgeDays (default 30 days)
- * to keep JSON compact over time.
- */
 export function pruneOldTombstones(dataset, now = Date.now(), maxAgeDays = 30) {
   const cutoff = now - maxAgeDays * 24 * 60 * 60 * 1000;
   return {
@@ -297,8 +301,93 @@ export function pruneOldTombstones(dataset, now = Date.now(), maxAgeDays = 30) {
 }
 
 /**
- * Export active groups & items as clean readable Markdown.
+ * Extract Markdown checklist tasks (`- [ ]` / `- [x]`) outside fenced code blocks.
+ * Returns { tasks: [{ lineIndex, checked, text }], total, done }.
  */
+export function extractChecklistTasks(markdown) {
+  const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
+  const tasks = [];
+  let inCode = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (trimmed.startsWith('```')) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) continue;
+    const match = lines[i].match(/^(\s*[-*+]\s+)\[([ xX])\]\s+(.*)$/);
+    if (match) {
+      tasks.push({
+        lineIndex: i,
+        checked: match[2].toLowerCase() === 'x',
+        text: match[3],
+      });
+    }
+  }
+
+  const done = tasks.filter((t) => t.checked).length;
+  return { tasks, total: tasks.length, done };
+}
+
+/**
+ * Toggle a single Markdown checklist item by 0-based line index.
+ */
+export function toggleChecklistLine(markdown, lineIndex) {
+  const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
+  if (lineIndex < 0 || lineIndex >= lines.length) return markdown;
+  const line = lines[lineIndex];
+  const match = line.match(/^(\s*[-*+]\s+)\[([ xX])\](\s+.*)$/);
+  if (!match) return markdown;
+  const nextMark = match[2].toLowerCase() === 'x' ? ' ' : 'x';
+  lines[lineIndex] = `${match[1]}[${nextMark}]${match[3]}`;
+  return lines.join('\n');
+}
+
+/**
+ * Extract document headings (#..####) for Obsidian-style right Outline TOC.
+ */
+export function extractOutline(markdown) {
+  const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
+  const headings = [];
+  let inCode = false;
+  let headingIdx = 0;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const trimmed = lines[i].trim();
+    if (trimmed.startsWith('```')) {
+      inCode = !inCode;
+      continue;
+    }
+    if (inCode) continue;
+    const match = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (match) {
+      headings.push({
+        id: `doc-h-${headingIdx}`,
+        level: match[1].length,
+        text: match[2].replace(/\*\*|__|~~|`/g, '').trim(),
+        lineIndex: i,
+      });
+      headingIdx += 1;
+    }
+  }
+  return headings;
+}
+
+/**
+ * Compute aggregate task stats for an item (combines Markdown checklists + standalone isTodo flag).
+ */
+export function getItemTaskStats(item) {
+  const md = extractChecklistTasks(item.content);
+  if (md.total > 0) {
+    return { total: md.total, done: md.done, tasks: md.tasks };
+  }
+  if (item.isTodo) {
+    return { total: 1, done: item.done ? 1 : 0, tasks: [] };
+  }
+  return { total: 0, done: 0, tasks: [] };
+}
+
 export function exportDatasetToMarkdown(dataset) {
   const activeGroups = dataset.groups
     .filter((g) => !g.deleted)
@@ -308,7 +397,7 @@ export function exportDatasetToMarkdown(dataset) {
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
 
   const lines = [
-    '# WebDAV Cloud Notes 导出备份',
+    '# WebDAV Notes 知识库导出',
     '',
     `> 导出时间：${new Date().toLocaleString('zh-CN', { hour12: false })}`,
     '',
@@ -318,13 +407,17 @@ export function exportDatasetToMarkdown(dataset) {
     const groupItems = activeItems.filter((it) => it.groupId === group.id);
     lines.push(`## ${group.name} (${groupItems.length})`, '');
     if (groupItems.length === 0) {
-      lines.push('_暂无条目_', '');
+      lines.push('_暂无页面_', '');
       continue;
     }
     for (const item of groupItems) {
-      const prefix = item.isTodo ? (item.done ? '[x] ' : '[ ] ') : '';
+      const iconPrefix = item.icon ? `${item.icon} ` : '';
+      const todoPrefix = item.isTodo ? (item.done ? '[x] ' : '[ ] ') : '';
       const pinMark = item.pinned ? ' ★' : '';
-      lines.push(`### ${prefix}${item.title || '无标题'}${pinMark}`, '');
+      lines.push(`### ${iconPrefix}${todoPrefix}${item.title || '无标题页面'}${pinMark}`, '');
+      if (item.tags?.length) {
+        lines.push(`标签：${item.tags.map((t) => `#${t}`).join(' ')}`, '');
+      }
       if (item.content.trim()) {
         lines.push(item.content.trim(), '');
       }
@@ -343,17 +436,12 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
-function renderInlineMarkdown(escapedText) {
+export function renderInlineMarkdown(escapedText) {
   let out = escapedText;
-  // Inline code
   out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
-  // Bold
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  // Italic
   out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
-  // Strikethrough
   out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
-  // Safe links (http, https, mailto only)
   out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, rawHref) => {
     const href = rawHref.replace(/&amp;/g, '&').trim();
     if (/^(https?:\/\/|mailto:)/i.test(href)) {
@@ -365,37 +453,44 @@ function renderInlineMarkdown(escapedText) {
 }
 
 /**
- * XSS-safe lightweight Markdown renderer for note preview.
- * Escapes all HTML first before applying formatting rules.
+ * XSS-safe Markdown renderer with heading anchors and interactive checkbox line bindings.
  */
 export function renderSafeMarkdown(source) {
   const text = String(source || '').replace(/\r\n?/g, '\n');
   if (!text.trim()) {
-    return '<p class="md-empty">暂无正文内容</p>';
+    return '<p class="md-empty">这里还没有内容，点击右上角「编辑」或直接双击此处开始书写…</p>';
   }
 
   const lines = text.split('\n');
   const html = [];
   let inCodeBlock = false;
+  let codeLang = '';
   let codeLines = [];
-  let inList = false;
+  let listTag = null; // 'ul' | 'ol' | null
+  let headingIdx = 0;
 
   const closeList = () => {
-    if (inList) {
-      html.push('</ul>');
-      inList = false;
+    if (listTag) {
+      html.push(`</${listTag}>`);
+      listTag = null;
     }
   };
 
-  for (const line of lines) {
-    if (line.trim().startsWith('```')) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (trimmed.startsWith('```')) {
       closeList();
       if (!inCodeBlock) {
         inCodeBlock = true;
+        codeLang = trimmed.slice(3).trim().slice(0, 24);
         codeLines = [];
       } else {
-        html.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+        const langBadge = codeLang ? `<span class="md-code-lang">${escapeHtml(codeLang)}</span>` : '';
+        html.push(`<div class="md-code-wrap">${langBadge}<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre></div>`);
         inCodeBlock = false;
+        codeLang = '';
         codeLines = [];
       }
       continue;
@@ -406,22 +501,21 @@ export function renderSafeMarkdown(source) {
       continue;
     }
 
-    const trimmed = line.trim();
     if (!trimmed) {
       closeList();
       continue;
     }
 
-    // Headings
     const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
     if (headingMatch) {
       closeList();
       const level = headingMatch[1].length;
-      html.push(`<h${level}>${renderInlineMarkdown(escapeHtml(headingMatch[2]))}</h${level}>`);
+      const anchor = `doc-h-${headingIdx}`;
+      headingIdx += 1;
+      html.push(`<h${level} id="${anchor}">${renderInlineMarkdown(escapeHtml(headingMatch[2]))}</h${level}>`);
       continue;
     }
 
-    // Blockquote
     if (trimmed.startsWith('>')) {
       closeList();
       const quoteBody = trimmed.replace(/^>\s?/, '');
@@ -429,35 +523,50 @@ export function renderSafeMarkdown(source) {
       continue;
     }
 
-    // Horizontal rule
     if (/^(-{3,}|\*{3,})$/.test(trimmed)) {
       closeList();
       html.push('<hr>');
       continue;
     }
 
-    // Task list item
-    const taskMatch = trimmed.match(/^[-*]\s+\[([ xX])\]\s+(.*)$/);
+    // Interactive Task List item
+    const taskMatch = line.match(/^(\s*)[-*+]\s+\[([ xX])\]\s+(.*)$/);
     if (taskMatch) {
-      if (!inList) {
+      if (listTag !== 'ul') {
+        closeList();
         html.push('<ul class="md-list">');
-        inList = true;
+        listTag = 'ul';
       }
-      const checked = taskMatch[1].toLowerCase() === 'x';
+      const indent = Math.min(Math.floor(taskMatch[1].length / 2), 3);
+      const checked = taskMatch[2].toLowerCase() === 'x';
       html.push(
-        `<li class="md-task ${checked ? 'is-checked' : ''}"><span class="md-check">${checked ? '✓' : ''}</span><span>${renderInlineMarkdown(escapeHtml(taskMatch[2]))}</span></li>`
+        `<li class="md-task ${checked ? 'is-checked' : ''}" style="margin-left:${indent * 18}px"><button type="button" class="md-check-btn" data-task-line="${i}" aria-pressed="${checked}" aria-label="${checked ? '取消勾选' : '勾选完成'}">${checked ? '✓' : ''}</button><span class="md-task-text">${renderInlineMarkdown(escapeHtml(taskMatch[3]))}</span></li>`
       );
       continue;
     }
 
-    // Bullet list item
-    const bulletMatch = trimmed.match(/^[-*+]\s+(.*)$/);
+    // Unordered list
+    const bulletMatch = line.match(/^(\s*)[-*+]\s+(.*)$/);
     if (bulletMatch) {
-      if (!inList) {
+      if (listTag !== 'ul') {
+        closeList();
         html.push('<ul class="md-list">');
-        inList = true;
+        listTag = 'ul';
       }
-      html.push(`<li>${renderInlineMarkdown(escapeHtml(bulletMatch[1]))}</li>`);
+      const indent = Math.min(Math.floor(bulletMatch[1].length / 2), 3);
+      html.push(`<li style="margin-left:${indent * 18}px">${renderInlineMarkdown(escapeHtml(bulletMatch[2]))}</li>`);
+      continue;
+    }
+
+    // Ordered list
+    const orderedMatch = line.match(/^(\s*)\d+\.\s+(.*)$/);
+    if (orderedMatch) {
+      if (listTag !== 'ol') {
+        closeList();
+        html.push('<ol class="md-olist">');
+        listTag = 'ol';
+      }
+      html.push(`<li>${renderInlineMarkdown(escapeHtml(orderedMatch[2]))}</li>`);
       continue;
     }
 
@@ -467,7 +576,7 @@ export function renderSafeMarkdown(source) {
 
   closeList();
   if (inCodeBlock && codeLines.length) {
-    html.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+    html.push(`<div class="md-code-wrap"><pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre></div>`);
   }
 
   return html.join('\n');
