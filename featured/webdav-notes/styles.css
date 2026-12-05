@@ -666,6 +666,7 @@ html[data-theme="dark"] .theme-icon-moon { display: block; }
 /* Segmented Read / Split / Edit switcher */
 .mode-switch {
   display: inline-flex;
+  flex-shrink: 0;
   background: var(--bg-subtle);
   border-radius: 8px;
   padding: 2px;
@@ -679,6 +680,53 @@ html[data-theme="dark"] .theme-icon-moon { display: block; }
   font-size: 0.79rem;
   padding: 4px 10px;
   border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.more-menu-wrap {
+  position: relative;
+  display: none;
+}
+
+.more-menu-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 156px;
+  padding: 6px;
+  border-radius: 11px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 90;
+}
+
+.more-menu-item {
+  width: 100%;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.85rem;
+  text-align: left;
+  padding: 9px 10px;
+  white-space: nowrap;
+}
+
+.more-menu-item:hover {
+  background: var(--bg-hover);
+}
+
+.more-menu-item.danger {
+  color: var(--danger);
+}
+
+.more-menu-item.danger:hover {
+  background: var(--danger-soft);
 }
 
 .mode-btn.active {
@@ -1942,6 +1990,56 @@ html[data-theme="dark"] .toast {
 }
 
 @media (max-width: 860px) {
+  .topbar {
+    height: calc(var(--header-h) + env(safe-area-inset-top, 0px));
+    flex: 0 0 calc(var(--header-h) + env(safe-area-inset-top, 0px));
+    padding: env(safe-area-inset-top, 0px) 10px 0;
+    gap: 6px;
+  }
+
+  .topbar-left, .topbar-right {
+    gap: 4px;
+  }
+
+  .topbar-left {
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .topbar-right {
+    flex: 0 0 auto;
+  }
+
+  .desktop-doc-action,
+  .desktop-only-btn,
+  .mode-btn[data-mode="split"],
+  #outline-toggle-btn,
+  .fmt-hint,
+  .kbd-hint {
+    display: none !important;
+  }
+
+  .more-menu-wrap {
+    display: block;
+  }
+
+  .breadcrumbs.is-page-crumb .crumb-sep,
+  .breadcrumbs.is-page-crumb .crumb-current {
+    display: none;
+  }
+
+  .breadcrumbs.is-page-crumb .crumb-btn {
+    color: var(--text);
+    font-weight: 600;
+    padding: 4px 8px;
+    background: var(--bg-subtle);
+  }
+
+  .breadcrumbs.is-page-crumb .crumb-btn::before {
+    content: "← ";
+    color: var(--text-muted);
+  }
+
   .sidebar {
     position: fixed;
     top: 0;
@@ -1949,6 +2047,8 @@ html[data-theme="dark"] .toast {
     bottom: 0;
     width: 280px;
     max-width: 84vw;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     transform: translateX(-104%);
     margin-left: 0 !important;
     box-shadow: var(--shadow-lg);
@@ -1978,22 +2078,55 @@ html[data-theme="dark"] .toast {
     opacity: 1;
   }
 
-  .mode-btn[data-mode="split"],
-  #outline-toggle-btn,
-  .fmt-hint {
-    display: none;
-  }
-
   .canvas-scroll {
-    padding: 20px 18px 64px;
+    padding: 18px 16px calc(68px + env(safe-area-inset-bottom, 0px));
   }
 
   .doc-title-input {
-    font-size: 1.55rem;
+    font-size: 1.5rem;
+  }
+
+  /* Single-row horizontally scrollable formatting bar like Obsidian/Notion mobile */
+  .format-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 6px;
+  }
+
+  .format-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .fmt-btn, .fmt-divider {
+    flex-shrink: 0;
+  }
+
+  /* Prevent iOS Safari auto-zoom when tapping inputs */
+  .doc-textarea,
+  .switcher-input,
+  .field input[type="text"],
+  .field input[type="url"],
+  .field input[type="password"] {
+    font-size: 16px;
+  }
+
+  /* Larger touch-friendly checkboxes on mobile */
+  .md-check-btn {
+    width: 22px;
+    height: 22px;
+    margin-top: 3px;
+    border-radius: 6px;
+    font-size: 0.82rem;
+  }
+
+  .icon-popover {
+    grid-template-columns: repeat(6, 36px);
   }
 
   .crumb-btn, .crumb-current {
-    max-width: 130px;
+    max-width: 150px;
   }
 
   .field-row {
@@ -2003,7 +2136,7 @@ html[data-theme="dark"] .toast {
   .toast-container {
     left: 14px;
     right: 14px;
-    bottom: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
     align-items: center;
   }
 }
