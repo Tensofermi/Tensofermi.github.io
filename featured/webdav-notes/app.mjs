@@ -177,6 +177,12 @@ const els = {
   outlineToggleBtn: document.getElementById('outline-toggle-btn'),
   syncNowBtn: document.getElementById('sync-now-btn'),
   themeToggleBtn: document.getElementById('theme-toggle-btn'),
+  moreMenuBtn: document.getElementById('more-menu-btn'),
+  moreMenuPopover: document.getElementById('more-menu-popover'),
+  morePinBtn: document.getElementById('more-pin-btn'),
+  moreExportPageBtn: document.getElementById('more-export-page-btn'),
+  moreThemeBtn: document.getElementById('more-theme-btn'),
+  moreDeleteBtn: document.getElementById('more-delete-btn'),
 
   canvasScroll: document.getElementById('canvas-scroll'),
   outlinePane: document.getElementById('outline-pane'),
@@ -821,6 +827,10 @@ function renderTopbar() {
   els.docPinBtn.hidden = !item;
   els.docDeleteBtn.hidden = !item;
   els.outlineToggleBtn.hidden = !item;
+  els.morePinBtn.hidden = !item;
+  els.moreExportPageBtn.hidden = !item;
+  els.moreDeleteBtn.hidden = !item;
+  els.breadcrumbs.classList.toggle('is-page-crumb', Boolean(item));
 
   if (state.route.type === 'home') {
     els.breadcrumbs.innerHTML = '<span class="crumb-current">工作台总览</span>';
@@ -860,6 +870,7 @@ function renderTopbar() {
     }
     els.docPinBtn.textContent = item.pinned ? '★' : '☆';
     els.docPinBtn.classList.toggle('active', item.pinned);
+    els.morePinBtn.textContent = item.pinned ? '★ 取消收藏' : '☆ 星标收藏';
     els.outlineToggleBtn.classList.toggle('active', state.showOutline);
   }
 }
@@ -2146,6 +2157,44 @@ function bindEvents() {
   });
 
   els.docDeleteBtn.addEventListener('click', () => {
+    if (state.route.type === 'page') deletePage(state.route.itemId);
+  });
+
+  // Mobile "More" menu popover
+  els.moreMenuBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willOpen = els.moreMenuPopover.hidden;
+    els.moreMenuPopover.hidden = !willOpen;
+    if (willOpen) {
+      document.addEventListener(
+        'click',
+        () => {
+          els.moreMenuPopover.hidden = true;
+        },
+        { once: true }
+      );
+    }
+  });
+  els.morePinBtn.addEventListener('click', () => {
+    els.moreMenuPopover.hidden = true;
+    els.docPinBtn.click();
+  });
+  els.moreExportPageBtn.addEventListener('click', () => {
+    els.moreMenuPopover.hidden = true;
+    if (state.route.type !== 'page') return;
+    const item = getItemById(state.route.itemId);
+    if (!item) return;
+    const safeName = (item.title || 'note').replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
+    const md = `# ${item.title || '无标题页面'}\n\n${item.content || ''}\n`;
+    triggerDownload(`${safeName}.md`, md, 'text/markdown;charset=utf-8');
+    showToast('已导出当前页面 Markdown');
+  });
+  els.moreThemeBtn.addEventListener('click', () => {
+    els.moreMenuPopover.hidden = true;
+    toggleTheme();
+  });
+  els.moreDeleteBtn.addEventListener('click', () => {
+    els.moreMenuPopover.hidden = true;
     if (state.route.type === 'page') deletePage(state.route.itemId);
   });
 
