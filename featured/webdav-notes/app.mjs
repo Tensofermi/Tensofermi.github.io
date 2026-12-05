@@ -406,9 +406,16 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
     const client = new WebDAVClient(state.config);
     try {
       // Fast path: nothing modified locally and not forcing a pull -> HEAD check first
-      if (!state.dirty && !forcePull && state.syncMeta.etag) {
+      if (!state.dirty && !forcePull && (state.syncMeta.etag || state.syncMeta.lastModified)) {
         const meta = await client.headFile(DATA_FILENAME);
-        if (meta.exists && meta.etag && meta.etag === state.syncMeta.etag) {
+        const sameEtag = Boolean(meta.etag && state.syncMeta.etag && meta.etag === state.syncMeta.etag);
+        const sameMod = Boolean(
+          !meta.etag &&
+          meta.lastModified &&
+          state.syncMeta.lastModified &&
+          meta.lastModified === state.syncMeta.lastModified
+        );
+        if (meta.exists && (sameEtag || sameMod)) {
           saveSyncMeta({ ...state.syncMeta, lastSyncedAt: Date.now() });
           state.syncStatus = 'connected';
           renderSyncStatus();
