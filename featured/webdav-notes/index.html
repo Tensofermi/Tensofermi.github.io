@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>WebDAV Cloud Notes &amp; Todo - Little Fluctuating Cat _(:з」∠)_~</title>
+  <title>WebDAV Notes - Little Fluctuating Cat _(:з」∠)_~</title>
   <link rel="shortcut icon" href="../../images/main.png">
   <link rel="apple-touch-icon" href="../../images/main.png">
   <link rel="manifest" href="./manifest.json">
@@ -17,149 +17,132 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="./styles.css?v=20261206">
+  <link rel="stylesheet" href="./styles.css?v=20261206b">
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="topbar-left">
-        <button class="mobile-menu-btn" id="mobile-menu-btn" type="button" aria-label="打开分组导航">☰</button>
-        <a class="back-link" href="../../featured.html" title="返回 Featured">← <span>Featured</span></a>
-        <div class="brand">
-          <span class="brand-icon" aria-hidden="true">D</span>
-          <span class="brand-title">WebDAV Notes</span>
-        </div>
-      </div>
+  <div class="workspace" id="workspace">
+    <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
 
-      <div class="topbar-right">
-        <button class="status-pill" id="connection-btn" type="button" data-state="local" title="配置或切换 WebDAV 网盘登录">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span id="connection-label">连接网盘</span>
-          <span class="status-sub" id="connection-sub">· 本地模式</span>
-        </button>
-
-        <button class="icon-btn" id="sync-now-btn" type="button" title="立即与 WebDAV 同步 (Ctrl/Cmd+S)" disabled>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
-            <path d="M3 3v5h5"></path>
-            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
-            <path d="M16 16h5v5"></path>
-          </svg>
-        </button>
-
-        <button class="icon-btn" id="theme-toggle-btn" type="button" aria-label="切换明暗主题" title="切换明暗主题">
-          <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="4.2"></circle>
-            <path d="M12 2.4v2.2M12 19.4v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.4 12h2.2M19.4 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"></path>
-          </svg>
-          <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a8.5 8.5 0 1 0 11 11Z"></path>
-          </svg>
-        </button>
-      </div>
-    </header>
-
-    <main class="workspace" id="workspace">
-      <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
-
-      <!-- Left: Smart Views & Groups -->
-      <aside class="sidebar" aria-label="分组导航">
-        <div class="sidebar-section">
-          <div class="section-header"><span>视图</span></div>
-          <div id="smart-views"></div>
-        </div>
-
-        <div class="sidebar-section">
-          <div class="section-header">
-            <span>分组</span>
-            <button class="text-btn" id="new-group-btn" type="button">+ 新建</button>
+    <!-- Left Sidebar: Notion / Obsidian Project & Page Tree -->
+    <aside class="sidebar" aria-label="知识库导航">
+      <div class="sidebar-top">
+        <div class="vault-header">
+          <div class="vault-brand">
+            <span class="vault-logo" aria-hidden="true">N</span>
+            <span class="vault-name">WebDAV Notes</span>
           </div>
-          <div id="group-list"></div>
+          <a class="vault-back" href="../../featured.html" title="返回 Featured">← Featured</a>
         </div>
 
-        <div class="sidebar-footer">
-          <button class="sidebar-tool-btn" id="export-md-btn" type="button">导出 MD</button>
-          <button class="sidebar-tool-btn" id="export-json-btn" type="button">备份 JSON</button>
-          <button class="sidebar-tool-btn" id="import-json-btn" type="button">导入 JSON</button>
-          <button class="sidebar-tool-btn" id="open-config-btn" type="button">网盘登录</button>
+        <button class="quick-search-trigger" id="quick-search-btn" type="button">
+          <span>搜索或跳转页面…</span>
+          <span class="kbd-hint">⌘K</span>
+        </button>
+      </div>
+
+      <div class="sidebar-scroll">
+        <div class="nav-group" id="workspace-views"></div>
+
+        <div class="nav-group">
+          <div class="nav-section-title">
+            <span>项目空间</span>
+            <button class="nav-section-add" id="new-project-btn" type="button" title="新建项目">＋</button>
+          </div>
+          <div id="project-tree"></div>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="cloud-pill" id="connection-btn" type="button" data-state="local" title="配置或管理 WebDAV 网盘连接">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span class="cloud-pill-text" id="connection-text">未连接网盘 · 本地模式</span>
+        </button>
+        <div class="sidebar-footer-tools">
+          <button class="footer-mini-btn" id="export-md-btn" type="button" title="导出整库 Markdown">导出 MD</button>
+          <button class="footer-mini-btn" id="export-json-btn" type="button" title="备份 JSON">备份</button>
+          <button class="footer-mini-btn" id="import-json-btn" type="button" title="导入合并 JSON">导入</button>
           <input type="file" id="import-file-input" accept="application/json,.json" hidden>
         </div>
-      </aside>
+      </div>
+    </aside>
 
-      <!-- Middle: Notes & Todos List -->
-      <section class="list-pane" aria-label="笔记与待办列表">
-        <div class="list-header">
-          <div class="list-title-row">
-            <h1 class="list-heading" id="list-heading">全部</h1>
-            <span class="list-meta" id="list-count">0 项</span>
-          </div>
-
-          <div class="search-row">
-            <input class="search-input" id="search-input" type="search" placeholder="搜索标题或正文…（快捷键 /）" autocomplete="off">
-          </div>
-
-          <div class="filter-row">
-            <div class="chip-group" role="tablist" aria-label="类型筛选">
-              <button class="chip-btn active" type="button" data-type-filter="all">全部</button>
-              <button class="chip-btn" type="button" data-type-filter="todo">待办</button>
-              <button class="chip-btn" type="button" data-type-filter="note">笔记</button>
-            </div>
-            <select class="sort-select" id="sort-select" aria-label="排序方式">
-              <option value="updated">最近更新</option>
-              <option value="created">创建时间</option>
-            </select>
-          </div>
+    <!-- Main Document Canvas Area -->
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn" id="sidebar-toggle-btn" type="button" aria-label="展开或折叠侧栏" title="展开/折叠侧栏 (Ctrl/Cmd+\)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2"></rect>
+              <line x1="9" y1="4" x2="9" y2="20"></line>
+            </svg>
+          </button>
+          <nav class="breadcrumbs" id="breadcrumbs" aria-label="面包屑"></nav>
         </div>
 
-        <form class="quick-add" id="quick-add-form">
-          <button class="quick-type-btn is-todo" id="quick-type-btn" type="button" title="切换新建类型为待办或笔记">☐ 待办</button>
-          <input class="quick-input" id="quick-input" type="text" placeholder="快速记录，回车添加…" autocomplete="off">
-          <button class="primary-btn" type="submit">添加</button>
-        </form>
+        <div class="topbar-right">
+          <div class="mode-switch" id="mode-switch" role="tablist" aria-label="视图模式" hidden>
+            <button class="mode-btn active" type="button" data-mode="read">阅读</button>
+            <button class="mode-btn" type="button" data-mode="split">分栏</button>
+            <button class="mode-btn" type="button" data-mode="edit">编辑</button>
+          </div>
 
-        <div class="item-list" id="item-list"></div>
-      </section>
+          <button class="icon-btn" id="doc-pin-btn" type="button" title="星标收藏此页面" hidden>☆</button>
+          <button class="icon-btn" id="doc-delete-btn" type="button" title="删除此页面" hidden>删除</button>
+          <button class="icon-btn" id="outline-toggle-btn" type="button" title="显示或隐藏大纲目录" hidden>大纲</button>
 
-      <!-- Right: Editor / Preview -->
-      <section class="editor-pane" aria-label="内容编辑区">
-        <div class="editor-empty" id="editor-empty">
-          <h3>选择一条笔记或待办开始编辑</h3>
-          <p>在左侧点击条目，或直接在上方快速输入框回车新建。</p>
-          <button class="primary-btn" id="empty-new-btn" type="button">+ 新建笔记</button>
+          <button class="icon-btn" id="sync-now-btn" type="button" title="立即与 WebDAV 同步 (Ctrl/Cmd+S)" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+              <path d="M3 3v5h5"></path>
+              <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+              <path d="M16 16h5v5"></path>
+            </svg>
+          </button>
+
+          <button class="icon-btn" id="theme-toggle-btn" type="button" aria-label="切换明暗主题" title="切换明暗主题">
+            <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4.2"></circle>
+              <path d="M12 2.4v2.2M12 19.4v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.4 12h2.2M19.4 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"></path>
+            </svg>
+            <svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a8.5 8.5 0 1 0 11 11Z"></path>
+            </svg>
+          </button>
         </div>
+      </header>
 
-        <div class="editor-wrap" id="editor-wrap" hidden>
-          <div class="editor-toolbar">
-            <button class="mobile-back-btn" id="mobile-back-btn" type="button">← 列表</button>
-            <button class="toolbar-pill" id="toggle-todo-btn" type="button" title="在待办和普通笔记之间切换">待办</button>
-            <button class="toolbar-pill" id="toggle-done-btn" type="button" hidden>已完成</button>
-            <select class="toolbar-select" id="editor-group-select" aria-label="所属分组"></select>
-            <button class="toolbar-pill" id="toggle-pin-btn" type="button">★ 置顶</button>
-            <span class="toolbar-spacer"></span>
-            <button class="toolbar-pill" id="toggle-preview-btn" type="button">预览</button>
-            <button class="danger-btn" id="delete-item-btn" type="button">删除</button>
-          </div>
+      <div class="main-body">
+        <main class="canvas-scroll" id="canvas-scroll"></main>
 
-          <div class="editor-content-area">
-            <input class="editor-title" id="editor-title" type="text" placeholder="输入标题…" autocomplete="off">
-            <textarea class="editor-textarea" id="editor-content" placeholder="在这里写下待办细节或笔记正文（支持基础 Markdown：# 标题、- [ ] 清单、**加粗**、`代码`）…"></textarea>
-            <div class="markdown-preview" id="markdown-preview" hidden></div>
-          </div>
+        <!-- Right Outline TOC (Desktop Obsidian Style) -->
+        <aside class="outline-pane" id="outline-pane" hidden>
+          <div class="outline-title">大纲目录</div>
+          <div class="outline-list" id="outline-list"></div>
+        </aside>
+      </div>
+    </div>
+  </div>
 
-          <div class="editor-statusbar">
-            <span id="editor-meta-left"></span>
-            <span id="editor-meta-right">已保存本地</span>
-          </div>
-        </div>
-      </section>
-    </main>
+  <!-- Slash Command Popover -->
+  <div class="slash-menu" id="slash-menu" hidden></div>
+
+  <!-- Quick Switcher Modal (Cmd/Ctrl + K) -->
+  <div class="modal-overlay top-align" id="switcher-modal" hidden>
+    <div class="switcher-card" role="dialog" aria-modal="true" aria-label="快速跳转">
+      <div class="switcher-input-wrap">
+        <span aria-hidden="true">🔍</span>
+        <input class="switcher-input" id="switcher-input" type="text" placeholder="输入关键词搜索页面、标签、正文，或直接回车新建…" autocomplete="off">
+        <span class="kbd-hint">ESC</span>
+      </div>
+      <div class="switcher-results" id="switcher-results"></div>
+    </div>
   </div>
 
   <!-- WebDAV Login / Settings Modal -->
   <div class="modal-overlay" id="config-modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="config-modal-title">
       <div class="modal-header">
-        <h2 id="config-modal-title">连接 WebDAV 网盘（登录与同步）</h2>
+        <h2 id="config-modal-title">连接 WebDAV 网盘</h2>
         <button class="icon-btn" id="close-config-btn" type="button" aria-label="关闭">✕</button>
       </div>
 
@@ -177,18 +160,18 @@
               <input id="cfg-base-url" type="url" placeholder="https://dav.jianguoyun.com/dav/" autocomplete="url">
             </div>
             <div class="field">
-              <label for="cfg-folder">应用专属目录</label>
+              <label for="cfg-folder">网盘目录名</label>
               <input id="cfg-folder" type="text" placeholder="WebDAVNotes" autocomplete="off">
             </div>
           </div>
 
-          <div class="field-row" style="margin-top: 12px;">
+          <div class="field-row" style="margin-top: 10px;">
             <div class="field">
               <label for="cfg-username">账号 / 邮箱</label>
               <input id="cfg-username" type="text" placeholder="yourname@example.com" autocomplete="username">
             </div>
             <div class="field">
-              <label for="cfg-password">第三方应用密码（Key）</label>
+              <label for="cfg-password">第三方应用密码</label>
               <div class="password-wrap">
                 <input id="cfg-password" type="password" placeholder="坚果云应用密码" autocomplete="current-password">
                 <button class="secondary-btn" id="toggle-pw-btn" type="button" style="padding: 0 10px;">显示</button>
@@ -196,26 +179,23 @@
             </div>
           </div>
 
-          <div class="field" style="margin-top: 12px;">
-            <label for="cfg-proxy-url">CORS 转发代理地址（坚果云在 GitHub Pages 上使用需填写）</label>
-            <input id="cfg-proxy-url" type="url" placeholder="例如 https://my-dav.workers.dev/dav/ 或 http://127.0.0.1:8787/dav/" autocomplete="off">
-            <span class="field-hint">若使用已配置 CORS 的自建 WebDAV（如 Nextcloud / Nginx / Alist），留空直连即可。</span>
+          <div class="field" style="margin-top: 10px;">
+            <label for="cfg-proxy-url">CORS 转发代理地址（坚果云必填，自建支持 CORS 可留空）</label>
+            <input id="cfg-proxy-url" type="url" placeholder="https://dav-proxy.xxx.workers.dev/dav/" autocomplete="off">
+            <span class="field-hint">支持在网址后附加 <code>?proxy=代理地址</code> 收藏书签，手机端打开可自动预填。</span>
           </div>
 
-          <label class="checkbox-row" style="margin-top: 12px;">
+          <label class="checkbox-row" style="margin-top: 10px;">
             <input id="cfg-remember" type="checkbox" checked>
-            <span>在本设备浏览器记住凭据（取消勾选则仅当前标签页有效，关闭即忘）</span>
+            <span>在本设备浏览器记住凭据（取消则关闭标签页即清除）</span>
           </label>
 
-          <details class="proxy-guide" id="proxy-guide" style="margin-top: 12px;">
+          <details class="proxy-guide" id="proxy-guide" style="margin-top: 10px;">
             <summary>
-              <span>坚果云跨域说明 &amp; 2 分钟免费代理配置代码</span>
+              <span>坚果云跨域代理配置模板（Cloudflare Worker / Nginx / 本地 Node）</span>
               <span>展开 ▾</span>
             </summary>
             <div class="proxy-guide-body">
-              <div>
-                坚果云官方 <code>dav.jianguoyun.com</code> 默认屏蔽第三方网页跨域，因此从 <code>tensofermi.github.io</code> 访问需要一层只做透传的代理（不落盘、不记录密码）。也可通过 <code>?proxy=代理地址</code> 收藏带代理的书签在手机和电脑间复用。
-              </div>
               <div class="code-tabs">
                 <button class="code-tab active" type="button" data-snippet="cf">Cloudflare Worker</button>
                 <button class="code-tab" type="button" data-snippet="nginx">Nginx 反代</button>
@@ -230,14 +210,14 @@
         </div>
 
         <div class="alert-box info" id="local-mode-info" hidden>
-          当前为「仅本地模式」：所有分组、待办和笔记保存在本机浏览器中，不发起任何网络请求。随时可以切回「坚果云」或「自定义 WebDAV」并将本地数据自动合并上云。
+          当前为「仅本地模式」：所有项目与笔记保存在当前浏览器，随时可切换为 WebDAV 并自动合并上云。
         </div>
 
         <div class="alert-box" id="config-feedback" hidden></div>
 
         <div class="modal-footer" style="margin: 4px -20px -18px;">
           <button class="danger-btn" id="disconnect-btn" type="button" hidden>退出登录</button>
-          <span class="toolbar-spacer"></span>
+          <span class="spacer"></span>
           <button class="secondary-btn" id="cancel-config-btn" type="button">取消</button>
           <button class="primary-btn" id="connect-submit-btn" type="submit">验证并登录同步</button>
         </div>
@@ -245,24 +225,24 @@
     </div>
   </div>
 
-  <!-- Create / Edit Group Modal -->
-  <div class="modal-overlay" id="group-modal" hidden>
-    <div class="modal-card compact" role="dialog" aria-modal="true" aria-labelledby="group-modal-title">
+  <!-- Create / Edit Project Modal -->
+  <div class="modal-overlay" id="project-modal" hidden>
+    <div class="modal-card compact" role="dialog" aria-modal="true" aria-labelledby="project-modal-title">
       <div class="modal-header">
-        <h2 id="group-modal-title">新建分组</h2>
-        <button class="icon-btn" id="close-group-btn" type="button" aria-label="关闭">✕</button>
+        <h2 id="project-modal-title">新建项目</h2>
+        <button class="icon-btn" id="close-project-btn" type="button" aria-label="关闭">✕</button>
       </div>
-      <form class="modal-body" id="group-form">
+      <form class="modal-body" id="project-form">
         <div class="field">
-          <label for="group-name-input">分组名称</label>
-          <input id="group-name-input" type="text" placeholder="例如：阅读笔记、本周计划…" maxlength="60" required>
+          <label for="project-name-input">项目名称</label>
+          <input id="project-name-input" type="text" placeholder="例如：llm、物理研究、阅读清单…" maxlength="60" required>
         </div>
         <div class="field">
-          <label>分组颜色</label>
-          <div class="color-palette" id="group-color-palette"></div>
+          <label>标识颜色</label>
+          <div class="color-palette" id="project-color-palette"></div>
         </div>
         <div class="modal-footer" style="margin: 4px -20px -18px;">
-          <button class="secondary-btn" id="cancel-group-btn" type="button">取消</button>
+          <button class="secondary-btn" id="cancel-project-btn" type="button">取消</button>
           <button class="primary-btn" type="submit">保存</button>
         </div>
       </form>
@@ -271,6 +251,6 @@
 
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./app.mjs?v=20261206"></script>
+  <script type="module" src="./app.mjs?v=20261206b"></script>
 </body>
 </html>
