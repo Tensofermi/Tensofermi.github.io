@@ -13,6 +13,7 @@ import {
   DEFAULT_PAGE_ICON,
   GROUP_COLORS,
   PAGE_ICONS,
+  compareGroupItems,
   createStarterDataset,
   escapeHtml,
   exportDatasetToMarkdown,
@@ -489,7 +490,14 @@ function getItemById(id) {
 function getItemsInGroup(groupId) {
   return getActiveItems()
     .filter((it) => it.groupId === groupId)
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
+    .sort(compareGroupItems);
+}
+
+function getNextTopOrderForGroup(groupId) {
+  const existing = getItemsInGroup(groupId);
+  const finiteOrders = existing.map((it) => it.order).filter((v) => Number.isFinite(v));
+  if (finiteOrders.length === 0) return null;
+  return Math.min(...finiteOrders) - 1;
 }
 
 function getPageIcon(item) {
@@ -738,6 +746,7 @@ function createPage(groupId, { title = '', content = '', icon = '📝', tags = [
     isTodo: false,
     done: false,
     pinned: false,
+    order: getNextTopOrderForGroup(targetGroup.id),
     createdAt: now,
     updatedAt: now,
     deleted: false,
@@ -846,11 +855,16 @@ function deleteProject(groupId) {
     active.find((g) => g.id !== groupId);
   const now = Date.now();
 
-  for (const item of state.dataset.items) {
-    if (!item.deleted && item.groupId === groupId) {
-      item.groupId = fallback.id;
-      item.updatedAt = now;
-    }
+  const fallbackItems = getItemsInGroup(fallback.id);
+  const fallbackHasManualOrder = fallbackItems.some((it) => Number.isFinite(it.order));
+  let nextFallbackOrder = fallbackHasManualOrder
+    ? fallbackItems.reduce((acc, it) => Math.max(acc, Number.isFinite(it.order) ? it.order : 0), -1) + 1
+    : null;
+
+  for (const item of getItemsInGroup(groupId)) {
+    item.groupId = fallback.id;
+    item.order = fallbackHasManualOrder ? nextFallbackOrder++ : null;
+    item.updatedAt = now;
   }
   group.deleted = true;
   group.updatedAt = now;
@@ -1040,6 +1054,339 @@ function startProjectPointerDrag(e, group, wrap, fromHandle) {
   window.addEventListener('keydown', onKeyDown);
 }
 
+function movePage(itemId, targetGroupId, targetSlotIndex = 0, { skipCanvasRender = false, silent = false } = {}) {
+  const item = getItemById(itemId);
+  const targetGroup = getGroupById(targetGroupId);
+  if (!item || !targetGroup) return false;
+
+  const sourceGroupId = item.groupId;
+  const now = Date.now();
+
+  if (sourceGroupId === targetGroupId) {
+    const list = getItemsInGroup(targetGroupId);
+    const fromIndex = list.findIndex((it) => it.id === itemId);
+    if (fromIndex === -1 || list.length <= 1) return false;
+
+    const rawSlot = Number.isFinite(targetSlotIndex) ? targetSlotIndex : 0;
+    const insertAt = Math.max(
+      0,
+      Math.min(list.length - 1, rawSlot > fromIndex ? rawSlot - 1 : rawSlot)
+    );
+    if (insertAt === fromIndex) return false;
+
+    const [moved] = list.splice(fromIndex, 1);
+    list.splice(insertAt, 0, moved);
+
+    let changed = false;
+    list.forEach((it, idx) => {
+      if (it.order !== idx) {
+        it.order = idx;
+        it.updatedAt = now;
+        changed = true;
+      }
+    });
+    if (!changed) return false;
+
+    markLocalChanged();
+    if (skipCanvasRender) {
+      renderSidebar();
+      renderTopbar();
+    } else {
+      renderAll();
+    }
+    if (!silent) showToast('已调整页面顺序');
+    return true;
+  }
+
+  // Cross-project move + precise placement
+  const sourceRemaining = getItemsInGroup(sourceGroupId).filter((it) => it.id !== itemId);
+  const sourceHasManualOrder = sourceRemaining.some((it) => Number.isFinite(it.order));
+  if (sourceHasManualOrder) {
+    sourceRemaining.forEach((it, idx) => {
+      if (it.order !== idx) {
+        it.order = idx;
+        it.updatedAt = now;
+      }
+    });
+  }
+
+  const destList = getItemsInGroup(targetGroupId).filter((it) => it.id !== itemId);
+  const rawSlot = Number.isFinite(targetSlotIndex) ? targetSlotIndex : 0;
+  const insertAt = Math.max(0, Math.min(destList.length, rawSlot));
+
+  item.groupId = targetGroupId;
+  item.updatedAt = now;
+  destList.splice(insertAt, 0, item);
+
+  destList.forEach((it, idx) => {
+    if (it.order !== idx) {
+      it.order = idx;
+      it.updatedAt = now;
+    }
+  });
+
+  state.collapsedProjects.delete(targetGroupId);
+  saveUiPrefs();
+  markLocalChanged();
+  if (skipCanvasRender) {
+    renderSidebar();
+    renderTopbar();
+  } else {
+    renderAll();
+  }
+  if (!silent) showToast(`已移入「${targetGroup.name}」`);
+  return true;
+}
+
+let activePageDragCleanup = null;
+let suppressPageClickUntil = 0;
+
+function startPagePointerDrag(e, item, pageRow, fromHandle) {
+  suppressPageClickUntil = 0;
+  if (e.button !== 0 && e.pointerType === 'mouse') return;
+  if (!fromHandle && e.pointerType !== 'mouse') return;
+  if (activePageDragCleanup) activePageDragCleanup(false);
+  if (activeProjectDragCleanup) activeProjectDragCleanup(false);
+
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const pointerId = e.pointerId;
+  const threshold = fromHandle ? 3 : 6;
+  const sidebarScroll = els.projectTree.closest('.sidebar-scroll');
+  const itemId = item.id;
+  const sourceGroupId = item.groupId;
+
+  if (fromHandle) {
+    e.preventDefault();
+    try {
+      e.currentTarget?.setPointerCapture?.(pointerId);
+    } catch {}
+  }
+
+  let active = false;
+  let ghost = null;
+  let dropTarget = null; // { groupId, slotIndex }
+  let hoverCollapsedGroupId = null;
+  let autoExpandTimer = null;
+
+  const clearAutoExpand = () => {
+    if (autoExpandTimer) {
+      clearTimeout(autoExpandTimer);
+      autoExpandTimer = null;
+    }
+    hoverCollapsedGroupId = null;
+  };
+
+  const clearIndicators = () => {
+    for (const el of els.projectTree.querySelectorAll('.tree-page-row')) {
+      el.classList.remove('drop-before', 'drop-after');
+    }
+    for (const el of els.projectTree.querySelectorAll('.tree-project-row')) {
+      el.classList.remove('drop-into', 'drop-into-subtle');
+    }
+  };
+
+  const syncDraggingClass = () => {
+    const liveRow = els.projectTree.querySelector(`.tree-page-row[data-item-id="${CSS.escape(itemId)}"]`);
+    if (liveRow) liveRow.classList.add('is-dragging');
+  };
+
+  const scheduleAutoExpand = (groupId) => {
+    if (hoverCollapsedGroupId === groupId) return;
+    clearAutoExpand();
+    hoverCollapsedGroupId = groupId;
+    autoExpandTimer = setTimeout(() => {
+      if (!active) return;
+      if (state.collapsedProjects.has(groupId)) {
+        state.collapsedProjects.delete(groupId);
+        saveUiPrefs();
+        renderSidebar();
+        syncDraggingClass();
+      }
+      hoverCollapsedGroupId = null;
+      autoExpandTimer = null;
+    }, 550);
+  };
+
+  const updateTarget = (clientY) => {
+    clearIndicators();
+    const projectEls = Array.from(els.projectTree.querySelectorAll('.tree-project'));
+    if (!projectEls.length) {
+      dropTarget = null;
+      clearAutoExpand();
+      return;
+    }
+
+    // 1. Check direct hit on any project header row first (supports collapsed & empty projects)
+    for (const pEl of projectEls) {
+      const gId = pEl.dataset.groupId;
+      const pRow = pEl.querySelector('.tree-project-row');
+      if (!pRow) continue;
+      const rRect = pRow.getBoundingClientRect();
+      if (clientY >= rRect.top && clientY <= rRect.bottom) {
+        const isCollapsed = state.collapsedProjects.has(gId);
+        if (isCollapsed) {
+          scheduleAutoExpand(gId);
+        } else {
+          clearAutoExpand();
+        }
+
+        if (gId !== sourceGroupId) {
+          pRow.classList.add('drop-into');
+          dropTarget = { groupId: gId, slotIndex: 0 };
+          return;
+        }
+        // Dragging onto own project header moves page to top of its project (if not already top)
+        const ownRows = Array.from(pEl.querySelectorAll('.tree-page-row'));
+        const ownFromIdx = ownRows.findIndex((r) => r.dataset.itemId === itemId);
+        if (ownFromIdx > 0 && ownRows[0]) {
+          ownRows[0].classList.add('drop-before');
+          dropTarget = { groupId: gId, slotIndex: 0 };
+        } else {
+          dropTarget = null;
+        }
+        return;
+      }
+    }
+
+    clearAutoExpand();
+
+    // 2. Find which project container vertically owns clientY (or clamp to first/last)
+    let matchedProject = null;
+    for (const pEl of projectEls) {
+      const rect = pEl.getBoundingClientRect();
+      if (clientY >= rect.top && clientY <= rect.bottom) {
+        matchedProject = pEl;
+        break;
+      }
+    }
+    if (!matchedProject) {
+      const firstRect = projectEls[0].getBoundingClientRect();
+      matchedProject = clientY < firstRect.top ? projectEls[0] : projectEls[projectEls.length - 1];
+    }
+
+    const gId = matchedProject.dataset.groupId;
+    const pRow = matchedProject.querySelector('.tree-project-row');
+    const pageRows = Array.from(matchedProject.querySelectorAll('.tree-page-row'));
+
+    // Empty or collapsed project fallback
+    if (pageRows.length === 0) {
+      if (gId !== sourceGroupId) {
+        if (pRow) pRow.classList.add('drop-into');
+        dropTarget = { groupId: gId, slotIndex: 0 };
+      } else {
+        dropTarget = null;
+      }
+      return;
+    }
+
+    let slot = pageRows.length;
+    for (let idx = 0; idx < pageRows.length; idx += 1) {
+      const r = pageRows[idx].getBoundingClientRect();
+      if (clientY < r.top + r.height / 2) {
+        slot = idx;
+        break;
+      }
+    }
+
+    if (gId === sourceGroupId) {
+      const fromIndex = pageRows.findIndex((r) => r.dataset.itemId === itemId);
+      if (fromIndex !== -1 && (slot === fromIndex || slot === fromIndex + 1)) {
+        dropTarget = null;
+        return;
+      }
+    } else if (pRow) {
+      pRow.classList.add('drop-into-subtle');
+    }
+
+    dropTarget = { groupId: gId, slotIndex: slot };
+    if (slot < pageRows.length) {
+      pageRows[slot].classList.add('drop-before');
+    } else {
+      pageRows[pageRows.length - 1].classList.add('drop-after');
+    }
+  };
+
+  const onMove = (ev) => {
+    if (ev.pointerId !== pointerId) return;
+    if (!active) {
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < threshold) return;
+      active = true;
+      document.body.classList.add('is-reordering-projects');
+      pageRow.classList.add('is-dragging');
+
+      ghost = document.createElement('div');
+      ghost.className = 'drag-ghost';
+      const iconEl = document.createElement('span');
+      iconEl.textContent = getPageIcon(item);
+      const labelEl = document.createElement('span');
+      labelEl.textContent = item.title.trim() || '无标题页面';
+      ghost.append(iconEl, labelEl);
+      document.body.appendChild(ghost);
+    }
+
+    ev.preventDefault();
+    if (ghost) {
+      ghost.style.transform = `translate3d(${Math.round(ev.clientX + 12)}px, ${Math.round(ev.clientY - 14)}px, 0)`;
+    }
+
+    if (sidebarScroll) {
+      const sRect = sidebarScroll.getBoundingClientRect();
+      if (ev.clientY < sRect.top + 36) sidebarScroll.scrollTop -= 8;
+      else if (ev.clientY > sRect.bottom - 36) sidebarScroll.scrollTop += 8;
+    }
+
+    updateTarget(ev.clientY);
+  };
+
+  const finish = (commit) => {
+    clearAutoExpand();
+    window.removeEventListener('pointermove', onMove, { passive: false });
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
+    window.removeEventListener('keydown', onKeyDown);
+    activePageDragCleanup = null;
+
+    clearIndicators();
+    for (const el of els.projectTree.querySelectorAll('.tree-page-row.is-dragging')) {
+      el.classList.remove('is-dragging');
+    }
+    document.body.classList.remove('is-reordering-projects');
+    if (ghost) {
+      ghost.remove();
+      ghost = null;
+    }
+
+    if (active) {
+      suppressPageClickUntil = Date.now() + 100;
+      if (commit && dropTarget) {
+        movePage(itemId, dropTarget.groupId, dropTarget.slotIndex);
+      }
+    }
+  };
+
+  const onUp = (ev) => {
+    if (ev.pointerId !== pointerId) return;
+    finish(true);
+  };
+  const onCancel = (ev) => {
+    if (ev.pointerId !== pointerId) return;
+    finish(false);
+  };
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      finish(false);
+    }
+  };
+
+  activePageDragCleanup = finish;
+  window.addEventListener('pointermove', onMove, { passive: false });
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onCancel);
+  window.addEventListener('keydown', onKeyDown);
+}
+
 // ---------- Rendering: Sync Status, Sidebar, Topbar, Outline ----------
 function renderSyncStatus() {
   const ready = isWebDAVReady();
@@ -1203,6 +1550,23 @@ function renderSidebar() {
         children.appendChild(empty);
       } else {
         for (const item of items) {
+          const pageRow = document.createElement('div');
+          pageRow.className = 'tree-page-row';
+          pageRow.dataset.itemId = item.id;
+          pageRow.dataset.groupId = group.id;
+
+          const pHandle = document.createElement('span');
+          pHandle.className = 'tree-page-drag-handle';
+          pHandle.setAttribute('aria-label', `拖动调整「${item.title.trim() || '无标题页面'}」顺序或项目归属`);
+          pHandle.title = '拖动排序或跨项目移动';
+          pHandle.innerHTML =
+            '<svg viewBox="0 0 10 14" fill="currentColor" aria-hidden="true"><circle cx="3" cy="2.5" r="1.1"/><circle cx="7" cy="2.5" r="1.1"/><circle cx="3" cy="7" r="1.1"/><circle cx="7" cy="7" r="1.1"/><circle cx="3" cy="11.5" r="1.1"/><circle cx="7" cy="11.5" r="1.1"/></svg>';
+          pHandle.addEventListener('pointerdown', (e) => {
+            e.stopPropagation();
+            startPagePointerDrag(e, item, pageRow, true);
+          });
+          pageRow.appendChild(pHandle);
+
           const pBtn = document.createElement('button');
           pBtn.type = 'button';
           const isCurrent = state.route.type === 'page' && state.route.itemId === item.id;
@@ -1210,8 +1574,15 @@ function renderSidebar() {
           pBtn.innerHTML = `<span class="tree-page-icon"></span><span class="tree-page-title"></span>`;
           pBtn.querySelector('.tree-page-icon').textContent = getPageIcon(item);
           pBtn.querySelector('.tree-page-title').textContent = item.title.trim() || '无标题页面';
-          pBtn.addEventListener('click', () => navigate({ type: 'page', itemId: item.id }));
-          children.appendChild(pBtn);
+          pBtn.addEventListener('pointerdown', (e) => {
+            startPagePointerDrag(e, item, pageRow, false);
+          });
+          pBtn.addEventListener('click', () => {
+            if (Date.now() < suppressPageClickUntil) return;
+            navigate({ type: 'page', itemId: item.id });
+          });
+          pageRow.appendChild(pBtn);
+          children.appendChild(pageRow);
         }
       }
       wrap.appendChild(children);
@@ -1816,8 +2187,9 @@ function buildDocHeaderElement(item) {
     select.appendChild(opt);
   }
   select.addEventListener('change', (e) => {
-    state.collapsedProjects.delete(e.target.value);
-    updateItem(item.id, { groupId: e.target.value }, { skipCanvasRender: true });
+    if (e.target.value !== item.groupId) {
+      movePage(item.id, e.target.value, 0, { skipCanvasRender: true, silent: true });
+    }
   });
   rowProj.querySelector('.prop-val').appendChild(select);
   props.appendChild(rowProj);
