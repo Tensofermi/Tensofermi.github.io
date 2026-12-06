@@ -3,7 +3,9 @@
  * Works in modern browsers (HTTPS / localhost) and Node.js >= 20.
  */
 
-const PBKDF2_ITERATIONS = 150000;
+export const PBKDF2_ITERATIONS = 600000;
+const LEGACY_V1_ITERATIONS = 150000;
+export const MIN_PASSPHRASE_LENGTH = 8;
 
 function getSubtle() {
   const subtle = globalThis.crypto?.subtle;
@@ -32,7 +34,7 @@ function base64ToBytes(b64) {
   return new Uint8Array(Buffer.from(b64, 'base64'));
 }
 
-async function deriveAesKey(passphrase, saltBytes) {
+async function deriveAesKey(passphrase, saltBytes, iterations = PBKDF2_ITERATIONS) {
   const subtle = getSubtle();
   const enc = new TextEncoder();
   const baseKey = await subtle.importKey(
@@ -46,7 +48,7 @@ async function deriveAesKey(passphrase, saltBytes) {
     {
       name: 'PBKDF2',
       salt: saltBytes,
-      iterations: PBKDF2_ITERATIONS,
+      iterations,
       hash: 'SHA-256',
     },
     baseKey,
@@ -57,20 +59,21 @@ async function deriveAesKey(passphrase, saltBytes) {
 }
 
 export async function encryptSecret(plaintext, passphrase) {
-  if (!passphrase || String(passphrase).length < 4) {
-    throw new Error('请设置至少 4 位的本地解锁口令。');
+  if (!passphrase || String(passphrase).length < MIN_PASSPHRASE_LENGTH) {
+    throw new Error(`请设置至少 ${MIN_PASSPHRASE_LENGTH} 位的本地解锁口令。`);
   }
   const subtle = getSubtle();
   const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-  const key = await deriveAesKey(passphrase, salt);
+  const key = await deriveAesKey(passphrase, salt, PBKDF2_ITERATIONS);
   const cipherBuf = await subtle.encrypt(
     { name: 'AES-GCM', iv },
     key,
     new TextEncoder().encode(String(plaintext))
   );
   return {
-    v: 1,
+    v: 2,
+    iter: PBKDF2_ITERATIONS,
     salt: bytesToBase64(salt),
     iv: bytesToBase64(iv),
     ct: bytesToBase64(new Uint8Array(cipherBuf)),
@@ -85,7 +88,11 @@ export async function decryptSecret(vault, passphrase) {
   const salt = base64ToBytes(vault.salt);
   const iv = base64ToBytes(vault.iv);
   const ct = base64ToBytes(vault.ct);
-  const key = await deriveAesKey(passphrase, salt);
+  const iterations =
+    Number.isInteger(vault.iter) && vault.iter >= 100000 && vault.iter <= 5000000
+      ? vault.iter
+      : LEGACY_V1_ITERATIONS;
+  const key = await deriveAesKey(passphrase, salt, iterations);
   try {
     const plainBuf = await subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
     return new TextDecoder().decode(plainBuf);

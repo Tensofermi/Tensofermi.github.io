@@ -9,9 +9,9 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#083a7c">
-  <script src="./theme-init.js"></script>
+  <script src="./theme-init.js?v=20261206i"></script>
   <link rel="stylesheet" href="./vendor/katex/katex.min.css?v=0.19.1">
-  <link rel="stylesheet" href="./styles.css?v=20261206h">
+  <link rel="stylesheet" href="./styles.css?v=20261206i">
 </head>
 <body>
   <div class="workspace" id="workspace">
@@ -214,7 +214,7 @@
                 <input type="radio" name="storage-mode" value="encrypted">
                 <div>
                   <strong>加密记住（Web Crypto AES-GCM · 推荐多日使用）</strong>
-                  <span>用自定义本地口令加密后存储，不留明文密码，新开页面输入口令解锁。</span>
+                  <span>用至少 8 位本地口令加密存储（PBKDF2 60万次），解锁后仅存于当前页面内存，不写入共享存储。</span>
                 </div>
               </label>
               <label class="storage-option">
@@ -228,8 +228,8 @@
           </div>
 
           <div class="field" id="vault-passphrase-field" hidden style="margin-top: 8px;">
-            <label for="cfg-vault-passphrase">设置本地解锁口令（至少 4 位，不会上传到云端）</label>
-            <input id="cfg-vault-passphrase" type="password" placeholder="输入用于加密本机密码的口令" autocomplete="new-password">
+            <label for="cfg-vault-passphrase">设置本地解锁口令（至少 8 位，不会上传到云端）</label>
+            <input id="cfg-vault-passphrase" type="password" placeholder="输入至少 8 位的本地解锁口令" autocomplete="new-password">
           </div>
 
           <details class="proxy-guide" id="proxy-guide" style="margin-top: 10px;">
@@ -336,6 +336,6 @@
 
   <script defer src="./vendor/katex/katex.min.js?v=0.19.1"></script>
   <script defer src="./vendor/katex/copy-tex.min.js?v=0.19.1"></script>
-  <script type="module" src="./app.mjs?v=20261206h"></script>
+  <script type="module" src="./app.mjs?v=20261206i"></script>
 </body>
 </html>
