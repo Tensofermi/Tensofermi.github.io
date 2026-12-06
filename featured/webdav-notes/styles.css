@@ -298,7 +298,33 @@ button {
 
 /* Project Tree */
 .tree-project {
+  position: relative;
   margin-bottom: 3px;
+}
+
+.tree-project.is-dragging {
+  opacity: 0.38;
+}
+
+.tree-project.drop-before::before,
+.tree-project.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.tree-project.drop-before::before {
+  top: -2px;
+}
+
+.tree-project.drop-after::after {
+  bottom: -2px;
 }
 
 .tree-project-row {
@@ -318,8 +344,70 @@ button {
   background: var(--bg-active);
 }
 
+.tree-drag-handle {
+  width: 14px;
+  height: 24px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  opacity: 0.28;
+  cursor: grab;
+  touch-action: none;
+  border-radius: 4px;
+  transition: opacity 0.12s ease, color 0.12s ease, background-color 0.12s ease;
+}
+
+.tree-project-row:hover .tree-drag-handle,
+.tree-project-row:focus-within .tree-drag-handle {
+  opacity: 0.85;
+}
+
+.tree-drag-handle:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+.tree-drag-handle svg {
+  width: 10px;
+  height: 14px;
+  pointer-events: none;
+}
+
+body.is-reordering-projects,
+body.is-reordering-projects * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+.drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 300;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--accent);
+  background: var(--bg-elevated);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  box-shadow: var(--shadow-md);
+  opacity: 0.94;
+  max-width: 220px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .tree-chevron {
-  width: 22px;
+  width: 18px;
   height: 26px;
   border: none;
   background: transparent;
@@ -2239,6 +2327,11 @@ html[data-theme="dark"] .toast {
 
   .tree-actions {
     opacity: 1;
+  }
+
+  .tree-drag-handle {
+    width: 22px;
+    opacity: 0.58;
   }
 
   .canvas-scroll {
