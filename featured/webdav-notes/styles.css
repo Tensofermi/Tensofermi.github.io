@@ -1723,6 +1723,29 @@ html[data-theme="dark"] .theme-icon-moon { display: block; }
   color: var(--text-muted);
 }
 
+.body-loading-box {
+  margin: 24px 0;
+  padding: 28px 20px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-sidebar);
+  color: var(--text-secondary);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.body-loading-box p {
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.body-loading-err {
+  color: var(--danger);
+}
+
 /* KaTeX LaTeX Math Typography & Responsive Overflow */
 .md-math-block {
   margin: 0.95em 0;

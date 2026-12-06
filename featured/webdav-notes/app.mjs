@@ -1,19 +1,32 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261206k';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261206l';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
+  INDEX_FILENAME,
   JIANGUOYUN_BASE_URL,
+  NOTES_DIR,
   WebDAVClient,
   isJianguoyunUrl,
   normalizeBaseUrl,
   normalizeFolder,
-} from './dav-client.mjs?v=20261206k';
+  noteFilePath,
+} from './dav-client.mjs?v=20261206l';
+import {
+  loadDatasetFromStore,
+  saveDatasetToStore,
+  saveSingleBodyToStore,
+} from './idb-store.mjs?v=20261206l';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
+  EMPTY_CONTENT_HASH,
   GROUP_COLORS,
   PAGE_ICONS,
+  SPLIT_LAYOUT_TAG,
+  buildSplitIndex,
   compareGroupItems,
+  computeContentHash,
+  createEmptyDataset,
   createStarterDataset,
   escapeHtml,
   exportDatasetToMarkdown,
@@ -21,13 +34,16 @@ import {
   extractOutline,
   generateId,
   getItemTaskStats,
+  hydrateDatasetFromIndex,
   mergeDatasets,
+  mergeSplitDatasets,
   normalizeDataset,
   pruneOldTombstones,
+  refreshItemContentFields,
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261206k';
+} from './sync-store.mjs?v=20261206l';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -143,7 +159,8 @@ node featured/webdav-notes/proxy/local-proxy.mjs
 const uiPrefs = loadUiPrefs();
 
 const state = {
-  dataset: loadLocalDataset(),
+  dataset: createEmptyDataset(),
+  storageBackend: 'idb',
   config: loadConfig(),
   syncMeta: loadSyncMeta(),
   // Navigation route:
@@ -161,6 +178,9 @@ const state = {
   resyncRequested: false,
   syncTimer: null,
   syncInFlight: null,
+  bodyLoadPromises: new Map(),
+  bodyLoadErrors: new Map(),
+  warmupInFlight: false,
   pendingPrefill: null, // { proxyUrl, baseUrl, hosts: [] }
   editingProjectId: null,
   selectedProjectColor: GROUP_COLORS[0],
@@ -274,23 +294,28 @@ const els = {
   toastContainer: document.getElementById('toast-container'),
 };
 
-// ---------- Persistence ----------
-function loadLocalDataset() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.DATA);
-    if (raw) return normalizeDataset(JSON.parse(raw));
-  } catch (err) {
-    console.warn('Local dataset load failed:', err);
-  }
-  const starter = createStarterDataset();
-  saveLocalDataset(starter);
-  return starter;
-}
+// ---------- Persistence (IndexedDB with automatic legacy localStorage migration) ----------
+let localSaveQueue = Promise.resolve();
 
-function saveLocalDataset(dataset) {
-  try {
-    localStorage.setItem(STORAGE_KEYS.DATA, JSON.stringify(dataset));
-  } catch {}
+function saveLocalDataset(dataset, { dirtyBodyIds = null, deletedBodyIds = [] } = {}) {
+  const snapshot = {
+    version: dataset.version,
+    groups: dataset.groups.map((g) => ({ ...g })),
+    items: dataset.items.map((it) => ({ ...it })),
+  };
+  localSaveQueue = localSaveQueue
+    .then(() =>
+      saveDatasetToStore(snapshot, {
+        buildSplitIndex,
+        legacyStorageKey: STORAGE_KEYS.DATA,
+        dirtyBodyIds,
+        deletedBodyIds,
+      })
+    )
+    .catch((err) => {
+      console.warn('Local dataset persist failed:', err);
+    });
+  return localSaveQueue;
 }
 
 function loadTrustedHosts() {
@@ -577,10 +602,29 @@ function showToast(message, { actionLabel = null, onAction = null, duration = 35
   setTimeout(() => el.remove(), duration);
 }
 
-// ---------- Sync Engine ----------
-function markLocalChanged() {
+// ---------- Sync Engine (v3 Split-File: index.json + notes/<id>.md + IndexedDB) ----------
+const UPLOAD_CONCURRENCY = 3;
+const WARMUP_CONCURRENCY = 2;
+
+async function runWithConcurrency(items, limit, worker) {
+  const list = Array.from(items || []);
+  if (list.length === 0) return [];
+  const results = new Array(list.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, list.length) }, async () => {
+    while (cursor < list.length) {
+      const idx = cursor;
+      cursor += 1;
+      results[idx] = await worker(list[idx], idx);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+function markLocalChanged({ dirtyBodyIds = [] } = {}) {
   state.localRevision += 1;
-  saveLocalDataset(state.dataset);
+  saveLocalDataset(state.dataset, { dirtyBodyIds });
   state.dirty = true;
   if (isWebDAVReady()) {
     state.syncStatus = state.syncInFlight ? 'syncing' : 'pending';
@@ -593,10 +637,127 @@ function markLocalChanged() {
 }
 
 /**
- * Race-safe, conflict-resilient sync:
+ * Fetch a single note's Markdown body on demand from WebDAV `notes/<id>.md`,
+ * cache it into IndexedDB, and refresh the active view if relevant.
+ */
+async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError = false } = {}) {
+  const item = getItemById(itemId);
+  if (!item || item.deleted) return item;
+  if (!forceRefetch && item.contentLoaded !== false) return item;
+  if (!isWebDAVReady()) return item;
+
+  if (!forceRefetch && state.bodyLoadPromises.has(itemId)) {
+    return state.bodyLoadPromises.get(itemId);
+  }
+
+  state.bodyLoadErrors.delete(itemId);
+  const promise = (async () => {
+    const client = new WebDAVClient(state.config);
+    const expectedHash = item.contentHash || '';
+    try {
+      const res = await client.readText(noteFilePath(item.id));
+      const latest = getItemById(itemId);
+      if (!latest || latest.deleted) return latest;
+      // Avoid overwriting if user somehow loaded/edited while request was in flight
+      if (!forceRefetch && latest.contentLoaded !== false && latest.contentHash !== expectedHash) {
+        return latest;
+      }
+
+      if (!res.exists) {
+        if ((latest.contentLength || 0) === 0 && (!latest.contentHash || latest.contentHash === EMPTY_CONTENT_HASH)) {
+          latest.content = '';
+          latest.contentLoaded = true;
+          latest.contentHash = EMPTY_CONTENT_HASH;
+          await saveSingleBodyToStore(latest).catch(() => {});
+        } else {
+          throw new Error('云端缺少该笔记正文文件（404）');
+        }
+      } else {
+        const text = String(res.text ?? '');
+        const actualHash = computeContentHash(text);
+        latest.content = text;
+        latest.contentLoaded = true;
+        latest.contentLength = text.length;
+        if (!latest.contentHash || actualHash === latest.contentHash) {
+          latest.contentHash = actualHash;
+        }
+        await saveSingleBodyToStore(latest).catch(() => {});
+      }
+
+      state.bodyLoadErrors.delete(itemId);
+      if (state.route.type === 'page' && state.route.itemId === itemId) {
+        renderPageView(itemId);
+        renderOutline(latest);
+      } else if (state.route.type === 'tasks') {
+        renderTasksView();
+      }
+      renderSidebar();
+      return latest;
+    } catch (err) {
+      const msg = err?.message || '正文加载失败';
+      state.bodyLoadErrors.set(itemId, msg);
+      if (!silentError) showToast(msg, { duration: 4200 });
+      if (state.route.type === 'page' && state.route.itemId === itemId) {
+        renderPageView(itemId);
+      }
+      return getItemById(itemId);
+    } finally {
+      state.bodyLoadPromises.delete(itemId);
+    }
+  })();
+
+  state.bodyLoadPromises.set(itemId, promise);
+  return promise;
+}
+
+/**
+ * Quietly warm up unloaded active note bodies into IndexedDB in the background
+ * so Cmd+K full-text search, Tasks view, and offline reading have 100% coverage.
+ */
+async function warmUpUnloadedBodies({ priorityIds = [], waitAll = false } = {}) {
+  if (!isWebDAVReady()) return;
+  if (state.warmupInFlight && !waitAll) return;
+
+  const prioritySet = new Set(priorityIds);
+  const candidates = getActiveItems()
+    .filter((it) => it.contentLoaded === false)
+    .sort((a, b) => {
+      const pa = prioritySet.has(a.id) ? 0 : 1;
+      const pb = prioritySet.has(b.id) ? 0 : 1;
+      if (pa !== pb) return pa - pb;
+      const ta = (a.taskStats?.total || 0) > 0 ? 0 : 1;
+      const tb = (b.taskStats?.total || 0) > 0 ? 0 : 1;
+      if (ta !== tb) return ta - tb;
+      return b.updatedAt - a.updatedAt;
+    });
+
+  if (candidates.length === 0) return;
+
+  state.warmupInFlight = true;
+  try {
+    await runWithConcurrency(candidates, WARMUP_CONCURRENCY, async (it) => {
+      if (!isWebDAVReady()) return;
+      await ensureItemBodyLoaded(it.id, { silentError: true });
+    });
+  } finally {
+    state.warmupInFlight = false;
+  }
+}
+
+async function ensureAllActiveBodiesLoaded() {
+  const missing = getActiveItems().filter((it) => it.contentLoaded === false);
+  if (missing.length === 0) return true;
+  if (!isWebDAVReady()) return false;
+  await warmUpUnloadedBodies({ priorityIds: missing.map((m) => m.id), waitAll: true });
+  return getActiveItems().every((it) => it.contentLoaded !== false);
+}
+
+/**
+ * Race-safe, conflict-resilient v3 split-file sync:
+ * - Two-phase write: PUT dirty `notes/<id>.md` FIRST, then PUT `index.json` with `If-Match`.
  * - Tracks `localRevision` so edits typed while an upload is in flight are NEVER overwritten.
- * - Uses bounded 412 retry loop ALWAYS passing `If-Match` on every attempt.
- * - Queues follow-up sync automatically if local data changed during network round-trip.
+ * - Automatically migrates legacy single-file `data.json` into `index.json` + `notes/*.md`
+ *   while preserving legacy `data.json` untouched as a read-only safety backup.
  */
 async function syncWithCloud({ silent = false, forcePull = false } = {}) {
   if (!isWebDAVReady()) return false;
@@ -617,8 +778,13 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
 
     try {
       const startRev = state.localRevision;
-      if (!state.dirty && !forcePull && (state.syncMeta.etag || state.syncMeta.lastModified)) {
-        const meta = await client.headFile(DATA_FILENAME);
+      if (
+        !state.dirty &&
+        !forcePull &&
+        state.syncMeta.layout === SPLIT_LAYOUT_TAG &&
+        (state.syncMeta.etag || state.syncMeta.lastModified)
+      ) {
+        const meta = await client.headFile(INDEX_FILENAME);
         const sameEtag = Boolean(meta.etag && state.syncMeta.etag && meta.etag === state.syncMeta.etag);
         const sameMod = Boolean(
           !meta.etag &&
@@ -635,6 +801,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
             followUpNeeded = true;
           }
           renderSyncStatus();
+          warmUpUnloadedBodies();
           return true;
         }
       }
@@ -642,31 +809,112 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
       let syncedDataset = null;
       let syncedFromRev = state.localRevision;
       let anyRemoteChange = false;
+      let migratedFromLegacy = false;
+      let downloadedBodyIds = [];
+      let cleanedBodyIds = [];
 
       for (let attempt = 0; attempt <= MAX_CONFLICT_RETRIES; attempt += 1) {
-        const remote = await client.readJson(DATA_FILENAME);
+        const remoteIndex = await client.readJson(INDEX_FILENAME);
         syncedFromRev = state.localRevision;
         const localSnapshot = structuredClone(state.dataset);
-        const mergeRes = mergeDatasets(localSnapshot, remote.exists ? remote.data : null);
-        if (mergeRes.changedFromLocal) anyRemoteChange = true;
 
-        if (!mergeRes.changedFromRemote && remote.exists && !state.dirty) {
+        // First-time upgrade / empty cloud folder path
+        if (!remoteIndex.exists) {
+          const legacyRemote = await client.readJson(DATA_FILENAME);
+          let merged;
+          if (legacyRemote.exists && legacyRemote.data) {
+            const legacyMerge = mergeDatasets(localSnapshot, legacyRemote.data);
+            merged = pruneOldTombstones(legacyMerge.dataset);
+            if (legacyMerge.changedFromLocal) anyRemoteChange = true;
+            migratedFromLegacy = true;
+          } else {
+            merged = pruneOldTombstones(localSnapshot);
+          }
+
+          await client.ensureSubfolder(NOTES_DIR);
+          const activeBodies = merged.items.filter((it) => !it.deleted && it.contentLoaded !== false);
+          await runWithConcurrency(activeBodies, UPLOAD_CONCURRENCY, async (it) => {
+            await client.writeText(noteFilePath(it.id), it.content ?? '');
+          });
+
+          const indexPayload = buildSplitIndex(merged);
+          try {
+            const putRes = await client.writeJson(INDEX_FILENAME, indexPayload);
+            syncedDataset = merged;
+            saveSyncMeta({
+              layout: SPLIT_LAYOUT_TAG,
+              etag: putRes.etag || null,
+              lastModified: putRes.lastModified || null,
+              lastSyncedAt: Date.now(),
+            });
+            break;
+          } catch (putErr) {
+            if (putErr && putErr.status === 412 && attempt < MAX_CONFLICT_RETRIES) {
+              continue;
+            }
+            throw putErr;
+          }
+        }
+
+        // Standard v3 split-file merge
+        const mergeRes = mergeSplitDatasets(localSnapshot, remoteIndex.data);
+        if (mergeRes.changedFromLocal) anyRemoteChange = true;
+        downloadedBodyIds = mergeRes.bodiesToDownload;
+
+        if (
+          !mergeRes.changedFromRemote &&
+          mergeRes.bodiesToUpload.length === 0 &&
+          mergeRes.bodiesToDelete.length === 0 &&
+          !state.dirty
+        ) {
           syncedDataset = mergeRes.dataset;
           saveSyncMeta({
-            etag: remote.etag || state.syncMeta.etag,
-            lastModified: remote.lastModified || state.syncMeta.lastModified,
+            layout: SPLIT_LAYOUT_TAG,
+            etag: remoteIndex.etag || state.syncMeta.etag,
+            lastModified: remoteIndex.lastModified || state.syncMeta.lastModified,
             lastSyncedAt: Date.now(),
           });
           break;
         }
 
-        const payloadToUpload = pruneOldTombstones(mergeRes.dataset);
-        try {
-          const putRes = await client.writeJson(DATA_FILENAME, payloadToUpload, {
-            ifMatch: remote.exists && remote.etag ? remote.etag : null,
+        // Phase 1: upload dirty note bodies BEFORE updating index.json
+        if (mergeRes.bodiesToUpload.length > 0) {
+          await client.ensureSubfolder(NOTES_DIR);
+          await runWithConcurrency(mergeRes.bodiesToUpload, UPLOAD_CONCURRENCY, async (it) => {
+            await client.writeText(noteFilePath(it.id), it.content ?? '');
           });
-          syncedDataset = payloadToUpload;
+        }
+
+        // Best-effort cleanup of >24h compacted tombstone body files
+        cleanedBodyIds = [];
+        if (mergeRes.bodiesToDelete.length > 0) {
+          await runWithConcurrency(mergeRes.bodiesToDelete, UPLOAD_CONCURRENCY, async (delId) => {
+            try {
+              await client.deleteFile(noteFilePath(delId));
+              cleanedBodyIds.push(delId);
+            } catch {
+              // Non-fatal: will retry on a future sync
+            }
+          });
+          if (cleanedBodyIds.length > 0) {
+            const cleanedSet = new Set(cleanedBodyIds);
+            for (const it of mergeRes.dataset.items) {
+              if (cleanedSet.has(it.id)) it.bodyCleaned = true;
+            }
+            for (const it of mergeRes.indexPayload.items) {
+              if (cleanedSet.has(it.id)) it.bodyCleaned = true;
+            }
+          }
+        }
+
+        // Phase 2: atomically commit index.json with If-Match optimistic lock
+        try {
+          const putRes = await client.writeJson(INDEX_FILENAME, mergeRes.indexPayload, {
+            ifMatch: remoteIndex.etag || null,
+          });
+          syncedDataset = mergeRes.dataset;
           saveSyncMeta({
+            layout: SPLIT_LAYOUT_TAG,
             etag: putRes.etag || null,
             lastModified: putRes.lastModified || null,
             lastSyncedAt: Date.now(),
@@ -687,7 +935,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
         state.dirty = true;
         state.syncStatus = 'pending';
         followUpNeeded = true;
-        saveLocalDataset(state.dataset);
+        saveLocalDataset(state.dataset, { dirtyBodyIds: null, deletedBodyIds: cleanedBodyIds });
         renderSidebar();
         renderSyncStatus();
       } else {
@@ -704,18 +952,24 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
         const activePageChangedRemotely =
           Boolean(anyRemoteChange && isEditingText && prevEditingItem && nextEditingItem) &&
           (prevEditingItem.title !== nextEditingItem.title ||
-            prevEditingItem.content !== nextEditingItem.content ||
+            prevEditingItem.contentHash !== nextEditingItem.contentHash ||
             prevEditingItem.deleted !== nextEditingItem.deleted);
 
         state.dataset = syncedDataset;
         state.dirty = false;
-        saveLocalDataset(state.dataset);
+        saveLocalDataset(state.dataset, {
+          dirtyBodyIds: migratedFromLegacy ? null : [],
+          deletedBodyIds: cleanedBodyIds,
+        });
         state.syncStatus = 'connected';
         state.syncMessage = '';
 
         // Avoid disrupting active typing cursor if remote updated the currently edited page; notify instead.
         if (anyRemoteChange && !isEditingText) {
           renderAll();
+          if (editingPageId && nextEditingItem && !nextEditingItem.deleted && nextEditingItem.contentLoaded === false) {
+            ensureItemBodyLoaded(editingPageId);
+          }
         } else {
           renderSidebar();
           renderSyncStatus();
@@ -726,7 +980,8 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
               showToast('检测到云端更新了当前页面（继续输入将保留本地版）', {
                 actionLabel: '加载云端版本',
                 duration: 9000,
-                onAction: () => {
+                onAction: async () => {
+                  await ensureItemBodyLoaded(editingPageId, { forceRefetch: true });
                   renderAll();
                   showToast('已加载云端最新版本');
                 },
@@ -736,7 +991,16 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
         }
       }
 
-      if (!silent) {
+      // Warm up any newly synced unloaded bodies in the background (prioritizing active page & tasks)
+      const priorityIds = [];
+      if (state.route.type === 'page' && state.route.itemId) priorityIds.push(state.route.itemId);
+      if (downloadedBodyIds.length > 0 || getActiveItems().some((it) => it.contentLoaded === false)) {
+        warmUpUnloadedBodies({ priorityIds });
+      }
+
+      if (migratedFromLegacy) {
+        showToast('已自动升级为独立文件存储（旧备份 data.json 已保留）', { duration: 5000 });
+      } else if (!silent) {
         showToast(anyRemoteChange ? '已从云端合并最新笔记' : '已与 WebDAV 同步');
       }
       return true;
@@ -781,28 +1045,32 @@ function navigate(route, { closeMobile = true } = {}) {
 function createPage(groupId, { title = '', content = '', icon = '📝', tags = [], openInEdit = true } = {}) {
   const targetGroup = getGroupById(groupId) || getActiveGroups()[0];
   const now = Date.now();
-  const item = {
-    id: generateId('note'),
-    groupId: targetGroup.id,
-    icon,
-    tags,
-    title,
+  const item = refreshItemContentFields(
+    {
+      id: generateId('note'),
+      groupId: targetGroup.id,
+      icon,
+      tags,
+      title,
+      content: '',
+      isTodo: false,
+      done: false,
+      pinned: false,
+      order: getNextTopOrderForGroup(targetGroup.id),
+      createdAt: now,
+      updatedAt: now,
+      deleted: false,
+    },
     content,
-    isTodo: false,
-    done: false,
-    pinned: false,
-    order: getNextTopOrderForGroup(targetGroup.id),
-    createdAt: now,
-    updatedAt: now,
-    deleted: false,
-  };
+    now
+  );
   state.dataset.items.unshift(item);
   state.collapsedProjects.delete(targetGroup.id);
   if (openInEdit && state.docMode === 'read') {
     state.docMode = window.innerWidth > 1080 ? 'split' : 'edit';
     saveUiPrefs();
   }
-  markLocalChanged();
+  markLocalChanged({ dirtyBodyIds: [item.id] });
   navigate({ type: 'page', itemId: item.id });
   setTimeout(() => {
     const titleEl = document.getElementById('doc-title-input');
@@ -811,11 +1079,20 @@ function createPage(groupId, { title = '', content = '', icon = '📝', tags = [
   return item;
 }
 
-function updateItem(itemId, patch, { skipCanvasRender = false } = {}) {
+function updateItem(itemId, patch, { skipCanvasRender = false, fromLiveEditor = false } = {}) {
   const item = getItemById(itemId);
   if (!item) return;
-  Object.assign(item, patch, { updatedAt: nextMonotonicTs(item.updatedAt) });
-  markLocalChanged();
+  const hasContentPatch = Object.prototype.hasOwnProperty.call(patch, 'content');
+  if (hasContentPatch && item.contentLoaded === false && !fromLiveEditor) {
+    return;
+  }
+  const nextTs = nextMonotonicTs(item.updatedAt);
+  const contentChanged = hasContentPatch && (patch.content !== item.content || item.contentLoaded === false);
+  Object.assign(item, patch, { updatedAt: nextTs });
+  if (contentChanged) {
+    refreshItemContentFields(item, patch.content, nextTs);
+  }
+  markLocalChanged({ dirtyBodyIds: contentChanged ? [item.id] : [] });
   renderSidebar();
   renderTopbar();
   if (!skipCanvasRender) {
@@ -1742,7 +2019,7 @@ function buildPageCard(item, { showGroup = false } = {}) {
   card.className = 'page-card';
   const group = getGroupById(item.groupId);
   const stats = getItemTaskStats(item);
-  const snippet = plainSnippet(item.content);
+  const snippet = item.contentLoaded === false ? item.snippet || '' : plainSnippet(item.content);
 
   const head = document.createElement('div');
   head.className = 'page-card-head';
@@ -2028,11 +2305,24 @@ function renderStarredView() {
 
 function renderTasksView() {
   const items = getActiveItems().sort((a, b) => b.updatedAt - a.updatedAt);
+  const unloadedTaskIds = items
+    .filter((it) => it.contentLoaded === false && (it.taskStats?.total || 0) > 0)
+    .map((it) => it.id);
+  if (unloadedTaskIds.length > 0 && isWebDAVReady()) {
+    warmUpUnloadedBodies({ priorityIds: unloadedTaskIds });
+  }
   const groupsWithTasks = [];
   let totalAll = 0;
   let openAll = 0;
 
   for (const item of items) {
+    if (item.contentLoaded === false) {
+      if (item.taskStats?.total > 0) {
+        totalAll += item.taskStats.total;
+        openAll += item.taskStats.total - (item.taskStats.done || 0);
+      }
+      continue;
+    }
     const md = extractChecklistTasks(item.content);
     const entries = [];
     if (md.total > 0) {
@@ -2296,7 +2586,8 @@ function buildDocHeaderElement(item) {
   const timeEl = document.createElement('span');
   timeEl.style.color = 'var(--text-muted)';
   timeEl.style.fontSize = '0.8rem';
-  timeEl.textContent = `更新于 ${formatRelativeTime(item.updatedAt)} · ${item.content.length} 字`;
+  const charCount = item.contentLoaded === false ? item.contentLength || 0 : item.content.length;
+  timeEl.textContent = `更新于 ${formatRelativeTime(item.updatedAt)} · ${charCount} 字`;
   metaVal.appendChild(timeEl);
   props.appendChild(rowMeta);
 
@@ -2621,7 +2912,7 @@ function buildEditorBlock(item, { livePreviewEl = null } = {}) {
   bar.appendChild(hint);
 
   const syncFromTextarea = () => {
-    updateItem(item.id, { content: ta.value }, { skipCanvasRender: true });
+    updateItem(item.id, { content: ta.value }, { skipCanvasRender: true, fromLiveEditor: true });
     if (livePreviewEl) {
       livePreviewEl.innerHTML = renderSafeMarkdown(ta.value);
       scheduleMermaidHydrate(livePreviewEl, 320);
@@ -2863,8 +3154,45 @@ function renderPageView(itemId) {
   }
 
   const effectiveMode = window.innerWidth <= 860 && state.docMode === 'split' ? 'edit' : state.docMode;
-  els.canvasScroll.classList.toggle('is-split', effectiveMode === 'split');
+  els.canvasScroll.classList.toggle('is-split', effectiveMode === 'split' && item.contentLoaded !== false);
   els.canvasScroll.innerHTML = '';
+
+  if (item.contentLoaded === false && !item.deleted) {
+    const shell = document.createElement('div');
+    shell.className = 'doc-shell';
+    shell.appendChild(buildDocHeaderElement(item));
+
+    const loadingBox = document.createElement('div');
+    loadingBox.className = 'body-loading-box';
+    const loadErr = state.bodyLoadErrors.get(item.id);
+    if (loadErr) {
+      const msg = document.createElement('p');
+      msg.className = 'body-loading-err';
+      msg.textContent = `正文加载失败：${loadErr}`;
+      const retryBtn = document.createElement('button');
+      retryBtn.type = 'button';
+      retryBtn.className = 'secondary-btn';
+      retryBtn.textContent = '重新加载正文';
+      retryBtn.addEventListener('click', () => {
+        ensureItemBodyLoaded(item.id, { forceRefetch: true });
+        renderPageView(item.id);
+      });
+      loadingBox.append(msg, retryBtn);
+    } else if (!isWebDAVReady()) {
+      const msg = document.createElement('p');
+      msg.textContent = '该页面正文尚未缓存到本地，请先连接或解锁 WebDAV 网盘以加载。';
+      loadingBox.appendChild(msg);
+    } else {
+      const msg = document.createElement('p');
+      msg.textContent = '正在从云端加载独立正文文件…';
+      loadingBox.appendChild(msg);
+      ensureItemBodyLoaded(item.id);
+    }
+    shell.appendChild(loadingBox);
+    els.canvasScroll.appendChild(shell);
+    renderOutline(item);
+    return;
+  }
 
   if (effectiveMode === 'split') {
     const splitLayout = document.createElement('div');
@@ -3408,11 +3736,14 @@ function bindEvents() {
     els.moreMenuPopover.hidden = true;
     els.docPinBtn.click();
   });
-  els.moreExportPageBtn.addEventListener('click', () => {
+  els.moreExportPageBtn.addEventListener('click', async () => {
     els.moreMenuPopover.hidden = true;
     if (state.route.type !== 'page') return;
     const item = getItemById(state.route.itemId);
     if (!item) return;
+    if (item.contentLoaded === false) {
+      await ensureItemBodyLoaded(item.id);
+    }
     const safeName = (item.title || 'note').replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
     const md = `# ${item.title || '无标题页面'}\n\n${item.content || ''}\n`;
     triggerDownload(`${safeName}.md`, md, 'text/markdown;charset=utf-8');
@@ -3595,12 +3926,20 @@ function bindEvents() {
   });
 
   // Export & Import
-  els.exportMdBtn.addEventListener('click', () => {
+  els.exportMdBtn.addEventListener('click', async () => {
+    if (getActiveItems().some((it) => it.contentLoaded === false)) {
+      showToast('正在拉取完整正文以导出 Markdown…');
+      await ensureAllActiveBodiesLoaded();
+    }
     const stamp = new Date().toISOString().slice(0, 10);
     triggerDownload(`webdav-notes-${stamp}.md`, exportDatasetToMarkdown(state.dataset), 'text/markdown;charset=utf-8');
     showToast('已导出 Markdown');
   });
-  els.exportJsonBtn.addEventListener('click', () => {
+  els.exportJsonBtn.addEventListener('click', async () => {
+    if (getActiveItems().some((it) => it.contentLoaded === false)) {
+      showToast('正在拉取完整正文以生成完整备份…');
+      await ensureAllActiveBodiesLoaded();
+    }
     const stamp = new Date().toISOString().slice(0, 10);
     triggerDownload(
       `webdav-notes-backup-${stamp}.json`,
@@ -3618,7 +3957,7 @@ function bindEvents() {
       const parsed = JSON.parse(await file.text());
       const { dataset } = mergeDatasets(state.dataset, parsed);
       state.dataset = dataset;
-      markLocalChanged();
+      markLocalChanged({ dirtyBodyIds: null });
       renderAll();
       showToast('已导入并合并备份');
     } catch {
@@ -3684,10 +4023,20 @@ function registerOfflineServiceWorker() {
   navigator.serviceWorker.register('./sw.js').catch(() => {});
 }
 
-function init() {
+async function init() {
   updatePlatformShortcuts();
   bindEvents();
   registerOfflineServiceWorker();
+
+  const loaded = await loadDatasetFromStore({
+    legacyStorageKey: STORAGE_KEYS.DATA,
+    normalizeDataset,
+    buildSplitIndex,
+    hydrateDatasetFromIndex,
+    createStarterDataset,
+  });
+  state.dataset = loaded.dataset;
+  state.storageBackend = loaded.backend;
 
   if (isWebDAVReady()) {
     state.syncStatus = 'connected';

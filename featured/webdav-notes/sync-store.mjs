@@ -4,10 +4,116 @@
  * outline extractor, and export helpers. Pure ES module (browser + Node.js).
  */
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 3;
+export const SPLIT_LAYOUT_TAG = 'split-v1';
 export const DEFAULT_GROUP_ID = 'inbox';
 export const DEFAULT_PAGE_ICON = '📄';
 export const TOMBSTONE_RETENTION_DAYS = 365;
+
+// Pure-JS synchronous SHA-256 (FIPS 180-4) so content hashing is identical in browser & Node.
+const SHA256_K = new Uint32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+
+const _utf8Encoder = new TextEncoder();
+
+export function sha256Hex(input) {
+  const bytes = _utf8Encoder.encode(String(input ?? ''));
+  const bitLen = bytes.length * 8;
+  const padLen = ((bytes.length + 9 + 63) & ~63);
+  const buf = new Uint8Array(padLen);
+  buf.set(bytes);
+  buf[bytes.length] = 0x80;
+  const view = new DataView(buf.buffer);
+  const hiBits = Math.floor(bitLen / 0x100000000);
+  const loBits = bitLen >>> 0;
+  view.setUint32(padLen - 8, hiBits, false);
+  view.setUint32(padLen - 4, loBits, false);
+
+  let h0 = 0x6a09e667;
+  let h1 = 0xbb67ae85;
+  let h2 = 0x3c6ef372;
+  let h3 = 0xa54ff53a;
+  let h4 = 0x510e527f;
+  let h5 = 0x9b05688c;
+  let h6 = 0x1f83d9ab;
+  let h7 = 0x5be0cd19;
+  const w = new Uint32Array(64);
+
+  for (let off = 0; off < padLen; off += 64) {
+    for (let i = 0; i < 16; i += 1) {
+      w[i] = view.getUint32(off + i * 4, false);
+    }
+    for (let i = 16; i < 64; i += 1) {
+      const s0 = ((w[i - 15] >>> 7) | (w[i - 15] << 25)) ^ ((w[i - 15] >>> 18) | (w[i - 15] << 14)) ^ (w[i - 15] >>> 3);
+      const s1 = ((w[i - 2] >>> 17) | (w[i - 2] << 15)) ^ ((w[i - 2] >>> 19) | (w[i - 2] << 13)) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+    }
+    let a = h0;
+    let b = h1;
+    let c = h2;
+    let d = h3;
+    let e = h4;
+    let f = h5;
+    let g = h6;
+    let h = h7;
+
+    for (let i = 0; i < 64; i += 1) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + SHA256_K[i] + w[i]) >>> 0;
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+
+      h = g;
+      g = f;
+      f = e;
+      e = (d + temp1) >>> 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (temp1 + temp2) >>> 0;
+    }
+    h0 = (h0 + a) >>> 0;
+    h1 = (h1 + b) >>> 0;
+    h2 = (h2 + c) >>> 0;
+    h3 = (h3 + d) >>> 0;
+    h4 = (h4 + e) >>> 0;
+    h5 = (h5 + f) >>> 0;
+    h6 = (h6 + g) >>> 0;
+    h7 = (h7 + h) >>> 0;
+  }
+
+  return [h0, h1, h2, h3, h4, h5, h6, h7]
+    .map((n) => n.toString(16).padStart(8, '0'))
+    .join('');
+}
+
+export function computeContentHash(content) {
+  return sha256Hex(String(content ?? '')).slice(0, 16);
+}
+
+export const EMPTY_CONTENT_HASH = computeContentHash('');
+
+export function computePlainSnippet(markdown, maxLen = 140) {
+  return String(markdown || '')
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/^#{1,4}\s+/gm, '')
+    .replace(/^>\s?/gm, '')
+    .replace(/^[-*+]\s+\[[ xX]\]\s+/gm, '· ')
+    .replace(/[*_`~]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
 
 export const PAGE_ICONS = [
   '📄', '📝', '🧭', '⚙️', '🌿', '📚', '💡', '🎯',
@@ -64,29 +170,34 @@ export function createStarterDataset(now = Date.now()) {
     },
   ];
 
+  const defaultContent = [
+    '> 基于 WebDAV（坚果云 / 自建网盘）的多端个人笔记空间，支持 PC 与手机浏览器实时同步。',
+    '',
+    '## 快速上手',
+    '- [x] 点击左下角连接你的 WebDAV 网盘（推荐使用应用专用密码）',
+    '- [ ] 左侧按项目建立文件夹，点击项目名查看卡片总览，点击 `+` 新建页面',
+    '- [ ] 在阅读模式下**直接点击复选框**即可勾选待办，自动写回 Markdown 并同步',
+    '- [ ] 写作时输入 `/` 呼出斜杠命令菜单，使用快速搜索跳转任意页面',
+  ].join('\n');
+
   const defaultItems = [
-    {
-      id: 'welcome_note',
-      groupId: DEFAULT_GROUP_ID,
-      icon: '✨',
-      tags: ['指南'],
-      title: '欢迎使用 WebDAV Notes 知识库',
-      content: [
-        '> 基于 WebDAV（坚果云 / 自建网盘）的多端个人笔记空间，支持 PC 与手机浏览器实时同步。',
-        '',
-        '## 快速上手',
-        '- [x] 点击左下角连接你的 WebDAV 网盘（推荐使用应用专用密码）',
-        '- [ ] 左侧按项目建立文件夹，点击项目名查看卡片总览，点击 `+` 新建页面',
-        '- [ ] 在阅读模式下**直接点击复选框**即可勾选待办，自动写回 Markdown 并同步',
-        '- [ ] 写作时输入 `/` 呼出斜杠命令菜单，使用快速搜索跳转任意页面',
-      ].join('\n'),
-      isTodo: false,
-      done: false,
-      pinned: true,
-      createdAt: now,
-      updatedAt: now,
-      deleted: false,
-    },
+    sanitizeItem(
+      {
+        id: 'welcome_note',
+        groupId: DEFAULT_GROUP_ID,
+        icon: '✨',
+        tags: ['指南'],
+        title: '欢迎使用 WebDAV Notes 知识库',
+        content: defaultContent,
+        isTodo: false,
+        done: false,
+        pinned: true,
+        createdAt: now,
+        updatedAt: now,
+        deleted: false,
+      },
+      now
+    ),
   ];
 
   return {
@@ -147,7 +258,42 @@ function sanitizeTags(rawTags) {
   return out;
 }
 
-function sanitizeItem(raw, fallbackTime = Date.now()) {
+function sanitizeTaskStats(rawStats, isTodo = false, done = false) {
+  if (rawStats && typeof rawStats === 'object') {
+    const total = Number.isFinite(Number(rawStats.total)) ? Math.max(0, Math.floor(Number(rawStats.total))) : 0;
+    const doneCnt = Number.isFinite(Number(rawStats.done))
+      ? Math.max(0, Math.min(total, Math.floor(Number(rawStats.done))))
+      : 0;
+    return { total, done: doneCnt };
+  }
+  if (isTodo) {
+    return { total: 1, done: done ? 1 : 0 };
+  }
+  return { total: 0, done: 0 };
+}
+
+function computeTaskSummaryFromContent(content, isTodo = false, done = false) {
+  const md = extractChecklistTasks(content);
+  if (md.total > 0) return { total: md.total, done: md.done };
+  if (isTodo) return { total: 1, done: done ? 1 : 0 };
+  return { total: 0, done: 0 };
+}
+
+export function refreshItemContentFields(item, nextContent, ts = null) {
+  const content = String(nextContent ?? '');
+  const nowTs = ts ?? Date.now();
+  item.content = content;
+  item.contentLoaded = true;
+  item.contentHash = computeContentHash(content);
+  item.contentLength = content.length;
+  item.contentUpdatedAt = nowTs;
+  item.taskStats = computeTaskSummaryFromContent(content, item.isTodo, item.done);
+  item.snippet = computePlainSnippet(content);
+  item.bodyCleaned = false;
+  return item;
+}
+
+function sanitizeItem(raw, fallbackTime = Date.now(), { isIndexOnly = false } = {}) {
   if (!raw || typeof raw !== 'object' || !raw.id) return null;
   const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : fallbackTime;
   const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt;
@@ -157,20 +303,122 @@ function sanitizeItem(raw, fallbackTime = Date.now()) {
     raw.order !== undefined &&
     raw.order !== '' &&
     Number.isFinite(Number(raw.order));
+  const isTodo = Boolean(raw.isTodo);
+  const done = Boolean(raw.done);
+  const deleted = Boolean(raw.deleted);
+  const hasInlineContent = !isIndexOnly && typeof raw.content === 'string' && raw.contentLoaded !== false;
+
+  if (hasInlineContent) {
+    const content = raw.content;
+    const contentHash = computeContentHash(content);
+    const contentUpdatedAt = Number.isFinite(Number(raw.contentUpdatedAt))
+      ? Number(raw.contentUpdatedAt)
+      : updatedAt;
+    return {
+      id: String(raw.id),
+      groupId: String(raw.groupId || DEFAULT_GROUP_ID),
+      icon,
+      tags: sanitizeTags(raw.tags),
+      title: String(raw.title ?? '').slice(0, 200),
+      content,
+      contentLoaded: true,
+      contentHash: deleted && raw.bodyCleaned ? '' : contentHash,
+      contentLength: deleted && raw.bodyCleaned ? 0 : content.length,
+      contentUpdatedAt,
+      taskStats: deleted ? { total: 0, done: 0 } : computeTaskSummaryFromContent(content, isTodo, done),
+      snippet: deleted ? '' : computePlainSnippet(content),
+      bodyCleaned: Boolean(raw.bodyCleaned),
+      isTodo,
+      done,
+      pinned: Boolean(raw.pinned),
+      order: hasOrder ? Number(raw.order) : null,
+      createdAt,
+      updatedAt,
+      deleted,
+    };
+  }
+
+  const contentHash = typeof raw.contentHash === 'string' ? raw.contentHash.slice(0, 64) : '';
+  const contentLength = Number.isFinite(Number(raw.contentLength))
+    ? Math.max(0, Math.floor(Number(raw.contentLength)))
+    : 0;
+  const contentUpdatedAt = Number.isFinite(Number(raw.contentUpdatedAt))
+    ? Number(raw.contentUpdatedAt)
+    : updatedAt;
+  const isEmptyKnown =
+    deleted || (contentLength === 0 && (!contentHash || contentHash === EMPTY_CONTENT_HASH));
+
   return {
     id: String(raw.id),
     groupId: String(raw.groupId || DEFAULT_GROUP_ID),
     icon,
     tags: sanitizeTags(raw.tags),
     title: String(raw.title ?? '').slice(0, 200),
-    content: String(raw.content ?? ''),
-    isTodo: Boolean(raw.isTodo),
-    done: Boolean(raw.done),
+    content: '',
+    contentLoaded: isEmptyKnown,
+    contentHash: deleted && raw.bodyCleaned ? '' : contentHash || EMPTY_CONTENT_HASH,
+    contentLength: deleted && raw.bodyCleaned ? 0 : contentLength,
+    contentUpdatedAt,
+    taskStats: deleted ? { total: 0, done: 0 } : sanitizeTaskStats(raw.taskStats, isTodo, done),
+    snippet: deleted ? '' : String(raw.snippet ?? '').slice(0, 180),
+    bodyCleaned: Boolean(raw.bodyCleaned),
+    isTodo,
+    done,
     pinned: Boolean(raw.pinned),
     order: hasOrder ? Number(raw.order) : null,
     createdAt,
     updatedAt,
-    deleted: Boolean(raw.deleted),
+    deleted,
+  };
+}
+
+export function toIndexItemRecord(item) {
+  const isLoaded = item.contentLoaded !== false;
+  const deleted = Boolean(item.deleted);
+  const contentHash =
+    deleted && item.bodyCleaned
+      ? ''
+      : isLoaded
+        ? computeContentHash(item.content ?? '')
+        : item.contentHash || EMPTY_CONTENT_HASH;
+  const contentLength =
+    deleted && item.bodyCleaned
+      ? 0
+      : isLoaded
+        ? String(item.content ?? '').length
+        : Number(item.contentLength) || 0;
+  const taskStats = deleted
+    ? { total: 0, done: 0 }
+    : isLoaded
+      ? computeTaskSummaryFromContent(item.content ?? '', item.isTodo, item.done)
+      : sanitizeTaskStats(item.taskStats, item.isTodo, item.done);
+  const snippet = deleted
+    ? ''
+    : isLoaded
+      ? computePlainSnippet(item.content ?? '')
+      : String(item.snippet ?? '').slice(0, 180);
+
+  return {
+    id: String(item.id),
+    groupId: String(item.groupId || DEFAULT_GROUP_ID),
+    icon: item.icon || '',
+    tags: sanitizeTags(item.tags),
+    title: String(item.title ?? '').slice(0, 200),
+    contentHash,
+    contentLength,
+    contentUpdatedAt: Number.isFinite(Number(item.contentUpdatedAt))
+      ? Number(item.contentUpdatedAt)
+      : item.updatedAt,
+    taskStats,
+    snippet,
+    bodyCleaned: Boolean(item.bodyCleaned),
+    isTodo: Boolean(item.isTodo),
+    done: Boolean(item.done),
+    pinned: Boolean(item.pinned),
+    order: Number.isFinite(item.order) ? item.order : null,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    deleted,
   };
 }
 
@@ -189,15 +437,16 @@ export function compareGroupItems(a, b) {
   );
 }
 
-export function normalizeDataset(raw, now = Date.now()) {
+export function normalizeDataset(raw, now = Date.now(), { isIndexOnly = false } = {}) {
   if (!raw || typeof raw !== 'object') {
     return createEmptyDataset(now);
   }
+  const indexMode = isIndexOnly || raw.layout === SPLIT_LAYOUT_TAG;
   const groups = Array.isArray(raw.groups)
     ? raw.groups.map((g, i) => sanitizeGroup(g, now, i)).filter(Boolean)
     : [];
   const items = Array.isArray(raw.items)
-    ? raw.items.map((it) => sanitizeItem(it, now)).filter(Boolean)
+    ? raw.items.map((it) => sanitizeItem(it, now, { isIndexOnly: indexMode })).filter(Boolean)
     : [];
 
   const hasActiveGroup = groups.some((g) => !g.deleted);
@@ -224,6 +473,50 @@ export function normalizeDataset(raw, now = Date.now()) {
     groups,
     items,
   };
+}
+
+export function buildSplitIndex(dataset, now = Date.now()) {
+  const pruned = pruneOldTombstones(normalizeDataset(dataset, now), now);
+  return {
+    version: SCHEMA_VERSION,
+    layout: SPLIT_LAYOUT_TAG,
+    groups: pruned.groups,
+    items: pruned.items.map(toIndexItemRecord),
+  };
+}
+
+export function hydrateDatasetFromIndex(indexRaw, bodyMap = new Map(), now = Date.now()) {
+  const dataset = normalizeDataset(indexRaw, now, { isIndexOnly: true });
+  for (const item of dataset.items) {
+    if (item.deleted) {
+      item.content = '';
+      item.contentLoaded = true;
+      continue;
+    }
+    const rawBody = bodyMap instanceof Map ? bodyMap.get(item.id) : bodyMap?.[item.id];
+    const bodyText = typeof rawBody === 'string' ? rawBody : typeof rawBody?.content === 'string' ? rawBody.content : null;
+    if (bodyText !== null) {
+      const actualHash = computeContentHash(bodyText);
+      if (!item.contentHash || actualHash === item.contentHash) {
+        item.content = bodyText;
+        item.contentLoaded = true;
+        item.contentHash = actualHash;
+        item.contentLength = bodyText.length;
+        item.taskStats = computeTaskSummaryFromContent(bodyText, item.isTodo, item.done);
+        item.snippet = computePlainSnippet(bodyText);
+        continue;
+      }
+    }
+    if (item.contentLength === 0 && (!item.contentHash || item.contentHash === EMPTY_CONTENT_HASH)) {
+      item.content = '';
+      item.contentLoaded = true;
+      item.contentHash = EMPTY_CONTENT_HASH;
+    } else {
+      item.content = '';
+      item.contentLoaded = false;
+    }
+  }
+  return dataset;
 }
 
 /**
@@ -295,6 +588,57 @@ function mergeRecords(localList, remoteList) {
   };
 }
 
+function mergeItemRecords(localList, remoteList) {
+  const map = new Map();
+  let changedFromLocal = false;
+  let changedFromRemote = false;
+
+  for (const rec of localList) {
+    map.set(rec.id, rec);
+  }
+
+  for (const rem of remoteList) {
+    const loc = map.get(rem.id);
+    if (!loc) {
+      map.set(rem.id, rem);
+      changedFromLocal = true;
+      continue;
+    }
+
+    const locIdx = toIndexItemRecord(loc);
+    const remIdx = toIndexItemRecord(rem);
+    const cmp = compareRecords(locIdx, remIdx);
+    if (cmp < 0) {
+      if (!rem.deleted && rem.contentLoaded === false && loc.contentLoaded !== false && locIdx.contentHash === remIdx.contentHash) {
+        map.set(rem.id, { ...rem, content: loc.content, contentLoaded: true });
+      } else {
+        map.set(rem.id, rem);
+      }
+      changedFromLocal = true;
+    } else if (cmp > 0) {
+      if (!loc.deleted && loc.contentLoaded === false && rem.contentLoaded !== false && locIdx.contentHash === remIdx.contentHash) {
+        map.set(rem.id, { ...loc, content: rem.content, contentLoaded: true });
+      }
+      changedFromRemote = true;
+    } else if (!loc.deleted && loc.contentLoaded === false && rem.contentLoaded !== false && locIdx.contentHash === remIdx.contentHash) {
+      map.set(rem.id, { ...loc, content: rem.content, contentLoaded: true });
+    }
+  }
+
+  const remoteIds = new Set(remoteList.map((r) => r.id));
+  for (const loc of localList) {
+    if (!remoteIds.has(loc.id)) {
+      changedFromRemote = true;
+    }
+  }
+
+  return {
+    merged: Array.from(map.values()),
+    changedFromLocal,
+    changedFromRemote,
+  };
+}
+
 export function mergeDatasets(localRaw, remoteRaw, now = Date.now()) {
   const local = normalizeDataset(localRaw, now);
   if (!remoteRaw) {
@@ -307,7 +651,7 @@ export function mergeDatasets(localRaw, remoteRaw, now = Date.now()) {
   const remote = normalizeDataset(remoteRaw, now);
 
   const groupMerge = mergeRecords(local.groups, remote.groups);
-  const itemMerge = mergeRecords(local.items, remote.items);
+  const itemMerge = mergeItemRecords(local.items, remote.items);
 
   groupMerge.merged.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   itemMerge.merged.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
@@ -337,6 +681,150 @@ export function mergeDatasets(localRaw, remoteRaw, now = Date.now()) {
 }
 
 /**
+ * Merge local full/partial dataset against remote split-file `index.json`.
+ * Commutative tie-breaking operates strictly on canonical index records (without body text),
+ * and produces exact incremental lists: `bodiesToUpload`, `bodiesToDownload`, `bodiesToDelete`.
+ */
+export function mergeSplitDatasets(localRaw, remoteIndexRaw, now = Date.now()) {
+  const local = normalizeDataset(localRaw, now);
+  if (!remoteIndexRaw) {
+    const pruned = pruneOldTombstones(local, now);
+    const bodiesToUpload = pruned.items.filter((it) => !it.deleted && it.contentLoaded !== false);
+    const bodiesToDelete = pruned.items
+      .filter((it) => it.deleted && it.updatedAt < now - 24 * 60 * 60 * 1000 && !it.bodyCleaned)
+      .map((it) => it.id);
+    return {
+      dataset: pruned,
+      indexPayload: buildSplitIndex(pruned, now),
+      changedFromLocal: false,
+      changedFromRemote: true,
+      bodiesToUpload,
+      bodiesToDownload: [],
+      bodiesToDelete,
+    };
+  }
+
+  const remote = normalizeDataset(remoteIndexRaw, now, { isIndexOnly: true });
+  const groupMerge = mergeRecords(local.groups, remote.groups);
+
+  const localMap = new Map(local.items.map((it) => [it.id, it]));
+  const remoteMap = new Map(remote.items.map((it) => [it.id, it]));
+  const allIds = new Set([...localMap.keys(), ...remoteMap.keys()]);
+
+  const mergedItems = [];
+  const bodiesToUpload = [];
+  const bodiesToDownload = [];
+  let changedFromLocal = groupMerge.changedFromLocal;
+  let changedFromRemote = groupMerge.changedFromRemote;
+
+  for (const id of allIds) {
+    const loc = localMap.get(id) || null;
+    const rem = remoteMap.get(id) || null;
+
+    if (loc && !rem) {
+      mergedItems.push(loc);
+      changedFromRemote = true;
+      if (!loc.deleted && loc.contentLoaded !== false) {
+        bodiesToUpload.push(loc);
+      }
+      continue;
+    }
+
+    if (!loc && rem) {
+      mergedItems.push(rem);
+      changedFromLocal = true;
+      if (!rem.deleted && !rem.contentLoaded) {
+        bodiesToDownload.push(rem.id);
+      }
+      continue;
+    }
+
+    const locIdx = toIndexItemRecord(loc);
+    const remIdx = toIndexItemRecord(rem);
+    const cmp = compareRecords(locIdx, remIdx);
+
+    if (cmp > 0) {
+      // Local record wins
+      mergedItems.push(loc);
+      changedFromRemote = true;
+      const bodyDiffers =
+        !loc.deleted &&
+        loc.contentLoaded !== false &&
+        (rem.deleted || locIdx.contentHash !== remIdx.contentHash);
+      if (bodyDiffers) {
+        bodiesToUpload.push(loc);
+      } else if (!loc.deleted && !loc.contentLoaded) {
+        bodiesToDownload.push(loc.id);
+      }
+    } else if (cmp < 0) {
+      // Remote record wins
+      changedFromLocal = true;
+      if (rem.deleted) {
+        mergedItems.push(rem);
+      } else if (loc.contentLoaded !== false && locIdx.contentHash === remIdx.contentHash) {
+        // Remote changed metadata only — keep already-loaded local body!
+        mergedItems.push({
+          ...rem,
+          content: loc.content,
+          contentLoaded: true,
+        });
+      } else if (rem.contentLoaded) {
+        mergedItems.push(rem);
+      } else {
+        mergedItems.push({ ...rem, content: '', contentLoaded: false });
+        bodiesToDownload.push(rem.id);
+      }
+    } else {
+      // Exact tie on index metadata: preserve local loaded body if present
+      mergedItems.push(loc);
+      if (!loc.deleted && !loc.contentLoaded) {
+        bodiesToDownload.push(loc.id);
+      }
+    }
+  }
+
+  groupMerge.merged.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  mergedItems.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+
+  const activeGroups = groupMerge.merged.filter((g) => !g.deleted);
+  const fallbackGroupId =
+    (activeGroups.find((g) => g.id === DEFAULT_GROUP_ID) || activeGroups[0])?.id || DEFAULT_GROUP_ID;
+  const activeGroupIds = new Set(activeGroups.map((g) => g.id));
+
+  let repairedOrphan = false;
+  for (const item of mergedItems) {
+    if (!item.deleted && !activeGroupIds.has(item.groupId)) {
+      item.groupId = fallbackGroupId;
+      repairedOrphan = true;
+    }
+  }
+
+  const pruned = pruneOldTombstones(
+    {
+      version: SCHEMA_VERSION,
+      groups: groupMerge.merged,
+      items: mergedItems,
+    },
+    now
+  );
+
+  const compactCutoff = now - 24 * 60 * 60 * 1000;
+  const bodiesToDelete = pruned.items
+    .filter((it) => it.deleted && it.updatedAt < compactCutoff && !it.bodyCleaned)
+    .map((it) => it.id);
+
+  return {
+    dataset: pruned,
+    indexPayload: buildSplitIndex(pruned, now),
+    changedFromLocal: changedFromLocal || repairedOrphan,
+    changedFromRemote: changedFromRemote || repairedOrphan || bodiesToDelete.length > 0,
+    bodiesToUpload,
+    bodiesToDownload,
+    bodiesToDelete,
+  };
+}
+
+/**
  * Retain tombstones for 365 days by default (preventing offline-device resurrection),
  * while stripping heavy body text from tombstones older than 1 day so storage stays tiny.
  */
@@ -354,8 +842,22 @@ export function pruneOldTombstones(
     items: dataset.items
       .filter((it) => !it.deleted || it.updatedAt >= cutoff)
       .map((it) => {
-        if (it.deleted && it.updatedAt < compactCutoff && (it.content || it.title || it.tags?.length)) {
-          return { ...it, title: '', content: '', tags: [] };
+        if (
+          it.deleted &&
+          it.updatedAt < compactCutoff &&
+          (it.content || it.title || it.tags?.length || it.snippet || it.contentLength)
+        ) {
+          return {
+            ...it,
+            title: '',
+            content: '',
+            contentLoaded: true,
+            contentHash: '',
+            contentLength: 0,
+            snippet: '',
+            taskStats: { total: 0, done: 0 },
+            tags: [],
+          };
         }
         return it;
       }),
@@ -574,6 +1076,15 @@ export function extractOutline(markdown) {
 }
 
 export function getItemTaskStats(item) {
+  if (item && item.contentLoaded === false) {
+    if (item.taskStats && Number.isFinite(item.taskStats.total)) {
+      return { total: item.taskStats.total, done: item.taskStats.done || 0, tasks: [] };
+    }
+    if (item.isTodo) {
+      return { total: 1, done: item.done ? 1 : 0, tasks: [] };
+    }
+    return { total: 0, done: 0, tasks: [] };
+  }
   const md = extractChecklistTasks(item.content);
   if (md.total > 0) {
     return { total: md.total, done: md.done, tasks: md.tasks };
