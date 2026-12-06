@@ -471,7 +471,7 @@ function isWebDAVReady() {
 function getActiveGroups() {
   return state.dataset.groups
     .filter((g) => !g.deleted)
-    .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+    .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt || a.id.localeCompare(b.id));
 }
 
 function getActiveItems() {
@@ -864,6 +864,182 @@ function deleteProject(groupId) {
   showToast(`已删除项目「${group.name}」，页面已移入「${fallback.name}」`);
 }
 
+function reorderProjects(fromGroupId, targetSlotIndex) {
+  const active = getActiveGroups();
+  const fromIndex = active.findIndex((g) => g.id === fromGroupId);
+  if (fromIndex === -1 || active.length <= 1) return false;
+
+  const insertAt = Math.max(
+    0,
+    Math.min(active.length - 1, targetSlotIndex > fromIndex ? targetSlotIndex - 1 : targetSlotIndex)
+  );
+  if (insertAt === fromIndex) return false;
+
+  const [moved] = active.splice(fromIndex, 1);
+  active.splice(insertAt, 0, moved);
+
+  const now = Date.now();
+  let changed = false;
+  active.forEach((g, idx) => {
+    if (g.order !== idx) {
+      g.order = idx;
+      g.updatedAt = now;
+      changed = true;
+    }
+  });
+  if (!changed) return false;
+
+  markLocalChanged();
+  renderAll();
+  showToast('已调整项目顺序');
+  return true;
+}
+
+let activeProjectDragCleanup = null;
+let suppressProjectClickUntil = 0;
+
+function startProjectPointerDrag(e, group, wrap, fromHandle) {
+  suppressProjectClickUntil = 0;
+  if (e.button !== 0 && e.pointerType === 'mouse') return;
+  if (!fromHandle && e.pointerType !== 'mouse') return;
+  if (getActiveGroups().length <= 1) return;
+  if (activeProjectDragCleanup) activeProjectDragCleanup(false);
+
+  const startX = e.clientX;
+  const startY = e.clientY;
+  const pointerId = e.pointerId;
+  const threshold = fromHandle ? 3 : 6;
+  const sidebarScroll = els.projectTree.closest('.sidebar-scroll');
+
+  const initialNodes = Array.from(els.projectTree.querySelectorAll('.tree-project'));
+  const fromIndex = initialNodes.findIndex((n) => n.dataset.groupId === group.id);
+  if (fromIndex === -1) return;
+
+  if (fromHandle) {
+    e.preventDefault();
+    try {
+      e.currentTarget?.setPointerCapture?.(pointerId);
+    } catch {}
+  }
+
+  let active = false;
+  let ghost = null;
+  let targetSlot = null;
+
+  const clearIndicators = () => {
+    for (const node of els.projectTree.querySelectorAll('.tree-project')) {
+      node.classList.remove('drop-before', 'drop-after');
+    }
+  };
+
+  const updateTarget = (clientY) => {
+    const nodes = Array.from(els.projectTree.querySelectorAll('.tree-project'));
+    clearIndicators();
+    if (!nodes.length) {
+      targetSlot = null;
+      return;
+    }
+
+    let slot = nodes.length;
+    for (let idx = 0; idx < nodes.length; idx += 1) {
+      const rect = nodes[idx].getBoundingClientRect();
+      if (clientY < rect.top + rect.height / 2) {
+        slot = idx;
+        break;
+      }
+    }
+
+    if (slot === fromIndex || slot === fromIndex + 1) {
+      targetSlot = null;
+      return;
+    }
+
+    targetSlot = slot;
+    if (slot < nodes.length) {
+      nodes[slot].classList.add('drop-before');
+    } else {
+      nodes[nodes.length - 1].classList.add('drop-after');
+    }
+  };
+
+  const onMove = (ev) => {
+    if (ev.pointerId !== pointerId) return;
+    if (!active) {
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < threshold) return;
+      active = true;
+      document.body.classList.add('is-reordering-projects');
+      wrap.classList.add('is-dragging');
+
+      ghost = document.createElement('div');
+      ghost.className = 'drag-ghost';
+      const dot = document.createElement('span');
+      dot.className = 'project-dot';
+      dot.style.backgroundColor = group.color;
+      const label = document.createElement('span');
+      label.textContent = group.name;
+      ghost.append(dot, label);
+      document.body.appendChild(ghost);
+    }
+
+    ev.preventDefault();
+    if (ghost) {
+      ghost.style.transform = `translate3d(${Math.round(ev.clientX + 12)}px, ${Math.round(ev.clientY - 14)}px, 0)`;
+    }
+
+    if (sidebarScroll) {
+      const sRect = sidebarScroll.getBoundingClientRect();
+      if (ev.clientY < sRect.top + 36) sidebarScroll.scrollTop -= 8;
+      else if (ev.clientY > sRect.bottom - 36) sidebarScroll.scrollTop += 8;
+    }
+
+    updateTarget(ev.clientY);
+  };
+
+  const finish = (commit) => {
+    window.removeEventListener('pointermove', onMove, { passive: false });
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onCancel);
+    window.removeEventListener('keydown', onKeyDown);
+    activeProjectDragCleanup = null;
+
+    clearIndicators();
+    wrap.classList.remove('is-dragging');
+    document.body.classList.remove('is-reordering-projects');
+    if (ghost) {
+      ghost.remove();
+      ghost = null;
+    }
+
+    if (active) {
+      suppressProjectClickUntil = Date.now() + 100;
+      if (commit && targetSlot !== null) {
+        reorderProjects(group.id, targetSlot);
+      }
+    }
+  };
+
+  const onUp = (ev) => {
+    if (ev.pointerId !== pointerId) return;
+    finish(true);
+  };
+  const onCancel = (ev) => {
+    if (ev.pointerId !== pointerId) return;
+    finish(false);
+  };
+  const onKeyDown = (ev) => {
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      finish(false);
+    }
+  };
+
+  activeProjectDragCleanup = finish;
+  window.addEventListener('pointermove', onMove, { passive: false });
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onCancel);
+  window.addEventListener('keydown', onKeyDown);
+}
+
 // ---------- Rendering: Sync Status, Sidebar, Topbar, Outline ----------
 function renderSyncStatus() {
   const ready = isWebDAVReady();
@@ -929,10 +1105,23 @@ function renderSidebar() {
 
     const wrap = document.createElement('div');
     wrap.className = 'tree-project';
+    wrap.dataset.groupId = group.id;
 
     const row = document.createElement('div');
     const isActiveProject = state.route.type === 'project' && state.route.groupId === group.id;
     row.className = `tree-project-row${isActiveProject ? ' active' : ''}`;
+
+    const handle = document.createElement('span');
+    handle.className = 'tree-drag-handle';
+    handle.setAttribute('aria-label', `拖动调整「${group.name}」顺序`);
+    handle.title = '拖动调整顺序';
+    handle.innerHTML =
+      '<svg viewBox="0 0 10 14" fill="currentColor" aria-hidden="true"><circle cx="3" cy="2.5" r="1.15"/><circle cx="7" cy="2.5" r="1.15"/><circle cx="3" cy="7" r="1.15"/><circle cx="7" cy="7" r="1.15"/><circle cx="3" cy="11.5" r="1.15"/><circle cx="7" cy="11.5" r="1.15"/></svg>';
+    handle.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      startProjectPointerDrag(e, group, wrap, true);
+    });
+    row.appendChild(handle);
 
     const chev = document.createElement('button');
     chev.type = 'button';
@@ -954,7 +1143,13 @@ function renderSidebar() {
     projBtn.innerHTML = `<span class="project-dot"></span><span class="nav-row-label"></span><span class="nav-badge">${items.length}</span>`;
     projBtn.querySelector('.project-dot').style.backgroundColor = group.color;
     projBtn.querySelector('.nav-row-label').textContent = group.name;
-    projBtn.addEventListener('click', () => navigate({ type: 'project', groupId: group.id }));
+    projBtn.addEventListener('pointerdown', (e) => {
+      startProjectPointerDrag(e, group, wrap, false);
+    });
+    projBtn.addEventListener('click', () => {
+      if (Date.now() < suppressProjectClickUntil) return;
+      navigate({ type: 'project', groupId: group.id });
+    });
     row.appendChild(projBtn);
 
     const actions = document.createElement('div');
@@ -2619,11 +2814,13 @@ function bindEvents() {
       markLocalChanged();
       renderAll();
     } else {
+      const active = getActiveGroups();
+      const maxOrder = active.reduce((acc, g) => Math.max(acc, Number.isFinite(g.order) ? g.order : 0), -1);
       const group = {
         id: generateId('grp'),
         name,
         color: state.selectedProjectColor,
-        order: getActiveGroups().length,
+        order: maxOrder + 1,
         createdAt: now,
         updatedAt: now,
         deleted: false,
