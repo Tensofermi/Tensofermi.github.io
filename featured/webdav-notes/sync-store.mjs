@@ -1132,10 +1132,17 @@ function renderMarkdownBlocks(lines, options, ctx) {
     // 1. Fenced code block (highest block priority)
     if (codeFenceLen) {
       if (isCodeFenceClose(trimmed, codeFenceLen)) {
-        const langBadge = codeLang ? `<span class="md-code-lang">${escapeHtml(codeLang)}</span>` : '';
-        html.push(
-          `<div class="md-code-wrap">${langBadge}<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre></div>`
-        );
+        const rawCode = codeLines.join('\n');
+        if (codeLang.toLowerCase() === 'mermaid' && rawCode.trim()) {
+          html.push(
+            `<div class="md-mermaid-wrap" data-mermaid-state="pending"><div class="md-mermaid-header"><span class="md-mermaid-badge">MERMAID</span><div class="md-mermaid-actions"><button type="button" class="md-mermaid-btn" data-mermaid-zoom>原始尺寸</button><button type="button" class="md-mermaid-btn" data-mermaid-toggle>查看源码</button></div></div><div class="md-mermaid-stage" aria-live="polite"><div class="md-mermaid-status">正在加载 Mermaid 图表…</div></div><pre class="md-mermaid-source"><code>${escapeHtml(rawCode)}</code></pre></div>`
+          );
+        } else {
+          const langBadge = codeLang ? `<span class="md-code-lang">${escapeHtml(codeLang)}</span>` : '';
+          html.push(
+            `<div class="md-code-wrap">${langBadge}<pre><code>${escapeHtml(rawCode)}</code></pre></div>`
+          );
+        }
         codeFenceLen = 0;
         codeLang = '';
         codeLines = [];
