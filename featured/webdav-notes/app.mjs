@@ -1,4 +1,4 @@
-import { decryptSecret, encryptSecret } from './crypto-vault.mjs';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261206i';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -7,7 +7,7 @@ import {
   isJianguoyunUrl,
   normalizeBaseUrl,
   normalizeFolder,
-} from './dav-client.mjs';
+} from './dav-client.mjs?v=20261206i';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -27,7 +27,7 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs';
+} from './sync-store.mjs?v=20261206i';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -339,7 +339,7 @@ function loadConfig() {
       else storageMode = 'session';
     }
     let password = storageMode === 'plain' ? saved.password || '' : '';
-    if (!password) {
+    if (!password && storageMode === 'session') {
       password = sessionStorage.getItem(STORAGE_KEYS.SESSION_SECRET) || '';
     }
     return {
@@ -369,7 +369,8 @@ function saveConfig(cfg) {
   };
   try {
     localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(persist));
-    if (cfg.mode === 'webdav' && cfg.password && storageMode !== 'plain') {
+    // Only persist to sessionStorage in explicit `session` mode; `encrypted` keeps secret strictly in JS memory.
+    if (cfg.mode === 'webdav' && cfg.password && storageMode === 'session') {
       sessionStorage.setItem(STORAGE_KEYS.SESSION_SECRET, cfg.password);
     } else {
       sessionStorage.removeItem(STORAGE_KEYS.SESSION_SECRET);
@@ -469,6 +470,15 @@ function isWebDAVReady() {
 }
 
 // ---------- Data Helpers ----------
+function nextMonotonicTs(...prevTimestamps) {
+  let maxPrev = 0;
+  for (const ts of prevTimestamps) {
+    const n = Number(ts);
+    if (Number.isFinite(n) && n > maxPrev) maxPrev = n;
+  }
+  return Math.max(Date.now(), maxPrev + 1);
+}
+
 function getActiveGroups() {
   return state.dataset.groups
     .filter((g) => !g.deleted)
@@ -673,21 +683,48 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
         renderSidebar();
         renderSyncStatus();
       } else {
+        const isEditingText =
+          document.activeElement &&
+          (document.activeElement.id === 'doc-textarea' || document.activeElement.id === 'doc-title-input');
+        const editingPageId = state.route.type === 'page' ? state.route.itemId : null;
+        const prevEditingItem = editingPageId
+          ? state.dataset.items.find((it) => it.id === editingPageId) || null
+          : null;
+        const nextEditingItem = editingPageId
+          ? syncedDataset.items.find((it) => it.id === editingPageId) || null
+          : null;
+        const activePageChangedRemotely =
+          Boolean(anyRemoteChange && isEditingText && prevEditingItem && nextEditingItem) &&
+          (prevEditingItem.title !== nextEditingItem.title ||
+            prevEditingItem.content !== nextEditingItem.content ||
+            prevEditingItem.deleted !== nextEditingItem.deleted);
+
         state.dataset = syncedDataset;
         state.dirty = false;
         saveLocalDataset(state.dataset);
         state.syncStatus = 'connected';
         state.syncMessage = '';
 
-        // Avoid disrupting active typing cursor if remote didn't introduce changes
-        const isEditingText =
-          document.activeElement &&
-          (document.activeElement.id === 'doc-textarea' || document.activeElement.id === 'doc-title-input');
+        // Avoid disrupting active typing cursor if remote updated the currently edited page; notify instead.
         if (anyRemoteChange && !isEditingText) {
           renderAll();
         } else {
           renderSidebar();
           renderSyncStatus();
+          if (activePageChangedRemotely) {
+            if (nextEditingItem.deleted) {
+              showToast('云端已删除当前页面，继续编辑将在下次同步时重新保留', { duration: 8000 });
+            } else {
+              showToast('检测到云端更新了当前页面（继续输入将保留本地版）', {
+                actionLabel: '加载云端版本',
+                duration: 9000,
+                onAction: () => {
+                  renderAll();
+                  showToast('已加载云端最新版本');
+                },
+              });
+            }
+          }
         }
       }
 
@@ -769,7 +806,7 @@ function createPage(groupId, { title = '', content = '', icon = '📝', tags = [
 function updateItem(itemId, patch, { skipCanvasRender = false } = {}) {
   const item = getItemById(itemId);
   if (!item) return;
-  Object.assign(item, patch, { updatedAt: Date.now() });
+  Object.assign(item, patch, { updatedAt: nextMonotonicTs(item.updatedAt) });
   markLocalChanged();
   renderSidebar();
   renderTopbar();
@@ -801,7 +838,7 @@ function deletePage(itemId) {
   if (!item) return;
   const snap = { ...item };
   item.deleted = true;
-  item.updatedAt = Date.now();
+  item.updatedAt = nextMonotonicTs(item.updatedAt);
   markLocalChanged();
 
   navigate({ type: 'project', groupId: snap.groupId });
@@ -812,7 +849,7 @@ function deletePage(itemId) {
       const target = state.dataset.items.find((it) => it.id === snap.id);
       if (target) {
         target.deleted = false;
-        target.updatedAt = Date.now();
+        target.updatedAt = nextMonotonicTs(target.updatedAt);
         markLocalChanged();
         navigate({ type: 'page', itemId: target.id });
       }
@@ -853,7 +890,6 @@ function deleteProject(groupId) {
   const fallback =
     active.find((g) => g.id !== groupId && g.id === DEFAULT_GROUP_ID) ||
     active.find((g) => g.id !== groupId);
-  const now = Date.now();
 
   const fallbackItems = getItemsInGroup(fallback.id);
   const fallbackHasManualOrder = fallbackItems.some((it) => Number.isFinite(it.order));
@@ -864,10 +900,10 @@ function deleteProject(groupId) {
   for (const item of getItemsInGroup(groupId)) {
     item.groupId = fallback.id;
     item.order = fallbackHasManualOrder ? nextFallbackOrder++ : null;
-    item.updatedAt = now;
+    item.updatedAt = nextMonotonicTs(item.updatedAt);
   }
   group.deleted = true;
-  group.updatedAt = now;
+  group.updatedAt = nextMonotonicTs(group.updatedAt);
   markLocalChanged();
 
   if (state.route.type === 'project' && state.route.groupId === groupId) {
@@ -892,12 +928,11 @@ function reorderProjects(fromGroupId, targetSlotIndex) {
   const [moved] = active.splice(fromIndex, 1);
   active.splice(insertAt, 0, moved);
 
-  const now = Date.now();
   let changed = false;
   active.forEach((g, idx) => {
     if (g.order !== idx) {
       g.order = idx;
-      g.updatedAt = now;
+      g.updatedAt = nextMonotonicTs(g.updatedAt);
       changed = true;
     }
   });
@@ -1060,7 +1095,6 @@ function movePage(itemId, targetGroupId, targetSlotIndex = 0, { skipCanvasRender
   if (!item || !targetGroup) return false;
 
   const sourceGroupId = item.groupId;
-  const now = Date.now();
 
   if (sourceGroupId === targetGroupId) {
     const list = getItemsInGroup(targetGroupId);
@@ -1081,7 +1115,7 @@ function movePage(itemId, targetGroupId, targetSlotIndex = 0, { skipCanvasRender
     list.forEach((it, idx) => {
       if (it.order !== idx) {
         it.order = idx;
-        it.updatedAt = now;
+        it.updatedAt = nextMonotonicTs(it.updatedAt);
         changed = true;
       }
     });
@@ -1105,7 +1139,7 @@ function movePage(itemId, targetGroupId, targetSlotIndex = 0, { skipCanvasRender
     sourceRemaining.forEach((it, idx) => {
       if (it.order !== idx) {
         it.order = idx;
-        it.updatedAt = now;
+        it.updatedAt = nextMonotonicTs(it.updatedAt);
       }
     });
   }
@@ -1115,13 +1149,13 @@ function movePage(itemId, targetGroupId, targetSlotIndex = 0, { skipCanvasRender
   const insertAt = Math.max(0, Math.min(destList.length, rawSlot));
 
   item.groupId = targetGroupId;
-  item.updatedAt = now;
+  item.updatedAt = nextMonotonicTs(item.updatedAt);
   destList.splice(insertAt, 0, item);
 
   destList.forEach((it, idx) => {
     if (it.order !== idx) {
       it.order = idx;
-      it.updatedAt = now;
+      it.updatedAt = nextMonotonicTs(it.updatedAt);
     }
   });
 
@@ -2970,8 +3004,8 @@ async function handleConfigSubmit(e) {
 
   if (storageMode === 'encrypted') {
     const pass = els.cfgVaultPassphrase.value;
-    if (!pass || pass.length < 4) {
-      setConfigFeedback('加密保存模式请设置至少 4 位的本地解锁口令。', 'error');
+    if (!pass || pass.length < MIN_PASSPHRASE_LENGTH) {
+      setConfigFeedback(`加密保存模式请设置至少 ${MIN_PASSPHRASE_LENGTH} 位的本地解锁口令。`, 'error');
       return;
     }
     try {
@@ -3180,7 +3214,7 @@ function bindEvents() {
       if (target) {
         target.name = name;
         target.color = state.selectedProjectColor;
-        target.updatedAt = now;
+        target.updatedAt = nextMonotonicTs(target.updatedAt);
       }
       closeProjectModal();
       markLocalChanged();
@@ -3266,7 +3300,10 @@ function bindEvents() {
     try {
       const secret = await decryptSecret(state.config.encryptedVault, els.unlockPassphraseInput.value);
       state.config.password = secret;
-      sessionStorage.setItem(STORAGE_KEYS.SESSION_SECRET, secret);
+      // Keep decrypted secret strictly in JS memory; never write plaintext to sessionStorage in encrypted mode.
+      try {
+        sessionStorage.removeItem(STORAGE_KEYS.SESSION_SECRET);
+      } catch {}
       closeUnlockModal();
       state.syncStatus = 'connected';
       renderSyncStatus();

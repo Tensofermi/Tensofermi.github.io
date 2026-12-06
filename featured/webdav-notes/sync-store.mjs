@@ -646,7 +646,7 @@ function resolveMathRenderer(options) {
         trust: false,
         strict: 'ignore',
         errorColor: '#dc2626',
-        maxSize: 500,
+        maxSize: 20,
         maxExpand: 1000,
         macros: {},
       });

@@ -1,13 +1,14 @@
-const CACHE_NAME = 'webdav-notes-shell-v20261206h';
+const APP_VER = '20261206i';
+const CACHE_NAME = `webdav-notes-shell-v${APP_VER}`;
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css?v=20261206h',
-  './theme-init.js',
-  './app.mjs?v=20261206h',
-  './dav-client.mjs',
-  './sync-store.mjs',
-  './crypto-vault.mjs',
+  `./styles.css?v=${APP_VER}`,
+  `./theme-init.js?v=${APP_VER}`,
+  `./app.mjs?v=${APP_VER}`,
+  `./dav-client.mjs?v=${APP_VER}`,
+  `./sync-store.mjs?v=${APP_VER}`,
+  `./crypto-vault.mjs?v=${APP_VER}`,
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -38,7 +39,10 @@ const APP_SHELL = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting())
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(APP_SHELL.map((u) => new Request(u, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
   );
 });
 
