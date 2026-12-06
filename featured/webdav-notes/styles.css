@@ -869,6 +869,44 @@ html[data-theme="dark"] .theme-icon-moon { display: block; }
   font-weight: 600;
 }
 
+.danger-solid-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 8px;
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.danger-solid-btn:hover {
+  filter: brightness(0.92);
+}
+
+.confirm-target {
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text);
+  font-size: 0.9rem;
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.confirm-desc {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
 .section-label {
   font-size: 0.8rem;
   font-weight: 700;
@@ -1515,6 +1553,48 @@ html[data-theme="dark"] .theme-icon-moon { display: block; }
 .md-empty {
   color: var(--text-muted);
   cursor: text;
+}
+
+/* KaTeX LaTeX Math Typography & Responsive Overflow */
+.md-math-block {
+  margin: 0.95em 0;
+  padding: 6px 2px;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  text-align: center;
+}
+
+.md-math-block-inline {
+  display: block;
+}
+
+.md-math-block .katex-display {
+  margin: 0.25em 0;
+}
+
+.md-math-block .katex-display > .katex {
+  white-space: nowrap;
+}
+
+.md-math-inline .katex {
+  font-size: 1.05em;
+}
+
+.md-article .katex-error,
+.agg-task-text .katex-error {
+  color: var(--danger) !important;
+  background: var(--danger-soft);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.88em;
+}
+
+.md-math-fallback code {
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 /* Split View (Desktop Side-by-Side Obsidian Mode) */
@@ -2195,6 +2275,10 @@ html[data-theme="dark"] .toast {
     margin-top: 3px;
     border-radius: 6px;
     font-size: 0.82rem;
+  }
+
+  .md-math-block .katex {
+    font-size: 0.98em;
   }
 
   .icon-popover {
