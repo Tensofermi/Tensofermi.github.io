@@ -152,6 +152,11 @@ function sanitizeItem(raw, fallbackTime = Date.now()) {
   const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : fallbackTime;
   const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt;
   const icon = typeof raw.icon === 'string' && raw.icon.trim() ? raw.icon.trim().slice(0, 8) : '';
+  const hasOrder =
+    raw.order !== null &&
+    raw.order !== undefined &&
+    raw.order !== '' &&
+    Number.isFinite(Number(raw.order));
   return {
     id: String(raw.id),
     groupId: String(raw.groupId || DEFAULT_GROUP_ID),
@@ -162,10 +167,26 @@ function sanitizeItem(raw, fallbackTime = Date.now()) {
     isTodo: Boolean(raw.isTodo),
     done: Boolean(raw.done),
     pinned: Boolean(raw.pinned),
+    order: hasOrder ? Number(raw.order) : null,
     createdAt,
     updatedAt,
     deleted: Boolean(raw.deleted),
   };
+}
+
+export function compareGroupItems(a, b) {
+  const aHas = Number.isFinite(a?.order);
+  const bHas = Number.isFinite(b?.order);
+  if (aHas && bHas) {
+    if (a.order !== b.order) return a.order - b.order;
+  } else if (aHas !== bHas) {
+    return aHas ? -1 : 1;
+  }
+  return (
+    Number(b.pinned) - Number(a.pinned) ||
+    b.updatedAt - a.updatedAt ||
+    String(a.id).localeCompare(String(b.id))
+  );
 }
 
 export function normalizeDataset(raw, now = Date.now()) {
@@ -569,7 +590,7 @@ export function exportDatasetToMarkdown(dataset) {
     .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
   const activeItems = dataset.items
     .filter((it) => !it.deleted)
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt);
+    .sort(compareGroupItems);
 
   const lines = [
     '# WebDAV Notes 知识库导出',
