@@ -1,11 +1,14 @@
 /**
- * Dataset schema, multi-device conflict-free merge, interactive Markdown parser/renderer,
- * outline extractor, task aggregator, and export helpers. Pure ES module (browser + Node.js).
+ * Dataset schema, commutative CRDT-like LWW merge, safe Markdown renderer
+ * (with protected inline code/links, multi-line quotes, GFM tables, interactive checklists),
+ * outline extractor, and export helpers. Pure ES module (browser + Node.js).
  */
 
 export const SCHEMA_VERSION = 1;
 export const DEFAULT_GROUP_ID = 'inbox';
 export const DEFAULT_PAGE_ICON = '📄';
+export const TOMBSTONE_RETENTION_DAYS = 365;
+
 export const PAGE_ICONS = [
   '📄', '📝', '🧭', '⚙️', '🌿', '📚', '💡', '🎯',
   '🔥', '✅', '📌', '🧪', '💻', '🧠', '🗂️', '✨',
@@ -72,10 +75,10 @@ export function createStarterDataset(now = Date.now()) {
         '> 基于 WebDAV（坚果云 / 自建网盘）的多端个人笔记空间，支持 PC 与手机浏览器实时同步。',
         '',
         '## 快速上手',
-        '- [x] 点击左下角或右上角连接你的 WebDAV 网盘',
+        '- [x] 点击左下角连接你的 WebDAV 网盘（推荐使用应用专用密码）',
         '- [ ] 左侧按项目建立文件夹，点击项目名查看卡片总览，点击 `+` 新建页面',
         '- [ ] 在阅读模式下**直接点击复选框**即可勾选待办，自动写回 Markdown 并同步',
-        '- [ ] 写作时输入 `/` 呼出斜杠命令菜单，按 `Ctrl/Cmd + K` 快速搜索跳转任意页面',
+        '- [ ] 写作时输入 `/` 呼出斜杠命令菜单，使用快速搜索跳转任意页面',
       ].join('\n'),
       isTodo: false,
       done: false,
@@ -202,7 +205,36 @@ export function normalizeDataset(raw, now = Date.now()) {
   };
 }
 
-function mergeRecords(localList, remoteList, { preferLocalOnTie = true } = {}) {
+/**
+ * Canonical serialization for commutative tie-breaking so merge(A, B) === merge(B, A)
+ * on every device regardless of which side is local vs remote.
+ */
+function canonicalRecordString(rec) {
+  const keys = Object.keys(rec).sort();
+  const ordered = {};
+  for (const k of keys) ordered[k] = rec[k];
+  return JSON.stringify(ordered);
+}
+
+/**
+ * Compare two records with identical id deterministically & commutatively.
+ * Returns > 0 if `a` wins, < 0 if `b` wins, 0 if identical.
+ */
+function compareRecords(a, b) {
+  if (a.updatedAt !== b.updatedAt) {
+    return a.updatedAt - b.updatedAt;
+  }
+  // Exact timestamp tie: delete wins deterministically; otherwise higher canonical string wins.
+  if (Boolean(a.deleted) !== Boolean(b.deleted)) {
+    return a.deleted ? 1 : -1;
+  }
+  const sa = canonicalRecordString(a);
+  const sb = canonicalRecordString(b);
+  if (sa === sb) return 0;
+  return sa > sb ? 1 : -1;
+}
+
+function mergeRecords(localList, remoteList) {
   const map = new Map();
   let changedFromLocal = false;
   let changedFromRemote = false;
@@ -219,21 +251,12 @@ function mergeRecords(localList, remoteList, { preferLocalOnTie = true } = {}) {
       continue;
     }
 
-    if (rem.updatedAt > loc.updatedAt) {
+    const cmp = compareRecords(loc, rem);
+    if (cmp < 0) {
       map.set(rem.id, rem);
       changedFromLocal = true;
-    } else if (loc.updatedAt > rem.updatedAt) {
+    } else if (cmp > 0) {
       changedFromRemote = true;
-    } else {
-      const same = JSON.stringify(loc) === JSON.stringify(rem);
-      if (!same) {
-        if (preferLocalOnTie) {
-          changedFromRemote = true;
-        } else {
-          map.set(rem.id, rem);
-          changedFromLocal = true;
-        }
-      }
     }
   }
 
@@ -265,7 +288,8 @@ export function mergeDatasets(localRaw, remoteRaw, now = Date.now()) {
   const groupMerge = mergeRecords(local.groups, remote.groups);
   const itemMerge = mergeRecords(local.items, remote.items);
 
-  groupMerge.merged.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+  groupMerge.merged.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt || a.id.localeCompare(b.id));
+  itemMerge.merged.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
 
   const activeGroups = groupMerge.merged.filter((g) => !g.deleted);
   const fallbackGroupId =
@@ -291,19 +315,32 @@ export function mergeDatasets(localRaw, remoteRaw, now = Date.now()) {
   };
 }
 
-export function pruneOldTombstones(dataset, now = Date.now(), maxAgeDays = 30) {
+/**
+ * Retain tombstones for 365 days by default (preventing offline-device resurrection),
+ * while stripping heavy body text from tombstones older than 1 day so storage stays tiny.
+ */
+export function pruneOldTombstones(
+  dataset,
+  now = Date.now(),
+  maxAgeDays = TOMBSTONE_RETENTION_DAYS
+) {
   const cutoff = now - maxAgeDays * 24 * 60 * 60 * 1000;
+  const compactCutoff = now - 24 * 60 * 60 * 1000;
+
   return {
     version: SCHEMA_VERSION,
     groups: dataset.groups.filter((g) => !g.deleted || g.updatedAt >= cutoff),
-    items: dataset.items.filter((it) => !it.deleted || it.updatedAt >= cutoff),
+    items: dataset.items
+      .filter((it) => !it.deleted || it.updatedAt >= cutoff)
+      .map((it) => {
+        if (it.deleted && it.updatedAt < compactCutoff && (it.content || it.title || it.tags?.length)) {
+          return { ...it, title: '', content: '', tags: [] };
+        }
+        return it;
+      }),
   };
 }
 
-/**
- * Extract Markdown checklist tasks (`- [ ]` / `- [x]`) outside fenced code blocks.
- * Returns { tasks: [{ lineIndex, checked, text }], total, done }.
- */
 export function extractChecklistTasks(markdown) {
   const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
   const tasks = [];
@@ -330,9 +367,6 @@ export function extractChecklistTasks(markdown) {
   return { tasks, total: tasks.length, done };
 }
 
-/**
- * Toggle a single Markdown checklist item by 0-based line index.
- */
 export function toggleChecklistLine(markdown, lineIndex) {
   const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
   if (lineIndex < 0 || lineIndex >= lines.length) return markdown;
@@ -344,9 +378,6 @@ export function toggleChecklistLine(markdown, lineIndex) {
   return lines.join('\n');
 }
 
-/**
- * Extract document headings (#..####) for Obsidian-style right Outline TOC.
- */
 export function extractOutline(markdown) {
   const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
   const headings = [];
@@ -374,9 +405,6 @@ export function extractOutline(markdown) {
   return headings;
 }
 
-/**
- * Compute aggregate task stats for an item (combines Markdown checklists + standalone isTodo flag).
- */
 export function getItemTaskStats(item) {
   const md = extractChecklistTasks(item.content);
   if (md.total > 0) {
@@ -436,24 +464,56 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+/**
+ * Inline Markdown formatter that protects inline `code` spans and link URLs
+ * from being corrupted by bold/italic/strikethrough regexes.
+ * Input MUST already be HTML-escaped via escapeHtml().
+ */
 export function renderInlineMarkdown(escapedText) {
-  let out = escapedText;
-  out = out.replace(/`([^`]+)`/g, '<code>$1</code>');
-  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-  out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
-  out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+  const slots = [];
+  const stash = (html) => {
+    const token = `\u0000MD${slots.length}\u0000`;
+    slots.push(html);
+    return token;
+  };
+
+  // 1. Protect inline code first so *, **, ~~ inside backticks stay verbatim
+  let out = escapedText.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${code}</code>`));
+
+  // 2. Protect safe links (label stays literal text, URL never mangled by emphasis)
   out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, rawHref) => {
     const href = rawHref.replace(/&amp;/g, '&').trim();
     if (/^(https?:\/\/|mailto:)/i.test(href)) {
-      return `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+      return stash(`<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
     }
-    return label;
+    return stash(label);
   });
+
+  // 3. Emphasis & strikethrough on remaining prose only
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+
+  // 4. Restore protected tokens
+  out = out.replace(/\u0000MD(\d+)\u0000/g, (_, idx) => slots[Number(idx)] ?? '');
   return out;
 }
 
+function splitTableRow(line) {
+  let trimmed = line.trim();
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+  if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1);
+  return trimmed.split('|').map((cell) => cell.trim());
+}
+
+function isTableSeparator(line) {
+  const cells = splitTableRow(line);
+  return cells.length >= 2 && cells.every((c) => /^:?-{3,}:?$/.test(c));
+}
+
 /**
- * XSS-safe Markdown renderer with heading anchors and interactive checkbox line bindings.
+ * XSS-safe Markdown renderer with heading anchors, interactive checklists,
+ * multi-line blockquotes, and GFM tables.
  */
 export function renderSafeMarkdown(source) {
   const text = String(source || '').replace(/\r\n?/g, '\n');
@@ -466,7 +526,8 @@ export function renderSafeMarkdown(source) {
   let inCodeBlock = false;
   let codeLang = '';
   let codeLines = [];
-  let listTag = null; // 'ul' | 'ol' | null
+  let listTag = null;
+  let quoteLines = [];
   let headingIdx = 0;
 
   const closeList = () => {
@@ -476,12 +537,21 @@ export function renderSafeMarkdown(source) {
     }
   };
 
+  const flushQuote = () => {
+    if (quoteLines.length > 0) {
+      const inner = quoteLines.map((l) => renderInlineMarkdown(escapeHtml(l))).join('<br>');
+      html.push(`<blockquote>${inner}</blockquote>`);
+      quoteLines = [];
+    }
+  };
+
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     const trimmed = line.trim();
 
     if (trimmed.startsWith('```')) {
       closeList();
+      flushQuote();
       if (!inCodeBlock) {
         inCodeBlock = true;
         codeLang = trimmed.slice(3).trim().slice(0, 24);
@@ -503,6 +573,47 @@ export function renderSafeMarkdown(source) {
 
     if (!trimmed) {
       closeList();
+      flushQuote();
+      continue;
+    }
+
+    // Multi-line blockquote
+    if (trimmed.startsWith('>')) {
+      closeList();
+      quoteLines.push(trimmed.replace(/^>\s?/, ''));
+      continue;
+    }
+    flushQuote();
+
+    // GFM Table
+    if (trimmed.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      closeList();
+      const headers = splitTableRow(line);
+      const alignments = splitTableRow(lines[i + 1]).map((c) => {
+        if (c.startsWith(':') && c.endsWith(':')) return 'center';
+        if (c.endsWith(':')) return 'right';
+        return 'left';
+      });
+      const bodyRows = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        bodyRows.push(splitTableRow(lines[i]));
+        i += 1;
+      }
+      i -= 1;
+
+      const ths = headers
+        .map((h, idx) => `<th style="text-align:${alignments[idx] || 'left'}">${renderInlineMarkdown(escapeHtml(h))}</th>`)
+        .join('');
+      const trs = bodyRows
+        .map((row) => {
+          const tds = headers
+            .map((_, idx) => `<td style="text-align:${alignments[idx] || 'left'}">${renderInlineMarkdown(escapeHtml(row[idx] ?? ''))}</td>`)
+            .join('');
+          return `<tr>${tds}</tr>`;
+        })
+        .join('');
+      html.push(`<div class="md-table-wrap"><table class="md-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table></div>`);
       continue;
     }
 
@@ -516,20 +627,12 @@ export function renderSafeMarkdown(source) {
       continue;
     }
 
-    if (trimmed.startsWith('>')) {
-      closeList();
-      const quoteBody = trimmed.replace(/^>\s?/, '');
-      html.push(`<blockquote>${renderInlineMarkdown(escapeHtml(quoteBody))}</blockquote>`);
-      continue;
-    }
-
     if (/^(-{3,}|\*{3,})$/.test(trimmed)) {
       closeList();
       html.push('<hr>');
       continue;
     }
 
-    // Interactive Task List item
     const taskMatch = line.match(/^(\s*)[-*+]\s+\[([ xX])\]\s+(.*)$/);
     if (taskMatch) {
       if (listTag !== 'ul') {
@@ -545,7 +648,6 @@ export function renderSafeMarkdown(source) {
       continue;
     }
 
-    // Unordered list
     const bulletMatch = line.match(/^(\s*)[-*+]\s+(.*)$/);
     if (bulletMatch) {
       if (listTag !== 'ul') {
@@ -558,7 +660,6 @@ export function renderSafeMarkdown(source) {
       continue;
     }
 
-    // Ordered list
     const orderedMatch = line.match(/^(\s*)\d+\.\s+(.*)$/);
     if (orderedMatch) {
       if (listTag !== 'ol') {
@@ -575,6 +676,7 @@ export function renderSafeMarkdown(source) {
   }
 
   closeList();
+  flushQuote();
   if (inCodeBlock && codeLines.length) {
     html.push(`<div class="md-code-wrap"><pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre></div>`);
   }

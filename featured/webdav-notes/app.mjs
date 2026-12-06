@@ -1,3 +1,4 @@
+import { decryptSecret, encryptSecret } from './crypto-vault.mjs';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -32,11 +33,13 @@ const STORAGE_KEYS = {
   CONFIG: 'webdav_notes_config_v1',
   SESSION_SECRET: 'webdav_notes_session_secret_v1',
   SYNC_META: 'webdav_notes_sync_meta_v1',
+  TRUSTED_HOSTS: 'webdav_notes_trusted_hosts_v1',
   UI_PREFS: 'webdav_notes_ui_v2',
   SITE_THEME: 'site-theme',
 };
 
 const SYNC_DEBOUNCE_MS = 1800;
+const MAX_CONFLICT_RETRIES = 3;
 
 const PLAN_TEMPLATE = [
   '## 目标与背景',
@@ -67,17 +70,24 @@ const PROXY_SNIPPETS = {
   cf: `const TARGET_ORIGIN = 'https://dav.jianguoyun.com';
 const ALLOWED_METHODS = 'GET,HEAD,PUT,POST,DELETE,OPTIONS,PROPFIND,PROPPATCH,MKCOL,COPY,MOVE';
 
+function isAllowedOrigin(origin) {
+  return (
+    origin === 'https://tensofermi.github.io' ||
+    /^http:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/i.test(origin)
+  );
+}
+
 export default {
   async fetch(request) {
-    const origin = request.headers.get('Origin') || '*';
+    const origin = request.headers.get('Origin') || '';
     const cors = {
-      'Access-Control-Allow-Origin': origin,
       'Access-Control-Allow-Methods': ALLOWED_METHODS,
       'Access-Control-Allow-Headers': 'Authorization,Content-Type,Depth,Destination,If-Match,If-None-Match,Overwrite',
       'Access-Control-Expose-Headers': 'ETag,Last-Modified',
       'Access-Control-Max-Age': '86400',
       'Vary': 'Origin',
     };
+    if (isAllowedOrigin(origin)) cors['Access-Control-Allow-Origin'] = origin;
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
 
     const inUrl = new URL(request.url);
@@ -134,11 +144,14 @@ const state = {
   collapsedProjects: new Set(uiPrefs.collapsedProjects || []),
   taskFilter: 'open', // 'open' | 'all' | 'done'
   projectTagFilter: '',
-  syncStatus: 'local', // 'local' | 'connected' | 'syncing' | 'pending' | 'error'
+  syncStatus: 'local', // 'local' | 'connected' | 'syncing' | 'pending' | 'locked' | 'error'
   syncMessage: '',
   dirty: false,
+  localRevision: 0,
+  resyncRequested: false,
   syncTimer: null,
   syncInFlight: null,
+  pendingPrefill: null, // { proxyUrl, baseUrl, hosts: [] }
   editingProjectId: null,
   selectedProjectColor: GROUP_COLORS[0],
   activePreset: 'jianguoyun',
@@ -159,6 +172,7 @@ const els = {
   sidebarBackdrop: document.getElementById('sidebar-backdrop'),
   sidebarToggleBtn: document.getElementById('sidebar-toggle-btn'),
   quickSearchBtn: document.getElementById('quick-search-btn'),
+  kbdShortcutHint: document.getElementById('kbd-shortcut-hint'),
   workspaceViews: document.getElementById('workspace-views'),
   newProjectBtn: document.getElementById('new-project-btn'),
   projectTree: document.getElementById('project-tree'),
@@ -207,7 +221,12 @@ const els = {
   cfgPassword: document.getElementById('cfg-password'),
   togglePwBtn: document.getElementById('toggle-pw-btn'),
   cfgProxyUrl: document.getElementById('cfg-proxy-url'),
-  cfgRemember: document.getElementById('cfg-remember'),
+  prefillWarning: document.getElementById('prefill-warning'),
+  prefillWarningText: document.getElementById('prefill-warning-text'),
+  cfgTrustPrefill: document.getElementById('cfg-trust-prefill'),
+  storageModeRadios: Array.from(document.querySelectorAll('input[name="storage-mode"]')),
+  vaultPassphraseField: document.getElementById('vault-passphrase-field'),
+  cfgVaultPassphrase: document.getElementById('cfg-vault-passphrase'),
   proxyGuide: document.getElementById('proxy-guide'),
   codeTabs: Array.from(document.querySelectorAll('[data-snippet]')),
   proxyCodeBox: document.getElementById('proxy-code-box'),
@@ -215,6 +234,14 @@ const els = {
   configFeedback: document.getElementById('config-feedback'),
   disconnectBtn: document.getElementById('disconnect-btn'),
   connectSubmitBtn: document.getElementById('connect-submit-btn'),
+
+  unlockModal: document.getElementById('unlock-modal'),
+  closeUnlockBtn: document.getElementById('close-unlock-btn'),
+  unlockForm: document.getElementById('unlock-form'),
+  unlockPassphraseInput: document.getElementById('unlock-passphrase-input'),
+  unlockError: document.getElementById('unlock-error'),
+  unlockReconfigBtn: document.getElementById('unlock-reconfig-btn'),
+  unlockSubmitBtn: document.getElementById('unlock-submit-btn'),
 
   projectModal: document.getElementById('project-modal'),
   projectModalTitle: document.getElementById('project-modal-title'),
@@ -246,6 +273,38 @@ function saveLocalDataset(dataset) {
   } catch {}
 }
 
+function loadTrustedHosts() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.TRUSTED_HOSTS);
+    const list = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(list) ? list.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function addTrustedHost(urlStr) {
+  const host = extractSafeHost(urlStr);
+  if (!host) return;
+  const set = loadTrustedHosts();
+  set.add(host);
+  try {
+    localStorage.setItem(STORAGE_KEYS.TRUSTED_HOSTS, JSON.stringify(Array.from(set)));
+  } catch {}
+}
+
+function extractSafeHost(urlStr) {
+  try {
+    const u = new URL(String(urlStr || '').trim());
+    const isHttps = u.protocol === 'https:';
+    const isLocalHttp = u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost');
+    if (!isHttps && !isLocalHttp) return null;
+    return u.host.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
 function loadConfig() {
   const defaults = {
     mode: 'local',
@@ -253,15 +312,31 @@ function loadConfig() {
     folder: DEFAULT_FOLDER,
     username: '',
     password: '',
+    encryptedVault: null,
     proxyUrl: '',
-    remember: true,
+    storageMode: 'session', // 'session' (default) | 'encrypted' | 'plain'
   };
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.CONFIG);
     const saved = raw ? JSON.parse(raw) : {};
-    let password = saved.password || '';
-    if (!password) password = sessionStorage.getItem(STORAGE_KEYS.SESSION_SECRET) || '';
-    return { ...defaults, ...saved, password };
+    // Backward compatibility with v1/v2 `remember: true` plaintext configs
+    let storageMode = saved.storageMode;
+    if (!storageMode) {
+      if (saved.encryptedVault) storageMode = 'encrypted';
+      else if (saved.remember === true && saved.password) storageMode = 'plain';
+      else storageMode = 'session';
+    }
+    let password = storageMode === 'plain' ? saved.password || '' : '';
+    if (!password) {
+      password = sessionStorage.getItem(STORAGE_KEYS.SESSION_SECRET) || '';
+    }
+    return {
+      ...defaults,
+      ...saved,
+      storageMode,
+      encryptedVault: saved.encryptedVault || null,
+      password,
+    };
   } catch {
     return defaults;
   }
@@ -269,20 +344,20 @@ function loadConfig() {
 
 function saveConfig(cfg) {
   state.config = { ...cfg };
+  const storageMode = cfg.storageMode || 'session';
   const persist = {
     mode: cfg.mode,
     baseUrl: cfg.baseUrl,
     folder: cfg.folder,
     username: cfg.username,
     proxyUrl: cfg.proxyUrl,
-    remember: Boolean(cfg.remember),
-    password: cfg.remember ? cfg.password : '',
+    storageMode,
+    encryptedVault: storageMode === 'encrypted' ? cfg.encryptedVault || null : null,
+    password: storageMode === 'plain' ? cfg.password : '',
   };
   try {
     localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(persist));
-    if (cfg.remember) {
-      sessionStorage.removeItem(STORAGE_KEYS.SESSION_SECRET);
-    } else if (cfg.password) {
+    if (cfg.mode === 'webdav' && cfg.password && storageMode !== 'plain') {
       sessionStorage.setItem(STORAGE_KEYS.SESSION_SECRET, cfg.password);
     } else {
       sessionStorage.removeItem(STORAGE_KEYS.SESSION_SECRET);
@@ -328,14 +403,48 @@ function saveUiPrefs() {
   } catch {}
 }
 
+/**
+ * Safely parse ?proxy= / ?base= query params WITHOUT silently writing untrusted URLs
+ * into active config. Requires explicit user domain confirmation before sending credentials.
+ */
 function applyQueryPrefill() {
   try {
     const params = new URLSearchParams(window.location.search);
-    const proxy = params.get('proxy');
-    if (proxy && !state.config.proxyUrl) state.config.proxyUrl = proxy.trim();
-    const base = params.get('base');
-    if (base && state.config.mode === 'local') state.config.baseUrl = base.trim();
+    const rawProxy = (params.get('proxy') || '').trim();
+    const rawBase = (params.get('base') || '').trim();
+    if (!rawProxy && !rawBase) return;
+
+    const proxyHost = rawProxy ? extractSafeHost(rawProxy) : null;
+    const baseHost = rawBase ? extractSafeHost(rawBase) : null;
+    if (!proxyHost && !baseHost) return;
+
+    const trusted = loadTrustedHosts();
+    const currentProxyHost = extractSafeHost(state.config.proxyUrl);
+    const currentBaseHost = extractSafeHost(state.config.baseUrl);
+    if (currentProxyHost) trusted.add(currentProxyHost);
+    if (currentBaseHost) trusted.add(currentBaseHost);
+
+    const untrustedHosts = [];
+    if (proxyHost && !trusted.has(proxyHost)) untrustedHosts.push(proxyHost);
+    if (baseHost && !isJianguoyunUrl(rawBase) && !trusted.has(baseHost)) untrustedHosts.push(baseHost);
+
+    state.pendingPrefill = {
+      proxyUrl: proxyHost ? rawProxy : '',
+      baseUrl: baseHost ? rawBase : '',
+      proxyHost,
+      baseHost,
+      untrustedHosts,
+    };
   } catch {}
+}
+
+function needsUnlock() {
+  return (
+    state.config.mode === 'webdav' &&
+    state.config.storageMode === 'encrypted' &&
+    Boolean(state.config.encryptedVault) &&
+    !state.config.password
+  );
 }
 
 function isWebDAVReady() {
@@ -433,10 +542,11 @@ function showToast(message, { actionLabel = null, onAction = null, duration = 35
 
 // ---------- Sync Engine ----------
 function markLocalChanged() {
+  state.localRevision += 1;
   saveLocalDataset(state.dataset);
   state.dirty = true;
   if (isWebDAVReady()) {
-    state.syncStatus = 'pending';
+    state.syncStatus = state.syncInFlight ? 'syncing' : 'pending';
     renderSyncStatus();
     clearTimeout(state.syncTimer);
     state.syncTimer = setTimeout(() => {
@@ -445,18 +555,31 @@ function markLocalChanged() {
   }
 }
 
+/**
+ * Race-safe, conflict-resilient sync:
+ * - Tracks `localRevision` so edits typed while an upload is in flight are NEVER overwritten.
+ * - Uses bounded 412 retry loop ALWAYS passing `If-Match` on every attempt.
+ * - Queues follow-up sync automatically if local data changed during network round-trip.
+ */
 async function syncWithCloud({ silent = false, forcePull = false } = {}) {
   if (!isWebDAVReady()) return false;
-  if (state.syncInFlight) return state.syncInFlight;
+  if (state.syncInFlight) {
+    state.resyncRequested = true;
+    return state.syncInFlight;
+  }
 
   clearTimeout(state.syncTimer);
+  state.resyncRequested = false;
   state.syncStatus = 'syncing';
   state.syncMessage = '';
   renderSyncStatus();
 
   const run = (async () => {
     const client = new WebDAVClient(state.config);
+    let followUpNeeded = false;
+
     try {
+      const startRev = state.localRevision;
       if (!state.dirty && !forcePull && (state.syncMeta.etag || state.syncMeta.lastModified)) {
         const meta = await client.headFile(DATA_FILENAME);
         const sameEtag = Boolean(meta.etag && state.syncMeta.etag && meta.etag === state.syncMeta.etag);
@@ -468,70 +591,89 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
         );
         if (meta.exists && (sameEtag || sameMod)) {
           saveSyncMeta({ ...state.syncMeta, lastSyncedAt: Date.now() });
-          state.syncStatus = 'connected';
+          if (state.localRevision === startRev) {
+            state.syncStatus = 'connected';
+          } else {
+            state.syncStatus = 'pending';
+            followUpNeeded = true;
+          }
           renderSyncStatus();
           return true;
         }
       }
 
-      let remote = await client.readJson(DATA_FILENAME);
-      let { dataset: merged, changedFromLocal, changedFromRemote } = mergeDatasets(
-        state.dataset,
-        remote.exists ? remote.data : null
-      );
+      let syncedDataset = null;
+      let syncedFromRev = state.localRevision;
+      let anyRemoteChange = false;
 
-      if (changedFromRemote || !remote.exists || state.dirty) {
-        const cleaned = pruneOldTombstones(merged);
+      for (let attempt = 0; attempt <= MAX_CONFLICT_RETRIES; attempt += 1) {
+        const remote = await client.readJson(DATA_FILENAME);
+        syncedFromRev = state.localRevision;
+        const localSnapshot = structuredClone(state.dataset);
+        const mergeRes = mergeDatasets(localSnapshot, remote.exists ? remote.data : null);
+        if (mergeRes.changedFromLocal) anyRemoteChange = true;
+
+        if (!mergeRes.changedFromRemote && remote.exists && !state.dirty) {
+          syncedDataset = mergeRes.dataset;
+          saveSyncMeta({
+            etag: remote.etag || state.syncMeta.etag,
+            lastModified: remote.lastModified || state.syncMeta.lastModified,
+            lastSyncedAt: Date.now(),
+          });
+          break;
+        }
+
+        const payloadToUpload = pruneOldTombstones(mergeRes.dataset);
         try {
-          const putRes = await client.writeJson(DATA_FILENAME, cleaned, {
+          const putRes = await client.writeJson(DATA_FILENAME, payloadToUpload, {
             ifMatch: remote.exists && remote.etag ? remote.etag : null,
           });
-          merged = cleaned;
+          syncedDataset = payloadToUpload;
           saveSyncMeta({
             etag: putRes.etag || null,
             lastModified: putRes.lastModified || null,
             lastSyncedAt: Date.now(),
           });
+          break;
         } catch (putErr) {
-          if (putErr && putErr.status === 412) {
-            remote = await client.readJson(DATA_FILENAME);
-            const retry = mergeDatasets(cleaned, remote.exists ? remote.data : null);
-            const putRetry = await client.writeJson(DATA_FILENAME, retry.dataset);
-            merged = retry.dataset;
-            changedFromLocal = true;
-            saveSyncMeta({
-              etag: putRetry.etag || null,
-              lastModified: putRetry.lastModified || null,
-              lastSyncedAt: Date.now(),
-            });
-          } else {
-            throw putErr;
+          if (putErr && putErr.status === 412 && attempt < MAX_CONFLICT_RETRIES) {
+            continue;
           }
+          throw putErr;
         }
-      } else {
-        saveSyncMeta({
-          etag: remote.etag || state.syncMeta.etag,
-          lastModified: remote.lastModified || state.syncMeta.lastModified,
-          lastSyncedAt: Date.now(),
-        });
       }
 
-      state.dataset = merged;
-      state.dirty = false;
-      saveLocalDataset(state.dataset);
-      state.syncStatus = 'connected';
-      state.syncMessage = '';
-
-      // Avoid clobbering active textarea cursor if nothing changed from remote
-      if (changedFromLocal) {
-        renderAll();
-      } else {
+      // Critical race guard: if user typed/edited while upload was in flight, re-merge instead of clobbering!
+      if (state.localRevision !== syncedFromRev) {
+        const postMerge = mergeDatasets(state.dataset, syncedDataset);
+        state.dataset = postMerge.dataset;
+        state.dirty = true;
+        state.syncStatus = 'pending';
+        followUpNeeded = true;
+        saveLocalDataset(state.dataset);
         renderSidebar();
         renderSyncStatus();
+      } else {
+        state.dataset = syncedDataset;
+        state.dirty = false;
+        saveLocalDataset(state.dataset);
+        state.syncStatus = 'connected';
+        state.syncMessage = '';
+
+        // Avoid disrupting active typing cursor if remote didn't introduce changes
+        const isEditingText =
+          document.activeElement &&
+          (document.activeElement.id === 'doc-textarea' || document.activeElement.id === 'doc-title-input');
+        if (anyRemoteChange && !isEditingText) {
+          renderAll();
+        } else {
+          renderSidebar();
+          renderSyncStatus();
+        }
       }
 
       if (!silent) {
-        showToast(changedFromLocal ? '已从云端合并最新笔记' : '已与 WebDAV 同步');
+        showToast(anyRemoteChange ? '已从云端合并最新笔记' : '已与 WebDAV 同步');
       }
       return true;
     } catch (err) {
@@ -543,6 +685,13 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
     } finally {
       state.syncInFlight = null;
       renderSyncStatus();
+      if ((followUpNeeded || state.resyncRequested) && isWebDAVReady()) {
+        state.resyncRequested = false;
+        clearTimeout(state.syncTimer);
+        state.syncTimer = setTimeout(() => {
+          syncWithCloud({ silent: true });
+        }, 500);
+      }
     }
   })();
 
@@ -668,6 +817,13 @@ function renderSyncStatus() {
   const ready = isWebDAVReady();
   els.syncNowBtn.disabled = !ready || state.syncStatus === 'syncing';
   els.syncNowBtn.classList.toggle('spin', state.syncStatus === 'syncing');
+
+  if (needsUnlock()) {
+    const host = isJianguoyunUrl(state.config.baseUrl) ? '坚果云' : 'WebDAV';
+    els.connectionBtn.dataset.state = 'pending';
+    els.connectionText.textContent = `${host} · 点击输入口令解锁`;
+    return;
+  }
 
   if (!ready) {
     els.connectionBtn.dataset.state = 'local';
@@ -1926,7 +2082,8 @@ function renderSwitcherResults() {
     btn.type = 'button';
     btn.className = `switcher-item${idx === state.switcherIndex ? ' active' : ''}`;
     if (m.kind === 'page') {
-      btn.innerHTML = `<span>${getPageIcon(m.item)}</span><div class="switcher-item-main"><div class="switcher-item-title"></div><div class="switcher-item-sub"></div></div>`;
+      btn.innerHTML = '<span class="switcher-item-icon"></span><div class="switcher-item-main"><div class="switcher-item-title"></div><div class="switcher-item-sub"></div></div>';
+      btn.querySelector('.switcher-item-icon').textContent = getPageIcon(m.item);
       btn.querySelector('.switcher-item-title').textContent = m.item.title.trim() || '无标题页面';
       btn.querySelector('.switcher-item-sub').textContent = `${m.group?.name || ''}${
         m.item.tags?.length ? ` · ${m.item.tags.map((t) => `#${t}`).join(' ')}` : ''
@@ -1937,8 +2094,9 @@ function renderSwitcherResults() {
       });
     } else {
       const g = getGroupById(m.groupId);
-      btn.innerHTML = `<span>＋</span><div class="switcher-item-main"><div class="switcher-item-title"></div><div class="switcher-item-sub">在「${escapeHtml(g?.name || '默认项目')}」中创建新页面</div></div>`;
+      btn.innerHTML = '<span>＋</span><div class="switcher-item-main"><div class="switcher-item-title"></div><div class="switcher-item-sub"></div></div>';
       btn.querySelector('.switcher-item-title').textContent = `新建页面「${m.title}」`;
+      btn.querySelector('.switcher-item-sub').textContent = `在「${g?.name || '默认项目'}」中创建新页面`;
       btn.addEventListener('click', () => {
         closeSwitcher();
         createPage(m.groupId, { title: m.title });
@@ -2013,20 +2171,61 @@ function renderProxySnippet() {
   els.proxyCodeBox.textContent = PROXY_SNIPPETS[state.activeSnippet];
 }
 
+function getSelectedStorageMode() {
+  const checked = els.storageModeRadios.find((r) => r.checked);
+  return checked ? checked.value : 'session';
+}
+
+function updateStorageModeUI() {
+  const mode = getSelectedStorageMode();
+  els.vaultPassphraseField.hidden = mode !== 'encrypted';
+}
+
+function openUnlockModal() {
+  els.unlockPassphraseInput.value = '';
+  els.unlockError.hidden = true;
+  els.unlockModal.hidden = false;
+  setTimeout(() => els.unlockPassphraseInput.focus(), 20);
+}
+
+function closeUnlockModal() {
+  els.unlockModal.hidden = true;
+}
+
 function openConfigModal() {
-  els.cfgBaseUrl.value = state.config.baseUrl || JIANGUOYUN_BASE_URL;
+  const prefill = state.pendingPrefill;
+  const effectiveBaseUrl = prefill?.baseUrl || state.config.baseUrl || JIANGUOYUN_BASE_URL;
+  const effectiveProxyUrl = prefill?.proxyUrl || state.config.proxyUrl || '';
+
+  els.cfgBaseUrl.value = effectiveBaseUrl;
   els.cfgFolder.value = state.config.folder ?? DEFAULT_FOLDER;
   els.cfgUsername.value = state.config.username || '';
   els.cfgPassword.value = state.config.password || '';
   els.cfgPassword.type = 'password';
   els.togglePwBtn.textContent = '显示';
-  els.cfgProxyUrl.value = state.config.proxyUrl || '';
-  els.cfgRemember.checked = state.config.remember !== false;
+  els.cfgProxyUrl.value = effectiveProxyUrl;
+  els.cfgVaultPassphrase.value = '';
+
+  const mode = state.config.storageMode || 'session';
+  for (const r of els.storageModeRadios) {
+    r.checked = r.value === mode;
+  }
+  updateStorageModeUI();
+
+  // Anti-phishing warning if URL query prefilled an untrusted proxy or base host
+  if (prefill && prefill.untrustedHosts.length > 0) {
+    els.prefillWarning.hidden = false;
+    els.cfgTrustPrefill.checked = false;
+    els.prefillWarningText.textContent = `注意：当前网址参数试图将连接目标预填为「${prefill.untrustedHosts.join(' / ')}」。你的网盘账号与应用密码将经由此域名发送，请核对确为你本人信任的服务器再勾选确认。`;
+  } else {
+    els.prefillWarning.hidden = true;
+    els.cfgTrustPrefill.checked = true;
+  }
 
   const preset =
-    state.config.mode === 'local'
+    state.config.mode === 'local' && !prefill?.baseUrl
       ? 'jianguoyun'
-      : isJianguoyunUrl(state.config.baseUrl)
+      : isJianguoyunUrl(effectiveBaseUrl)
       ? 'jianguoyun'
       : 'custom';
   applyPresetUI(preset);
@@ -2048,7 +2247,7 @@ async function handleConfigSubmit(e) {
   e.preventDefault();
   if (state.activePreset === 'local') {
     clearTimeout(state.syncTimer);
-    saveConfig({ ...state.config, mode: 'local', password: '' });
+    saveConfig({ ...state.config, mode: 'local', password: '', encryptedVault: null });
     state.syncStatus = 'local';
     state.syncMessage = '';
     renderSyncStatus();
@@ -2057,19 +2256,54 @@ async function handleConfigSubmit(e) {
     return;
   }
 
+  // Enforce explicit trust confirmation if untrusted query prefill was shown
+  if (!els.prefillWarning.hidden && !els.cfgTrustPrefill.checked) {
+    setConfigFeedback('请先核对链接预填的域名并勾选确认，或手动清空代理地址。', 'error');
+    return;
+  }
+
+  const storageMode = getSelectedStorageMode();
+  const baseUrl = normalizeBaseUrl(els.cfgBaseUrl.value);
+  const proxyUrl = els.cfgProxyUrl.value.trim();
+
+  // Validate URLs to prevent non-HTTPS remote leaks (allow localhost/127.0.0.1 HTTP for local testing)
+  if (!extractSafeHost(baseUrl)) {
+    setConfigFeedback('WebDAV 地址必须使用 https://（仅本机 127.0.0.1/localhost 允许 http://）。', 'error');
+    return;
+  }
+  if (proxyUrl && !extractSafeHost(proxyUrl)) {
+    setConfigFeedback('代理地址必须使用 https://（仅本机 127.0.0.1/localhost 允许 http://）。', 'error');
+    return;
+  }
+
   const candidate = {
     mode: 'webdav',
-    baseUrl: normalizeBaseUrl(els.cfgBaseUrl.value),
+    baseUrl,
     folder: normalizeFolder(els.cfgFolder.value || DEFAULT_FOLDER),
     username: els.cfgUsername.value.trim(),
     password: els.cfgPassword.value,
-    proxyUrl: els.cfgProxyUrl.value.trim(),
-    remember: els.cfgRemember.checked,
+    proxyUrl,
+    storageMode,
+    encryptedVault: null,
   };
 
   if (!candidate.baseUrl || !candidate.username || !candidate.password) {
     setConfigFeedback('请填写服务器地址、账号与应用密码。', 'error');
     return;
+  }
+
+  if (storageMode === 'encrypted') {
+    const pass = els.cfgVaultPassphrase.value;
+    if (!pass || pass.length < 4) {
+      setConfigFeedback('加密保存模式请设置至少 4 位的本地解锁口令。', 'error');
+      return;
+    }
+    try {
+      candidate.encryptedVault = await encryptSecret(candidate.password, pass);
+    } catch (encErr) {
+      setConfigFeedback(encErr?.message || '本地加密失败。', 'error');
+      return;
+    }
   }
 
   els.connectSubmitBtn.disabled = true;
@@ -2078,6 +2312,10 @@ async function handleConfigSubmit(e) {
   try {
     const client = new WebDAVClient(candidate);
     const { created } = await client.connectAndEnsureFolder();
+    if (proxyUrl) addTrustedHost(proxyUrl);
+    addTrustedHost(baseUrl);
+    state.pendingPrefill = null;
+
     saveConfig(candidate);
     saveSyncMeta({ etag: null, lastModified: null, lastSyncedAt: 0 });
     setConfigFeedback(created ? `连接成功，已创建目录 ${candidate.folder}，正在同步…` : '验证通过，正在合并同步…', 'success');
@@ -2134,7 +2372,10 @@ function bindEvents() {
   els.sidebarBackdrop.addEventListener('click', () => els.workspace.classList.remove('mobile-sidebar-open'));
   els.quickSearchBtn.addEventListener('click', openSwitcher);
   els.newProjectBtn.addEventListener('click', () => openProjectModal(null));
-  els.connectionBtn.addEventListener('click', openConfigModal);
+  els.connectionBtn.addEventListener('click', () => {
+    if (needsUnlock()) openUnlockModal();
+    else openConfigModal();
+  });
   els.syncNowBtn.addEventListener('click', () => syncWithCloud({ silent: false, forcePull: true }));
   els.themeToggleBtn.addEventListener('click', toggleTheme);
 
@@ -2304,9 +2545,12 @@ function bindEvents() {
       showToast('请手动选中代码复制');
     }
   });
+  for (const r of els.storageModeRadios) {
+    r.addEventListener('change', updateStorageModeUI);
+  }
   els.disconnectBtn.addEventListener('click', () => {
     clearTimeout(state.syncTimer);
-    saveConfig({ ...state.config, mode: 'local', password: '' });
+    saveConfig({ ...state.config, mode: 'local', password: '', encryptedVault: null });
     saveSyncMeta({ etag: null, lastModified: null, lastSyncedAt: 0 });
     state.syncStatus = 'local';
     state.syncMessage = '';
@@ -2315,6 +2559,35 @@ function bindEvents() {
     showToast('已退出 WebDAV 登录');
   });
   els.configForm.addEventListener('submit', handleConfigSubmit);
+
+  // Unlock modal
+  els.closeUnlockBtn.addEventListener('click', closeUnlockModal);
+  els.unlockModal.addEventListener('click', (e) => {
+    if (e.target === els.unlockModal) closeUnlockModal();
+  });
+  els.unlockReconfigBtn.addEventListener('click', () => {
+    closeUnlockModal();
+    openConfigModal();
+  });
+  els.unlockForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    els.unlockError.hidden = true;
+    els.unlockSubmitBtn.disabled = true;
+    try {
+      const secret = await decryptSecret(state.config.encryptedVault, els.unlockPassphraseInput.value);
+      state.config.password = secret;
+      sessionStorage.setItem(STORAGE_KEYS.SESSION_SECRET, secret);
+      closeUnlockModal();
+      state.syncStatus = 'connected';
+      renderSyncStatus();
+      await syncWithCloud({ silent: false, forcePull: true });
+    } catch (err) {
+      els.unlockError.textContent = err?.message || '解锁失败';
+      els.unlockError.hidden = false;
+    } finally {
+      els.unlockSubmitBtn.disabled = false;
+    }
+  });
 
   // Export & Import
   els.exportMdBtn.addEventListener('click', () => {
@@ -2373,6 +2646,7 @@ function bindEvents() {
     if (e.key === 'Escape') {
       if (state.slashOpen) closeSlashMenu();
       else if (!els.switcherModal.hidden) closeSwitcher();
+      else if (!els.unlockModal.hidden) closeUnlockModal();
       else if (!els.configModal.hidden) closeConfigModal();
       else if (!els.projectModal.hidden) closeProjectModal();
     }
@@ -2389,16 +2663,40 @@ function bindEvents() {
 }
 
 // ---------- Boot ----------
+function updatePlatformShortcuts() {
+  const platform = navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || '';
+  const isApple = /mac|iphone|ipad|ipod/i.test(platform);
+  if (els.kbdShortcutHint) {
+    els.kbdShortcutHint.textContent = isApple ? '⌘K' : 'Ctrl+K';
+  }
+}
+
+function registerOfflineServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  const isSecure = window.location.protocol === 'https:' || window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost';
+  if (!isSecure) return;
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}
+
 function init() {
+  updatePlatformShortcuts();
   bindEvents();
-  // Smart landing: if user already has a project like llm or active pages, start cleanly on Home
+  registerOfflineServiceWorker();
+
   if (isWebDAVReady()) {
     state.syncStatus = 'connected';
     renderAll();
     syncWithCloud({ silent: true, forcePull: true });
+  } else if (needsUnlock()) {
+    state.syncStatus = 'locked';
+    renderAll();
+    openUnlockModal();
   } else {
     state.syncStatus = 'local';
     renderAll();
+    if (state.pendingPrefill) {
+      openConfigModal();
+    }
   }
 }
 

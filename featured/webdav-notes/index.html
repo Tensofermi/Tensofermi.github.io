@@ -3,21 +3,14 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self'; form-action 'self'">
   <title>WebDAV Notes - Little Fluctuating Cat _(:з」∠)_~</title>
-  <link rel="shortcut icon" href="../../images/main.png">
-  <link rel="apple-touch-icon" href="../../images/main.png">
+  <link rel="shortcut icon" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#083a7c">
-  <script>
-    (function () {
-      try {
-        var t = localStorage.getItem('site-theme');
-        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-        if (d) document.documentElement.dataset.theme = 'dark';
-      } catch (e) {}
-    })();
-  </script>
-  <link rel="stylesheet" href="./styles.css?v=20261206c">
+  <script src="./theme-init.js"></script>
+  <link rel="stylesheet" href="./styles.css?v=20261206d">
 </head>
 <body>
   <div class="workspace" id="workspace">
@@ -36,7 +29,7 @@
 
         <button class="quick-search-trigger" id="quick-search-btn" type="button">
           <span>搜索或跳转页面…</span>
-          <span class="kbd-hint">⌘K</span>
+          <span class="kbd-hint" id="kbd-shortcut-hint">Ctrl+K</span>
         </button>
       </div>
 
@@ -164,6 +157,14 @@
         </div>
 
         <div id="webdav-fields">
+          <div class="alert-box warn" id="prefill-warning" hidden style="margin-bottom: 10px;">
+            <div id="prefill-warning-text"></div>
+            <label class="checkbox-row" style="margin-top: 8px; color: var(--text); font-weight: 600;">
+              <input id="cfg-trust-prefill" type="checkbox">
+              <span>我确认上述域名可信，允许将我的 WebDAV 请求经此地址发送</span>
+            </label>
+          </div>
+
           <div class="field-row">
             <div class="field">
               <label for="cfg-base-url">WebDAV 服务器地址</label>
@@ -181,24 +182,54 @@
               <input id="cfg-username" type="text" placeholder="yourname@example.com" autocomplete="username">
             </div>
             <div class="field">
-              <label for="cfg-password">第三方应用密码</label>
+              <label for="cfg-password">第三方应用专用密码</label>
               <div class="password-wrap">
-                <input id="cfg-password" type="password" placeholder="坚果云应用密码" autocomplete="current-password">
+                <input id="cfg-password" type="password" placeholder="可随时撤销的应用密码" autocomplete="current-password">
                 <button class="secondary-btn" id="toggle-pw-btn" type="button" style="padding: 0 10px;">显示</button>
               </div>
             </div>
+          </div>
+          <div class="field-hint" style="margin-top: 5px;">
+            安全提示：请务必使用网盘后台可随时单独撤销的「应用专用密码」，切勿输入主账号密码。
           </div>
 
           <div class="field" style="margin-top: 10px;">
             <label for="cfg-proxy-url">CORS 转发代理地址（坚果云必填，自建支持 CORS 可留空）</label>
             <input id="cfg-proxy-url" type="url" placeholder="https://dav-proxy.xxx.workers.dev/dav/" autocomplete="off">
-            <span class="field-hint">支持在网址后附加 <code>?proxy=代理地址</code> 收藏书签，手机端打开可自动预填。</span>
+            <span class="field-hint">支持在网址后附加 <code>?proxy=代理地址</code> 收藏书签，首次使用新代理域名时需手动确认。</span>
           </div>
 
-          <label class="checkbox-row" style="margin-top: 10px;">
-            <input id="cfg-remember" type="checkbox" checked>
-            <span>在本设备浏览器记住凭据（取消则关闭标签页即清除）</span>
-          </label>
+          <div class="field" style="margin-top: 10px;">
+            <label>本机凭据保存方式</label>
+            <div class="storage-mode-list">
+              <label class="storage-option">
+                <input type="radio" name="storage-mode" value="session" checked>
+                <div>
+                  <strong>仅本次标签页记住（默认 · 推荐）</strong>
+                  <span>存入 sessionStorage，关闭标签页自动销毁，不落盘到共享 localStorage。</span>
+                </div>
+              </label>
+              <label class="storage-option">
+                <input type="radio" name="storage-mode" value="encrypted">
+                <div>
+                  <strong>加密记住（Web Crypto AES-GCM · 推荐多日使用）</strong>
+                  <span>用自定义本地口令加密后存储，不留明文密码，新开页面输入口令解锁。</span>
+                </div>
+              </label>
+              <label class="storage-option">
+                <input type="radio" name="storage-mode" value="plain">
+                <div>
+                  <strong>免口令记住（仅限完全信任的个人设备）</strong>
+                  <span>明文存于 localStorage，同域名下其他页面也可读取，请仅配合可撤销应用密码使用。</span>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div class="field" id="vault-passphrase-field" hidden style="margin-top: 8px;">
+            <label for="cfg-vault-passphrase">设置本地解锁口令（至少 4 位，不会上传到云端）</label>
+            <input id="cfg-vault-passphrase" type="password" placeholder="输入用于加密本机密码的口令" autocomplete="new-password">
+          </div>
 
           <details class="proxy-guide" id="proxy-guide" style="margin-top: 10px;">
             <summary>
@@ -235,6 +266,28 @@
     </div>
   </div>
 
+  <!-- Unlock Encrypted Credential Modal -->
+  <div class="modal-overlay" id="unlock-modal" hidden>
+    <div class="modal-card compact" role="dialog" aria-modal="true" aria-labelledby="unlock-modal-title">
+      <div class="modal-header">
+        <h2 id="unlock-modal-title">解锁本地加密凭据</h2>
+        <button class="icon-btn" id="close-unlock-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <form class="modal-body" id="unlock-form">
+        <div class="field">
+          <label for="unlock-passphrase-input">输入本地解锁口令以恢复 WebDAV 同步</label>
+          <input id="unlock-passphrase-input" type="password" placeholder="本地解锁口令" autocomplete="current-password" required>
+        </div>
+        <div class="alert-box error" id="unlock-error" hidden></div>
+        <div class="modal-footer" style="margin: 4px -20px -18px;">
+          <button class="secondary-btn" id="unlock-reconfig-btn" type="button">重新配置</button>
+          <span class="spacer"></span>
+          <button class="primary-btn" id="unlock-submit-btn" type="submit">解锁并同步</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Create / Edit Project Modal -->
   <div class="modal-overlay" id="project-modal" hidden>
     <div class="modal-card compact" role="dialog" aria-modal="true" aria-labelledby="project-modal-title">
@@ -261,6 +314,6 @@
 
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./app.mjs?v=20261206c"></script>
+  <script type="module" src="./app.mjs?v=20261206d"></script>
 </body>
 </html>
