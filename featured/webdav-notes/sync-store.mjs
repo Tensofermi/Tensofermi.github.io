@@ -341,18 +341,156 @@ export function pruneOldTombstones(
   };
 }
 
+const DISPLAY_MATH_ENV_RE =
+  /^\\begin\{(align\*?|aligned|equation\*?|gather\*?|multline\*?|flalign\*?|alignat\*?|CD)\}/;
+
+function countPrecedingBackslashes(str, idx) {
+  let count = 0;
+  for (let k = idx - 1; k >= 0 && str[k] === '\\'; k -= 1) {
+    count += 1;
+  }
+  return count;
+}
+
+function isEscaped(str, idx) {
+  return countPrecedingBackslashes(str, idx) % 2 === 1;
+}
+
+function matchCodeFenceOpen(trimmed) {
+  const m = trimmed.match(/^(`{3,})([^`]*)$/);
+  if (!m) return null;
+  return { fenceLen: m[1].length, lang: m[2].trim().slice(0, 24) };
+}
+
+function isCodeFenceClose(trimmed, fenceLen) {
+  let count = 0;
+  while (count < trimmed.length && trimmed[count] === '`') count += 1;
+  return count >= fenceLen && trimmed.slice(count).trim() === '';
+}
+
+function findUnescapedMarker(str, marker, fromIdx = 0) {
+  let pos = str.indexOf(marker, fromIdx);
+  while (pos !== -1) {
+    if (!isEscaped(str, pos)) return pos;
+    pos = str.indexOf(marker, pos + 1);
+  }
+  return -1;
+}
+
+/**
+ * Detect a block-level display math expression starting at lines[startIdx]:
+ * - $$ ... $$ (single-line or multi-line)
+ * - \[ ... \] (single-line or multi-line)
+ * - top-level \begin{align|equation|gather|...} ... \end{...}
+ * Uses lookahead and stops at code fences so unclosed math while typing
+ * never swallows the rest of the document.
+ */
+function matchDisplayMathBlock(lines, startIdx) {
+  const trimmed = lines[startIdx].trim();
+  if (!trimmed) return null;
+
+  // 1. $$ ... $$ or \[ ... \]
+  let openMarker = null;
+  let closeMarker = null;
+  if (trimmed.startsWith('$$') && trimmed[2] !== '$') {
+    openMarker = '$$';
+    closeMarker = '$$';
+  } else if (trimmed.startsWith('\\[')) {
+    openMarker = '\\[';
+    closeMarker = '\\]';
+  }
+
+  if (openMarker) {
+    const sameLineClose = findUnescapedMarker(trimmed, closeMarker, openMarker.length);
+    if (sameLineClose !== -1) {
+      const trailing = trimmed.slice(sameLineClose + closeMarker.length).trim();
+      // If there is trailing content (e.g. `$$a$$ + $$b$$`), let inline parser handle the whole line.
+      if (trailing) return null;
+      const tex = trimmed.slice(openMarker.length, sameLineClose).trim();
+      if (!tex) return null;
+      return { endIdx: startIdx, tex, trailing: '' };
+    }
+
+    // Multi-line lookahead
+    for (let k = startIdx + 1; k < lines.length; k += 1) {
+      const lineTrimmed = lines[k].trim();
+      if (matchCodeFenceOpen(lineTrimmed)) return null;
+      const closePos = findUnescapedMarker(lines[k], closeMarker, 0);
+      if (closePos !== -1) {
+        const firstPart = trimmed.slice(openMarker.length);
+        const middleParts = lines.slice(startIdx + 1, k);
+        const lastPart = lines[k].slice(0, closePos);
+        const trailing = lines[k].slice(closePos + closeMarker.length).trim();
+        const tex = [firstPart, ...middleParts, lastPart].join('\n').trim();
+        if (!tex) return null;
+        return { endIdx: k, tex, trailing };
+      }
+    }
+    return null;
+  }
+
+  // 2. Bare top-level LaTeX display environments: \begin{align}...\end{align}
+  const envMatch = trimmed.match(DISPLAY_MATH_ENV_RE);
+  if (envMatch) {
+    const envName = envMatch[1];
+    const beginToken = `\\begin{${envName}}`;
+    const endToken = `\\end{${envName}}`;
+    let depth = 0;
+
+    for (let k = startIdx; k < lines.length; k += 1) {
+      const cur = k === startIdx ? trimmed : lines[k];
+      if (k > startIdx && matchCodeFenceOpen(cur.trim())) return null;
+
+      let pos = 0;
+      while (pos < cur.length) {
+        const nextBegin = findUnescapedMarker(cur, beginToken, pos);
+        const nextEnd = findUnescapedMarker(cur, endToken, pos);
+        if (nextBegin === -1 && nextEnd === -1) break;
+        if (nextBegin !== -1 && (nextEnd === -1 || nextBegin < nextEnd)) {
+          depth += 1;
+          pos = nextBegin + beginToken.length;
+        } else {
+          depth -= 1;
+          const afterEnd = nextEnd + endToken.length;
+          if (depth === 0) {
+            const firstPart = k === startIdx ? cur.slice(0, afterEnd) : trimmed;
+            const texParts =
+              k === startIdx
+                ? [firstPart]
+                : [firstPart, ...lines.slice(startIdx + 1, k), cur.slice(0, afterEnd)];
+            const trailing = cur.slice(afterEnd).trim();
+            return { endIdx: k, tex: texParts.join('\n').trim(), trailing };
+          }
+          pos = afterEnd;
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
 export function extractChecklistTasks(markdown) {
   const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
   const tasks = [];
-  let inCode = false;
+  let codeFenceLen = 0;
 
   for (let i = 0; i < lines.length; i += 1) {
     const trimmed = lines[i].trim();
-    if (trimmed.startsWith('```')) {
-      inCode = !inCode;
+    if (codeFenceLen) {
+      if (isCodeFenceClose(trimmed, codeFenceLen)) codeFenceLen = 0;
       continue;
     }
-    if (inCode) continue;
+    const openFence = matchCodeFenceOpen(trimmed);
+    if (openFence) {
+      codeFenceLen = openFence.fenceLen;
+      continue;
+    }
+    const mathBlock = matchDisplayMathBlock(lines, i);
+    if (mathBlock) {
+      i = mathBlock.endIdx;
+      continue;
+    }
     const match = lines[i].match(/^(\s*[-*+]\s+)\[([ xX])\]\s+(.*)$/);
     if (match) {
       tasks.push({
@@ -381,16 +519,25 @@ export function toggleChecklistLine(markdown, lineIndex) {
 export function extractOutline(markdown) {
   const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
   const headings = [];
-  let inCode = false;
+  let codeFenceLen = 0;
   let headingIdx = 0;
 
   for (let i = 0; i < lines.length; i += 1) {
     const trimmed = lines[i].trim();
-    if (trimmed.startsWith('```')) {
-      inCode = !inCode;
+    if (codeFenceLen) {
+      if (isCodeFenceClose(trimmed, codeFenceLen)) codeFenceLen = 0;
       continue;
     }
-    if (inCode) continue;
+    const openFence = matchCodeFenceOpen(trimmed);
+    if (openFence) {
+      codeFenceLen = openFence.fenceLen;
+      continue;
+    }
+    const mathBlock = matchDisplayMathBlock(lines, i);
+    if (mathBlock) {
+      i = mathBlock.endIdx;
+      continue;
+    }
     const match = trimmed.match(/^(#{1,4})\s+(.+)$/);
     if (match) {
       headings.push({
@@ -464,10 +611,334 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function resolveMathRenderer(options) {
+  if (typeof options?.mathRenderer === 'function') {
+    return options.mathRenderer;
+  }
+  const katexObj =
+    options?.katex || (typeof globalThis !== 'undefined' ? globalThis.katex : null);
+  if (katexObj && typeof katexObj.renderToString === 'function') {
+    return (tex, displayMode) =>
+      katexObj.renderToString(tex, {
+        displayMode: Boolean(displayMode),
+        throwOnError: false,
+        trust: false,
+        strict: 'ignore',
+        errorColor: '#dc2626',
+        maxSize: 500,
+        maxExpand: 1000,
+        macros: {},
+      });
+  }
+  return null;
+}
+
+function renderMathHtml(rawTex, displayMode, mathRenderer, { inlineContainer = false } = {}) {
+  const tex = String(rawTex ?? '').trim();
+  if (!tex) {
+    return escapeHtml(displayMode ? '$$$$' : '$$');
+  }
+  if (mathRenderer) {
+    try {
+      const rendered = mathRenderer(tex, displayMode);
+      if (displayMode) {
+        if (inlineContainer) {
+          return `<span class="md-math-block md-math-block-inline">${rendered}</span>`;
+        }
+        return `<div class="md-math-block">${rendered}</div>`;
+      }
+      return `<span class="md-math-inline">${rendered}</span>`;
+    } catch {
+      // Fall through to safe escaped fallback
+    }
+  }
+  if (displayMode) {
+    if (inlineContainer) {
+      return `<span class="md-math-block md-math-block-inline md-math-fallback"><code>${escapeHtml(tex)}</code></span>`;
+    }
+    return `<div class="md-math-block md-math-fallback"><code>${escapeHtml(tex)}</code></div>`;
+  }
+  return `<code class="md-math-inline md-math-fallback">${escapeHtml(tex)}</code>`;
+}
+
+function findCodeSpanEnd(str, startIdx) {
+  let tickLen = 0;
+  while (startIdx + tickLen < str.length && str[startIdx + tickLen] === '`') {
+    tickLen += 1;
+  }
+  let j = startIdx + tickLen;
+  while (j < str.length) {
+    if (str[j] === '`') {
+      let run = 0;
+      while (j + run < str.length && str[j + run] === '`') run += 1;
+      if (run === tickLen) {
+        return { tickLen, closeIdx: j };
+      }
+      j += run;
+    } else {
+      j += 1;
+    }
+  }
+  return null;
+}
+
+function findInlineDollarEnd(str, startIdx) {
+  const len = str.length;
+  if (startIdx + 1 >= len) return -1;
+  // Opening $ cannot be followed by whitespace (Pandoc rule) or another $
+  if (/\s/.test(str[startIdx + 1]) || str[startIdx + 1] === '$') return -1;
+
+  let j = startIdx + 1;
+  while (j < len) {
+    const ch = str[j];
+    if (ch === '\n' || ch === '\r') return -1;
+    if (ch === '\\') {
+      j += 2;
+      continue;
+    }
+    if (ch === '$') {
+      // Closing $ cannot be preceded by whitespace, nor followed by a digit (blocks $5-$10)
+      const validClose =
+        j > startIdx + 1 &&
+        !/\s/.test(str[j - 1]) &&
+        !(j + 1 < len && /[0-9]/.test(str[j + 1]));
+      // Never cross an unescaped non-closing $ to steal a later formula's delimiter
+      return validClose ? j : -1;
+    }
+    j += 1;
+  }
+  return -1;
+}
+
+function matchInlineLink(str, startIdx) {
+  const len = str.length;
+  if (str[startIdx] !== '[') return null;
+
+  let closeBracket = -1;
+  let bracketDepth = 0;
+  for (let j = startIdx + 1; j < len; j += 1) {
+    const ch = str[j];
+    if (ch === '\n' || ch === '\r') return null;
+    if (ch === '\\') {
+      j += 1;
+      continue;
+    }
+    if (ch === '[') {
+      bracketDepth += 1;
+    } else if (ch === ']') {
+      if (bracketDepth === 0) {
+        closeBracket = j;
+        break;
+      }
+      bracketDepth -= 1;
+    }
+  }
+  if (closeBracket === -1 || closeBracket === startIdx + 1 || str[closeBracket + 1] !== '(') {
+    return null;
+  }
+
+  let parenDepth = 0;
+  let closeParen = -1;
+  for (let j = closeBracket + 2; j < len; j += 1) {
+    const ch = str[j];
+    if (/\s/.test(ch)) return null;
+    if (ch === '(') {
+      parenDepth += 1;
+    } else if (ch === ')') {
+      if (parenDepth === 0) {
+        closeParen = j;
+        break;
+      }
+      parenDepth -= 1;
+    }
+  }
+  if (closeParen === -1 || closeParen === closeBracket + 2) return null;
+
+  return {
+    label: str.slice(startIdx + 1, closeBracket),
+    href: str.slice(closeBracket + 2, closeParen),
+    endIdx: closeParen,
+  };
+}
+
 /**
- * Inline Markdown formatter that protects inline `code` spans and link URLs
- * from being corrupted by bold/italic/strikethrough regexes.
- * Input MUST already be HTML-escaped via escapeHtml().
+ * Lexer-based inline Markdown + LaTeX renderer operating on RAW (unescaped) text.
+ * Protects inline code spans, LaTeX math ($...$, $$...$$, \(...\), \[...\]),
+ * backslash escapes, and safe links before HTML-escaping and emphasis formatting.
+ * Because raw TeX is passed directly to KaTeX, operators like <, >, &, ' work natively.
+ */
+export function renderInlineRaw(rawText, options = {}) {
+  const text = String(rawText ?? '').replace(/\u0000/g, '');
+  const mathRenderer = resolveMathRenderer(options);
+  const slots = [];
+  const stash = (html) => {
+    const token = `\u0000MD${slots.length}\u0000`;
+    slots.push(html);
+    return token;
+  };
+
+  let out = '';
+  let plainBuf = '';
+  const flushPlain = () => {
+    if (plainBuf) {
+      out += escapeHtml(plainBuf);
+      plainBuf = '';
+    }
+  };
+
+  const len = text.length;
+  let i = 0;
+  while (i < len) {
+    const ch = text[i];
+
+    // 1. Inline code spans (highest priority: `$x$`, `` `$x$` `` never trigger math/emphasis)
+    if (ch === '`') {
+      const span = findCodeSpanEnd(text, i);
+      if (span) {
+        flushPlain();
+        let code = text.slice(i + span.tickLen, span.closeIdx);
+        if (code.length >= 2 && code.startsWith(' ') && code.endsWith(' ') && code.trim().length > 0) {
+          code = code.slice(1, -1);
+        }
+        out += stash(`<code>${escapeHtml(code)}</code>`);
+        i = span.closeIdx + span.tickLen;
+        continue;
+      }
+      let run = 0;
+      while (i + run < len && text[i + run] === '`') run += 1;
+      plainBuf += text.slice(i, i + run);
+      i += run;
+      continue;
+    }
+
+    // 2. Backslash escapes & \(...\) / \[...\] math
+    if (ch === '\\' && i + 1 < len) {
+      const next = text[i + 1];
+      if (next === '\\') {
+        plainBuf += '\\\\';
+        i += 2;
+        continue;
+      }
+      if (next === '$') {
+        flushPlain();
+        out += stash('$');
+        i += 2;
+        continue;
+      }
+      if (next === '(') {
+        const closePos = findUnescapedMarker(text, '\\)', i + 2);
+        if (closePos !== -1) {
+          const rawTex = text.slice(i + 2, closePos).trim();
+          if (rawTex) {
+            flushPlain();
+            out += stash(renderMathHtml(rawTex, false, mathRenderer));
+            i = closePos + 2;
+            continue;
+          }
+        }
+      }
+      if (next === '[') {
+        const closePos = findUnescapedMarker(text, '\\]', i + 2);
+        if (closePos !== -1) {
+          const rawTex = text.slice(i + 2, closePos).trim();
+          if (rawTex) {
+            flushPlain();
+            out += stash(renderMathHtml(rawTex, true, mathRenderer, { inlineContainer: true }));
+            i = closePos + 2;
+            continue;
+          }
+        }
+      }
+      if (next === '*' || next === '~' || next === '`') {
+        flushPlain();
+        out += stash(escapeHtml(next));
+        i += 2;
+        continue;
+      }
+      plainBuf += ch;
+      i += 1;
+      continue;
+    }
+
+    // 3. Three or more consecutive $ (e.g. $$$, $$$$) -> literal text, never corrupt math
+    if (ch === '$' && i + 2 < len && text[i + 1] === '$' && text[i + 2] === '$') {
+      let run = 0;
+      while (i + run < len && text[i + run] === '$') run += 1;
+      flushPlain();
+      out += stash(text.slice(i, i + run));
+      i += run;
+      continue;
+    }
+
+    // 4. Inline display math: $$ ... $$
+    if (ch === '$' && i + 1 < len && text[i + 1] === '$') {
+      const closePos = findUnescapedMarker(text, '$$', i + 2);
+      if (closePos !== -1) {
+        const rawTex = text.slice(i + 2, closePos).trim();
+        if (rawTex) {
+          flushPlain();
+          out += stash(renderMathHtml(rawTex, true, mathRenderer, { inlineContainer: true }));
+          i = closePos + 2;
+          continue;
+        }
+      }
+      flushPlain();
+      out += stash('$$');
+      i += 2;
+      continue;
+    }
+
+    // 4. Inline math: $ ... $
+    if (ch === '$') {
+      const closePos = findInlineDollarEnd(text, i);
+      if (closePos !== -1) {
+        const rawTex = text.slice(i + 1, closePos);
+        flushPlain();
+        out += stash(renderMathHtml(rawTex, false, mathRenderer));
+        i = closePos + 1;
+        continue;
+      }
+      plainBuf += ch;
+      i += 1;
+      continue;
+    }
+
+    // 5. Safe links: [label](href) (label stays literal escaped text)
+    if (ch === '[') {
+      const link = matchInlineLink(text, i);
+      if (link) {
+        flushPlain();
+        const href = link.href.trim();
+        if (/^(https?:\/\/|mailto:)/i.test(href)) {
+          out += stash(
+            `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(link.label)}</a>`
+          );
+        } else {
+          out += stash(escapeHtml(link.label));
+        }
+        i = link.endIdx + 1;
+        continue;
+      }
+    }
+
+    plainBuf += ch;
+    i += 1;
+  }
+  flushPlain();
+
+  // 6. Emphasis & strikethrough on remaining escaped prose only
+  out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
+  out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+
+  // 7. Restore protected tokens
+  out = out.replace(/\u0000MD(\d+)\u0000/g, (_, idx) => slots[Number(idx)] ?? '');
+  return out;
+}
+
+/**
+ * Legacy helper accepting already HTML-escaped inline text (kept for backward compatibility).
+ * Prefer renderInlineRaw(rawText, options) when rendering Markdown + LaTeX.
  */
 export function renderInlineMarkdown(escapedText) {
   const slots = [];
@@ -477,10 +948,8 @@ export function renderInlineMarkdown(escapedText) {
     return token;
   };
 
-  // 1. Protect inline code first so *, **, ~~ inside backticks stay verbatim
-  let out = escapedText.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${code}</code>`));
-
-  // 2. Protect safe links (label stays literal text, URL never mangled by emphasis)
+  let out = String(escapedText ?? '').replace(/\u0000/g, '');
+  out = out.replace(/`([^`\n]+)`/g, (_, code) => stash(`<code>${code}</code>`));
   out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, rawHref) => {
     const href = rawHref.replace(/&amp;/g, '&').trim();
     if (/^(https?:\/\/|mailto:)/i.test(href)) {
@@ -489,21 +958,102 @@ export function renderInlineMarkdown(escapedText) {
     return stash(label);
   });
 
-  // 3. Emphasis & strikethrough on remaining prose only
   out = out.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
   out = out.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
   out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>');
 
-  // 4. Restore protected tokens
   out = out.replace(/\u0000MD(\d+)\u0000/g, (_, idx) => slots[Number(idx)] ?? '');
   return out;
 }
 
+/**
+ * Syntax-aware GFM table row splitter that preserves pipes `|` and norms `\|`
+ * inside inline code spans (`...`) and LaTeX math ($...$, $$...$$, \(...\), \[...\]).
+ */
 function splitTableRow(line) {
-  let trimmed = line.trim();
+  let trimmed = String(line || '').trim();
   if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
-  if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1);
-  return trimmed.split('|').map((cell) => cell.trim());
+  if (trimmed.endsWith('|') && !isEscaped(trimmed, trimmed.length - 1)) {
+    trimmed = trimmed.slice(0, -1);
+  }
+
+  const cells = [];
+  let cur = '';
+  const len = trimmed.length;
+  let i = 0;
+
+  while (i < len) {
+    const ch = trimmed[i];
+
+    // Skip over code spans verbatim
+    if (ch === '`') {
+      const span = findCodeSpanEnd(trimmed, i);
+      if (span) {
+        const end = span.closeIdx + span.tickLen;
+        cur += trimmed.slice(i, end);
+        i = end;
+        continue;
+      }
+    }
+
+    // Skip over $$...$$ math verbatim (preserve | and \| for KaTeX)
+    if (ch === '$' && i + 1 < len && trimmed[i + 1] === '$' && !isEscaped(trimmed, i)) {
+      const closePos = findUnescapedMarker(trimmed, '$$', i + 2);
+      if (closePos !== -1) {
+        cur += trimmed.slice(i, closePos + 2);
+        i = closePos + 2;
+        continue;
+      }
+    }
+
+    // Skip over $...$ math verbatim (preserve | and \| for KaTeX; lone $10 never locks splitter)
+    if (ch === '$' && !isEscaped(trimmed, i)) {
+      const closePos = findInlineDollarEnd(trimmed, i);
+      if (closePos !== -1) {
+        cur += trimmed.slice(i, closePos + 1);
+        i = closePos + 1;
+        continue;
+      }
+    }
+
+    // Skip over \(...\) and \[...\] math verbatim
+    if (ch === '\\' && i + 1 < len && !isEscaped(trimmed, i)) {
+      if (trimmed[i + 1] === '(') {
+        const closePos = findUnescapedMarker(trimmed, '\\)', i + 2);
+        if (closePos !== -1) {
+          cur += trimmed.slice(i, closePos + 2);
+          i = closePos + 2;
+          continue;
+        }
+      }
+      if (trimmed[i + 1] === '[') {
+        const closePos = findUnescapedMarker(trimmed, '\\]', i + 2);
+        if (closePos !== -1) {
+          cur += trimmed.slice(i, closePos + 2);
+          i = closePos + 2;
+          continue;
+        }
+      }
+      if (trimmed[i + 1] === '|') {
+        cur += '|';
+        i += 2;
+        continue;
+      }
+    }
+
+    if (ch === '|') {
+      cells.push(cur.trim());
+      cur = '';
+      i += 1;
+      continue;
+    }
+
+    cur += ch;
+    i += 1;
+  }
+
+  cells.push(cur.trim());
+  return cells;
 }
 
 function isTableSeparator(line) {
@@ -511,24 +1061,14 @@ function isTableSeparator(line) {
   return cells.length >= 2 && cells.every((c) => /^:?-{3,}:?$/.test(c));
 }
 
-/**
- * XSS-safe Markdown renderer with heading anchors, interactive checklists,
- * multi-line blockquotes, and GFM tables.
- */
-export function renderSafeMarkdown(source) {
-  const text = String(source || '').replace(/\r\n?/g, '\n');
-  if (!text.trim()) {
-    return '<p class="md-empty">这里还没有内容，点击右上角「编辑」或直接双击此处开始书写…</p>';
-  }
-
-  const lines = text.split('\n');
+function renderMarkdownBlocks(lines, options, ctx) {
+  const mathRenderer = resolveMathRenderer(options);
   const html = [];
-  let inCodeBlock = false;
+  let codeFenceLen = 0;
   let codeLang = '';
   let codeLines = [];
   let listTag = null;
   let quoteLines = [];
-  let headingIdx = 0;
 
   const closeList = () => {
     if (listTag) {
@@ -538,36 +1078,59 @@ export function renderSafeMarkdown(source) {
   };
 
   const flushQuote = () => {
-    if (quoteLines.length > 0) {
-      const inner = quoteLines.map((l) => renderInlineMarkdown(escapeHtml(l))).join('<br>');
+    if (quoteLines.length === 0) return;
+    const hasBlockInside =
+      ctx.depth < 2 &&
+      quoteLines.some((l) => {
+        const t = l.trim();
+        return (
+          t.startsWith('$$') ||
+          t.startsWith('\\[') ||
+          DISPLAY_MATH_ENV_RE.test(t) ||
+          Boolean(matchCodeFenceOpen(t))
+        );
+      });
+    if (hasBlockInside) {
+      const nestedHtml = renderMarkdownBlocks(quoteLines, options, {
+        headingIdx: ctx.headingIdx,
+        assignHeadingIds: false,
+        depth: ctx.depth + 1,
+      });
+      html.push(`<blockquote>${nestedHtml}</blockquote>`);
+    } else {
+      const inner = quoteLines.map((l) => renderInlineRaw(l, options)).join('<br>');
       html.push(`<blockquote>${inner}</blockquote>`);
-      quoteLines = [];
     }
+    quoteLines = [];
   };
 
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     const trimmed = line.trim();
 
-    if (trimmed.startsWith('```')) {
-      closeList();
-      flushQuote();
-      if (!inCodeBlock) {
-        inCodeBlock = true;
-        codeLang = trimmed.slice(3).trim().slice(0, 24);
-        codeLines = [];
-      } else {
+    // 1. Fenced code block (highest block priority)
+    if (codeFenceLen) {
+      if (isCodeFenceClose(trimmed, codeFenceLen)) {
         const langBadge = codeLang ? `<span class="md-code-lang">${escapeHtml(codeLang)}</span>` : '';
-        html.push(`<div class="md-code-wrap">${langBadge}<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre></div>`);
-        inCodeBlock = false;
+        html.push(
+          `<div class="md-code-wrap">${langBadge}<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre></div>`
+        );
+        codeFenceLen = 0;
         codeLang = '';
         codeLines = [];
+      } else {
+        codeLines.push(line);
       }
       continue;
     }
 
-    if (inCodeBlock) {
-      codeLines.push(line);
+    const openFence = matchCodeFenceOpen(trimmed);
+    if (openFence) {
+      closeList();
+      flushQuote();
+      codeFenceLen = openFence.fenceLen;
+      codeLang = openFence.lang;
+      codeLines = [];
       continue;
     }
 
@@ -577,7 +1140,7 @@ export function renderSafeMarkdown(source) {
       continue;
     }
 
-    // Multi-line blockquote
+    // 2. Multi-line blockquote (may contain display math inside)
     if (trimmed.startsWith('>')) {
       closeList();
       quoteLines.push(trimmed.replace(/^>\s?/, ''));
@@ -585,7 +1148,19 @@ export function renderSafeMarkdown(source) {
     }
     flushQuote();
 
-    // GFM Table
+    // 3. Display math block ($$...$$, \[...\], \begin{align}...\end{align})
+    const mathBlock = matchDisplayMathBlock(lines, i);
+    if (mathBlock) {
+      closeList();
+      html.push(renderMathHtml(mathBlock.tex, true, mathRenderer));
+      if (mathBlock.trailing) {
+        html.push(`<p>${renderInlineRaw(mathBlock.trailing, options)}</p>`);
+      }
+      i = mathBlock.endIdx;
+      continue;
+    }
+
+    // 4. GFM Table (syntax-aware pipe splitting preserves math & code inside cells)
     if (trimmed.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
       closeList();
       const headers = splitTableRow(line);
@@ -596,19 +1171,25 @@ export function renderSafeMarkdown(source) {
       });
       const bodyRows = [];
       i += 2;
-      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        lines[i].includes('|') &&
+        !matchCodeFenceOpen(lines[i].trim()) &&
+        !matchDisplayMathBlock(lines, i)
+      ) {
         bodyRows.push(splitTableRow(lines[i]));
         i += 1;
       }
       i -= 1;
 
       const ths = headers
-        .map((h, idx) => `<th style="text-align:${alignments[idx] || 'left'}">${renderInlineMarkdown(escapeHtml(h))}</th>`)
+        .map((h, idx) => `<th style="text-align:${alignments[idx] || 'left'}">${renderInlineRaw(h, options)}</th>`)
         .join('');
       const trs = bodyRows
         .map((row) => {
           const tds = headers
-            .map((_, idx) => `<td style="text-align:${alignments[idx] || 'left'}">${renderInlineMarkdown(escapeHtml(row[idx] ?? ''))}</td>`)
+            .map((_, idx) => `<td style="text-align:${alignments[idx] || 'left'}">${renderInlineRaw(row[idx] ?? '', options)}</td>`)
             .join('');
           return `<tr>${tds}</tr>`;
         })
@@ -621,9 +1202,13 @@ export function renderSafeMarkdown(source) {
     if (headingMatch) {
       closeList();
       const level = headingMatch[1].length;
-      const anchor = `doc-h-${headingIdx}`;
-      headingIdx += 1;
-      html.push(`<h${level} id="${anchor}">${renderInlineMarkdown(escapeHtml(headingMatch[2]))}</h${level}>`);
+      if (ctx.assignHeadingIds) {
+        const anchor = `doc-h-${ctx.headingIdx.value}`;
+        ctx.headingIdx.value += 1;
+        html.push(`<h${level} id="${anchor}">${renderInlineRaw(headingMatch[2], options)}</h${level}>`);
+      } else {
+        html.push(`<h${level}>${renderInlineRaw(headingMatch[2], options)}</h${level}>`);
+      }
       continue;
     }
 
@@ -643,7 +1228,7 @@ export function renderSafeMarkdown(source) {
       const indent = Math.min(Math.floor(taskMatch[1].length / 2), 3);
       const checked = taskMatch[2].toLowerCase() === 'x';
       html.push(
-        `<li class="md-task ${checked ? 'is-checked' : ''}" style="margin-left:${indent * 18}px"><button type="button" class="md-check-btn" data-task-line="${i}" aria-pressed="${checked}" aria-label="${checked ? '取消勾选' : '勾选完成'}">${checked ? '✓' : ''}</button><span class="md-task-text">${renderInlineMarkdown(escapeHtml(taskMatch[3]))}</span></li>`
+        `<li class="md-task ${checked ? 'is-checked' : ''}" style="margin-left:${indent * 18}px"><button type="button" class="md-check-btn" data-task-line="${i}" aria-pressed="${checked}" aria-label="${checked ? '取消勾选' : '勾选完成'}">${checked ? '✓' : ''}</button><span class="md-task-text">${renderInlineRaw(taskMatch[3], options)}</span></li>`
       );
       continue;
     }
@@ -656,7 +1241,7 @@ export function renderSafeMarkdown(source) {
         listTag = 'ul';
       }
       const indent = Math.min(Math.floor(bulletMatch[1].length / 2), 3);
-      html.push(`<li style="margin-left:${indent * 18}px">${renderInlineMarkdown(escapeHtml(bulletMatch[2]))}</li>`);
+      html.push(`<li style="margin-left:${indent * 18}px">${renderInlineRaw(bulletMatch[2], options)}</li>`);
       continue;
     }
 
@@ -667,19 +1252,35 @@ export function renderSafeMarkdown(source) {
         html.push('<ol class="md-olist">');
         listTag = 'ol';
       }
-      html.push(`<li>${renderInlineMarkdown(escapeHtml(orderedMatch[2]))}</li>`);
+      html.push(`<li>${renderInlineRaw(orderedMatch[2], options)}</li>`);
       continue;
     }
 
     closeList();
-    html.push(`<p>${renderInlineMarkdown(escapeHtml(trimmed))}</p>`);
+    html.push(`<p>${renderInlineRaw(trimmed, options)}</p>`);
   }
 
   closeList();
   flushQuote();
-  if (inCodeBlock && codeLines.length) {
+  if (codeFenceLen && codeLines.length) {
     html.push(`<div class="md-code-wrap"><pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre></div>`);
   }
 
   return html.join('\n');
+}
+
+/**
+ * XSS-safe Markdown + LaTeX renderer with heading anchors, interactive checklists,
+ * multi-line blockquotes, GFM tables, and KaTeX math rendering.
+ */
+export function renderSafeMarkdown(source, options = {}) {
+  const text = String(source || '').replace(/\r\n?/g, '\n');
+  if (!text.trim()) {
+    return '<p class="md-empty">这里还没有内容，点击右上角「编辑」或直接双击此处开始书写…</p>';
+  }
+  return renderMarkdownBlocks(text.split('\n'), options, {
+    headingIdx: { value: 0 },
+    assignHeadingIds: true,
+    depth: 0,
+  });
 }

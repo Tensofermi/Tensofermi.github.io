@@ -10,7 +10,8 @@
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#083a7c">
   <script src="./theme-init.js"></script>
-  <link rel="stylesheet" href="./styles.css?v=20261206d">
+  <link rel="stylesheet" href="./vendor/katex/katex.min.css?v=0.19.1">
+  <link rel="stylesheet" href="./styles.css?v=20261206e">
 </head>
 <body>
   <div class="workspace" id="workspace">
@@ -312,8 +313,29 @@
     </div>
   </div>
 
+  <!-- Confirm Destructive Action Modal -->
+  <div class="modal-overlay" id="confirm-modal" hidden>
+    <div class="modal-card compact" role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-desc">
+      <div class="modal-header">
+        <h2 id="confirm-modal-title">确认删除</h2>
+        <button class="icon-btn" id="close-confirm-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="confirm-target" id="confirm-modal-target" hidden></div>
+        <p class="confirm-desc" id="confirm-modal-desc"></p>
+        <div class="alert-box warn" id="confirm-modal-notice" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button class="secondary-btn" id="confirm-cancel-btn" type="button">取消</button>
+        <button class="danger-solid-btn" id="confirm-ok-btn" type="button">确认删除</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
-  <script type="module" src="./app.mjs?v=20261206d"></script>
+  <script defer src="./vendor/katex/katex.min.js?v=0.19.1"></script>
+  <script defer src="./vendor/katex/copy-tex.min.js?v=0.19.1"></script>
+  <script type="module" src="./app.mjs?v=20261206e"></script>
 </body>
 </html>

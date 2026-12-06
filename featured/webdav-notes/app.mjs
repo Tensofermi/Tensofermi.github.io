@@ -23,7 +23,7 @@ import {
   mergeDatasets,
   normalizeDataset,
   pruneOldTombstones,
-  renderInlineMarkdown,
+  renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
 } from './sync-store.mjs';
@@ -61,6 +61,7 @@ const SLASH_COMMANDS = [
   { id: 'todo', icon: '☑', label: '待办清单', desc: '- [ ] 可勾选任务项', insert: '- [ ] ' },
   { id: 'bullet', icon: '•', label: '无序列表', desc: '- 列表条目', insert: '- ' },
   { id: 'quote', icon: '❝', label: '引用 / 提示块', desc: '> 重点说明或摘录', insert: '> ' },
+  { id: 'math', icon: '∑', label: 'LaTeX 公式块', desc: '$$ 独立数学公式', insert: '$$\n\n$$', cursorOffset: 3 },
   { id: 'code', icon: '{}', label: '代码块', desc: '``` 代码片段', insert: '```\n\n```', cursorOffset: 4 },
   { id: 'hr', icon: '—', label: '分割线', desc: '--- 视觉分隔', insert: '---\n' },
   { id: 'plan', icon: '🧭', label: '插入计划模板', desc: '目标 + 执行清单 + 记录', insert: PLAN_TEMPLATE },
@@ -162,6 +163,7 @@ const state = {
   slashIndex: 0,
   slashAnchorPos: 0,
   slashTextarea: null,
+  pendingConfirmAction: null,
 };
 
 applyQueryPrefill();
@@ -250,6 +252,15 @@ const els = {
   projectForm: document.getElementById('project-form'),
   projectNameInput: document.getElementById('project-name-input'),
   projectColorPalette: document.getElementById('project-color-palette'),
+
+  confirmModal: document.getElementById('confirm-modal'),
+  confirmModalTitle: document.getElementById('confirm-modal-title'),
+  confirmModalTarget: document.getElementById('confirm-modal-target'),
+  confirmModalDesc: document.getElementById('confirm-modal-desc'),
+  confirmModalNotice: document.getElementById('confirm-modal-notice'),
+  closeConfirmBtn: document.getElementById('close-confirm-btn'),
+  confirmCancelBtn: document.getElementById('confirm-cancel-btn'),
+  confirmOkBtn: document.getElementById('confirm-ok-btn'),
 
   toastContainer: document.getElementById('toast-container'),
 };
@@ -760,6 +771,22 @@ function updateItem(itemId, patch, { skipCanvasRender = false } = {}) {
   }
 }
 
+function requestDeletePage(itemId) {
+  const item = getItemById(itemId);
+  if (!item) return;
+  const pageTitle = item.title.trim() || '无标题页面';
+  openConfirmModal({
+    title: '确认永久删除页面',
+    targetText: `${getPageIcon(item)} ${pageTitle}`,
+    description: '确定要删除这篇笔记页面吗？',
+    noticeText:
+      '警告：删除后该页面将从当前知识库永久移除，并在同步后从云端删除，界面无法直接恢复，请谨慎操作。',
+    noticeKind: 'warn',
+    confirmLabel: '确认永久删除',
+    onConfirm: () => deletePage(itemId),
+  });
+}
+
 function deletePage(itemId) {
   const item = getItemById(itemId);
   if (!item) return;
@@ -781,6 +808,31 @@ function deletePage(itemId) {
         navigate({ type: 'page', itemId: target.id });
       }
     },
+  });
+}
+
+function requestDeleteProject(groupId) {
+  const group = getGroupById(groupId);
+  const active = getActiveGroups();
+  if (!group || active.length <= 1 || group.id === DEFAULT_GROUP_ID) return;
+
+  const fallback =
+    active.find((g) => g.id !== groupId && g.id === DEFAULT_GROUP_ID) ||
+    active.find((g) => g.id !== groupId);
+  const itemsInGroup = getItemsInGroup(groupId);
+  const noticeText =
+    itemsInGroup.length > 0
+      ? `该项目下的 ${itemsInGroup.length} 篇笔记页面不会被删除，将自动移入「${fallback.name}」中保留。`
+      : '该项目空间当前没有页面，删除后仅移除此分组。';
+
+  openConfirmModal({
+    title: '确认删除项目空间',
+    targetText: `📁 ${group.name}（${itemsInGroup.length} 篇页面）`,
+    description: `确定要删除项目分组「${group.name}」吗？`,
+    noticeText,
+    noticeKind: 'info',
+    confirmLabel: '确认删除项目',
+    onConfirm: () => deleteProject(groupId),
   });
 }
 
@@ -938,7 +990,7 @@ function renderSidebar() {
       delBtn.textContent = '×';
       delBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        deleteProject(group.id);
+        requestDeleteProject(group.id);
       });
       actions.appendChild(delBtn);
     }
@@ -1468,7 +1520,7 @@ function renderTasksView() {
 
         const txt = document.createElement('div');
         txt.className = 'agg-task-text';
-        txt.innerHTML = renderInlineMarkdown(escapeHtml(entry.text));
+        txt.innerHTML = renderInlineRaw(entry.text);
 
         row.append(chk, txt);
         card.appendChild(row);
@@ -1672,6 +1724,8 @@ function buildEditorBlock(item, { livePreviewEl = null } = {}) {
     { label: 'B', action: () => wrapSelection(ta, '**', '**') },
     { label: 'I', action: () => wrapSelection(ta, '*', '*') },
     { label: '`代码`', action: () => wrapSelection(ta, '`', '`') },
+    { label: '$公式$', action: () => wrapSelection(ta, '$', '$', 'E = mc^2') },
+    { label: '∑ 公式块', action: () => insertMathBlock(ta) },
     { sep: true },
     { label: '☑ 清单', action: () => insertLinePrefix(ta, '- [ ] ') },
     { label: '• 列表', action: () => insertLinePrefix(ta, '- ') },
@@ -1682,7 +1736,7 @@ function buildEditorBlock(item, { livePreviewEl = null } = {}) {
   const ta = document.createElement('textarea');
   ta.id = 'doc-textarea';
   ta.className = 'doc-textarea';
-  ta.placeholder = '输入正文内容…（支持 Markdown，输入 / 呼出命令菜单，回车自动续写待办清单）';
+  ta.placeholder = '输入正文内容…（支持 Markdown 与 $ / $$ LaTeX 公式，输入 / 呼出命令菜单，回车自动续写待办清单）';
   ta.value = item.content;
 
   for (const t of tools) {
@@ -1847,13 +1901,29 @@ function insertLinePrefix(ta, prefix) {
   ta.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-function wrapSelection(ta, before, after) {
+function wrapSelection(ta, before, after, placeholder = '文本') {
   const start = ta.selectionStart;
   const end = ta.selectionEnd;
-  const selected = ta.value.slice(start, end) || '文本';
+  const selected = ta.value.slice(start, end) || placeholder;
   ta.value = ta.value.slice(0, start) + before + selected + after + ta.value.slice(end);
   ta.focus();
   ta.setSelectionRange(start + before.length, start + before.length + selected.length);
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function insertMathBlock(ta) {
+  const start = ta.selectionStart;
+  const end = ta.selectionEnd;
+  const val = ta.value;
+  const selected = val.slice(start, end).trim();
+  const prefix = start > 0 && val[start - 1] !== '\n' ? '\n\n' : '';
+  const suffix = end < val.length && val[end] !== '\n' ? '\n\n' : '\n';
+  const body = selected || '';
+  const block = `$$\n${body}\n$$`;
+  ta.value = val.slice(0, start) + prefix + block + suffix + val.slice(end);
+  ta.focus();
+  const cursorStart = start + prefix.length + 3;
+  ta.setSelectionRange(cursorStart, cursorStart + body.length);
   ta.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
@@ -2136,6 +2206,45 @@ function closeProjectModal() {
   els.projectModal.hidden = true;
 }
 
+// ---------- Confirm Destructive Action Modal ----------
+function openConfirmModal({
+  title = '确认操作',
+  targetText = '',
+  description = '',
+  noticeText = '',
+  noticeKind = 'warn',
+  confirmLabel = '确认删除',
+  onConfirm = null,
+}) {
+  state.pendingConfirmAction = typeof onConfirm === 'function' ? onConfirm : null;
+  els.confirmModalTitle.textContent = title;
+  if (targetText) {
+    els.confirmModalTarget.hidden = false;
+    els.confirmModalTarget.textContent = targetText;
+  } else {
+    els.confirmModalTarget.hidden = true;
+    els.confirmModalTarget.textContent = '';
+  }
+  els.confirmModalDesc.textContent = description;
+  if (noticeText) {
+    els.confirmModalNotice.hidden = false;
+    els.confirmModalNotice.className = `alert-box ${noticeKind}`;
+    els.confirmModalNotice.textContent = noticeText;
+  } else {
+    els.confirmModalNotice.hidden = true;
+    els.confirmModalNotice.textContent = '';
+  }
+  els.confirmOkBtn.textContent = confirmLabel;
+  els.confirmModal.hidden = false;
+  // Focus Cancel button by default to prevent accidental Enter confirmation
+  setTimeout(() => els.confirmCancelBtn.focus(), 20);
+}
+
+function closeConfirmModal() {
+  els.confirmModal.hidden = true;
+  state.pendingConfirmAction = null;
+}
+
 // ---------- WebDAV Config Modal ----------
 function setConfigFeedback(msg, type = 'info') {
   if (!msg) {
@@ -2398,7 +2507,7 @@ function bindEvents() {
   });
 
   els.docDeleteBtn.addEventListener('click', () => {
-    if (state.route.type === 'page') deletePage(state.route.itemId);
+    if (state.route.type === 'page') requestDeletePage(state.route.itemId);
   });
 
   // Mobile "More" menu popover
@@ -2436,7 +2545,7 @@ function bindEvents() {
   });
   els.moreDeleteBtn.addEventListener('click', () => {
     els.moreMenuPopover.hidden = true;
-    if (state.route.type === 'page') deletePage(state.route.itemId);
+    if (state.route.type === 'page') requestDeletePage(state.route.itemId);
   });
 
   els.outlineToggleBtn.addEventListener('click', () => {
@@ -2481,6 +2590,18 @@ function bindEvents() {
   els.cancelProjectBtn.addEventListener('click', closeProjectModal);
   els.projectModal.addEventListener('click', (e) => {
     if (e.target === els.projectModal) closeProjectModal();
+  });
+
+  // Confirm destructive action modal
+  els.closeConfirmBtn.addEventListener('click', closeConfirmModal);
+  els.confirmCancelBtn.addEventListener('click', closeConfirmModal);
+  els.confirmModal.addEventListener('click', (e) => {
+    if (e.target === els.confirmModal) closeConfirmModal();
+  });
+  els.confirmOkBtn.addEventListener('click', () => {
+    const action = state.pendingConfirmAction;
+    closeConfirmModal();
+    if (typeof action === 'function') action();
   });
   els.projectForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -2644,7 +2765,8 @@ function bindEvents() {
       return;
     }
     if (e.key === 'Escape') {
-      if (state.slashOpen) closeSlashMenu();
+      if (!els.confirmModal.hidden) closeConfirmModal();
+      else if (state.slashOpen) closeSlashMenu();
       else if (!els.switcherModal.hidden) closeSwitcher();
       else if (!els.unlockModal.hidden) closeUnlockModal();
       else if (!els.configModal.hidden) closeConfigModal();
