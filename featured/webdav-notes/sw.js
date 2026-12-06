@@ -1,8 +1,8 @@
-const CACHE_NAME = 'webdav-notes-shell-v20261206e';
+const CACHE_NAME = 'webdav-notes-shell-v20261206f';
 const APP_SHELL = [
   './',
   './index.html',
-  './styles.css?v=20261206e',
+  './styles.css?v=20261206f',
   './theme-init.js',
   './app.mjs?v=20261206e',
   './dav-client.mjs',
