@@ -1297,7 +1297,7 @@ function renderMarkdownBlocks(lines, options, ctx) {
 export function renderSafeMarkdown(source, options = {}) {
   const text = String(source || '').replace(/\r\n?/g, '\n');
   if (!text.trim()) {
-    return '<p class="md-empty">这里还没有内容，点击右上角「编辑」或直接双击此处开始书写…</p>';
+    return '<p class="md-empty">这里还没有内容，点击右上角「编辑」开始书写…</p>';
   }
   return renderMarkdownBlocks(text.split('\n'), options, {
     headingIdx: { value: 0 },

@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261206i';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261206j';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -7,7 +7,7 @@ import {
   isJianguoyunUrl,
   normalizeBaseUrl,
   normalizeFolder,
-} from './dav-client.mjs?v=20261206i';
+} from './dav-client.mjs?v=20261206j';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -27,7 +27,7 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261206i';
+} from './sync-store.mjs?v=20261206j';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -2650,13 +2650,6 @@ function renderPageView(itemId) {
       article.id = 'md-read-article';
       article.innerHTML = renderSafeMarkdown(item.content);
       attachInteractiveChecklistHandler(article, item);
-      article.addEventListener('dblclick', (e) => {
-        if (e.target.closest('button, a')) return;
-        state.docMode = 'edit';
-        saveUiPrefs();
-        renderAll();
-        setTimeout(() => document.getElementById('doc-textarea')?.focus(), 20);
-      });
       shell.appendChild(article);
     } else {
       const { wrap } = buildEditorBlock(item);
