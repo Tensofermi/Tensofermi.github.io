@@ -6,6 +6,16 @@
 export const JIANGUOYUN_BASE_URL = 'https://dav.jianguoyun.com/dav/';
 export const DEFAULT_FOLDER = 'WebDAVNotes';
 export const DATA_FILENAME = 'data.json';
+export const INDEX_FILENAME = 'index.json';
+export const NOTES_DIR = 'notes';
+
+export function noteFilePath(noteId) {
+  const safeId = String(noteId || '').trim();
+  if (!safeId || safeId.includes('/') || safeId.includes('\\') || safeId.includes('..')) {
+    throw new WebDAVError(`非法的笔记 ID：${safeId}`, { code: 'INVALID_NOTE_ID' });
+  }
+  return `${NOTES_DIR}/${safeId}.md`;
+}
 
 export class WebDAVError extends Error {
   constructor(message, { status = 0, code = 'UNKNOWN', cause = null } = {}) {
@@ -146,6 +156,7 @@ export class WebDAVClient {
     this.password = String(config.password || '');
     this.proxyUrl = String(config.proxyUrl || '').trim();
     this.fetchImpl = fetchImpl || globalThis.fetch.bind(globalThis);
+    this._ensuredSubdirs = new Set();
   }
 
   getAuthHeader() {
@@ -330,6 +341,96 @@ export class WebDAVClient {
         etag: res.headers.get('etag') || null,
         lastModified: res.headers.get('last-modified') || null,
       };
+    }
+    const text = await res.text().catch(() => '');
+    throw classifyHttpError(res.status, text);
+  }
+
+  /**
+   * Ensure a child folder under this.folder exists (e.g. "notes").
+   * Memoized per client instance to avoid redundant PROPFIND calls.
+   */
+  async ensureSubfolder(subDir) {
+    const clean = normalizeFolder(subDir);
+    if (!clean) return { created: false };
+    if (this._ensuredSubdirs.has(clean)) return { created: false };
+
+    const targetUrl = this.urlFor(clean, { trailingSlash: true });
+    const check = await this.request('PROPFIND', targetUrl, {
+      headers: { Depth: '0' },
+    });
+    if (check.status === 207 || (check.status >= 200 && check.status < 300)) {
+      this._ensuredSubdirs.add(clean);
+      return { created: false };
+    }
+    if (check.status === 404) {
+      const segments = clean.split('/');
+      let acc = '';
+      for (const seg of segments) {
+        acc = acc ? `${acc}/${seg}` : seg;
+        const mkUrl = this.urlFor(acc, { trailingSlash: true });
+        const mk = await this.request('MKCOL', mkUrl);
+        if (mk.status === 201 || mk.status === 200 || mk.status === 204 || mk.status === 405) {
+          continue;
+        }
+        const text = await mk.text().catch(() => '');
+        throw classifyHttpError(mk.status, text);
+      }
+      this._ensuredSubdirs.add(clean);
+      return { created: true };
+    }
+    const text = await check.text().catch(() => '');
+    throw classifyHttpError(check.status, text);
+  }
+
+  async readText(filePath) {
+    const url = this.urlFor(filePath);
+    const res = await this.request('GET', url);
+    if (res.status === 404) {
+      return { exists: false, text: null, etag: null, lastModified: null };
+    }
+    if (res.status < 200 || res.status >= 300) {
+      const text = await res.text().catch(() => '');
+      throw classifyHttpError(res.status, text);
+    }
+    const text = await res.text();
+    return {
+      exists: true,
+      text,
+      etag: res.headers.get('etag') || null,
+      lastModified: res.headers.get('last-modified') || null,
+    };
+  }
+
+  async writeText(
+    filePath,
+    content,
+    { contentType = 'text/markdown; charset=utf-8', ifMatch = null } = {}
+  ) {
+    const url = this.urlFor(filePath);
+    const headers = { 'Content-Type': contentType };
+    if (ifMatch) {
+      headers['If-Match'] = ifMatch;
+    }
+    const res = await this.request('PUT', url, {
+      headers,
+      body: String(content ?? ''),
+    });
+    if (res.status >= 200 && res.status < 300) {
+      return {
+        etag: res.headers.get('etag') || null,
+        lastModified: res.headers.get('last-modified') || null,
+      };
+    }
+    const text = await res.text().catch(() => '');
+    throw classifyHttpError(res.status, text);
+  }
+
+  async deleteFile(filePath) {
+    const url = this.urlFor(filePath);
+    const res = await this.request('DELETE', url);
+    if (res.status === 404 || (res.status >= 200 && res.status < 300)) {
+      return { deleted: true, existed: res.status !== 404 };
     }
     const text = await res.text().catch(() => '');
     throw classifyHttpError(res.status, text);
