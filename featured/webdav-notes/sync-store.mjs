@@ -1737,11 +1737,11 @@ function renderMarkdownBlocks(lines, options, ctx) {
       continue;
     }
 
-    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    const headingMatch = trimmed.match(/^(#{1,6})\s+(.+)$/);
     if (headingMatch) {
       closeList();
       const level = headingMatch[1].length;
-      if (ctx.assignHeadingIds) {
+      if (ctx.assignHeadingIds && level <= 4) {
         const anchor = `doc-h-${ctx.headingIdx.value}`;
         ctx.headingIdx.value += 1;
         html.push(`<h${level} id="${anchor}">${renderInlineRaw(headingMatch[2], options)}</h${level}>`);
@@ -1766,8 +1766,12 @@ function renderMarkdownBlocks(lines, options, ctx) {
       }
       const indent = Math.min(Math.floor(taskMatch[1].length / 2), 3);
       const checked = taskMatch[2].toLowerCase() === 'x';
+      const checkBtn =
+        ctx.depth === 0
+          ? `<button type="button" class="md-check-btn" data-task-line="${i}" aria-pressed="${checked}" aria-label="${checked ? '取消勾选' : '勾选完成'}">${checked ? '✓' : ''}</button>`
+          : `<span class="md-check-btn is-static" aria-hidden="true">${checked ? '✓' : ''}</span>`;
       html.push(
-        `<li class="md-task ${checked ? 'is-checked' : ''}" style="margin-left:${indent * 18}px"><button type="button" class="md-check-btn" data-task-line="${i}" aria-pressed="${checked}" aria-label="${checked ? '取消勾选' : '勾选完成'}">${checked ? '✓' : ''}</button><span class="md-task-text">${renderInlineRaw(taskMatch[3], options)}</span></li>`
+        `<li class="md-task ${checked ? 'is-checked' : ''}" style="margin-left:${indent * 18}px">${checkBtn}<span class="md-task-text">${renderInlineRaw(taskMatch[3], options)}</span></li>`
       );
       continue;
     }

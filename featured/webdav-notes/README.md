@@ -1,25 +1,21 @@
-# WebDAV Notes（Obsidian / Notion 风格知识库）
+# WebDAV Notes（Notion / Obsidian 风格零后端云笔记）
 
-面向 PC 与手机浏览器的无后端个人笔记与项目计划工作台，直接通过 WebDAV 协议将内容保存在你自己的网盘中（支持坚果云、Nextcloud、Alist/OpenList 或任意标准 WebDAV 服务）。
+面向 PC 与手机浏览器的纯静态个人知识库，不依赖任何后端服务器与数据库，直接通过标准 WebDAV 协议将笔记同步到你自己的网盘（坚果云、Nextcloud、Alist/OpenList 等）。定位为**纯文字 + Markdown + LaTeX 公式 + Mermaid 图表**，强调零锁定、可离线、可迁移。
 
-## 设计理念与核心特性
+## 核心特性
 
-- **项目空间与页面树（Notion + Obsidian）**：左侧可折叠的项目与子页面树（`Ctrl/Cmd + \` 收起进入专注模式），支持项目空间拖拽排序，以及子页面在**同项目内拖拽排序**与**跨项目拖拽变更归属**（拖到折叠项目行可自动展开或松手直入），点击项目名进入卡片总览与进度统计，点击 `+` 直接在该项目下新建页面。
-- **居中大画布与三模式切换**：支持 **阅读**、**分栏（桌面实时预览）**、**编辑**；顶部为 Notion 风格图标、无边框大标题、所属项目、标签与清单进度属性条。
-- **交互式 Markdown 清单**：在阅读/分栏模式下直接点击 `- [ ]` 复选框即可勾选完成并自动同步回坚果云；侧栏「全部待办」自动聚合所有笔记中的待办任务。
-- **Obsidian 式写作效率**：回车自动续写清单/列表、`Tab` 缩进、输入 `/` 呼出斜杠命令菜单、`Ctrl/Cmd + K` 全局快速搜索与跳转、桌面右侧自动生成文档大纲目录（TOC）。
-- **完整 LaTeX 公式与 Markdown 排版**：自托管 KaTeX（离线可用、不依赖外部 CDN），支持 `$...$`、`$$...$$`、`\(...\)`、`\[...\]` 及顶层 `align`/`equation`/`gather` 环境，同时支持 GFM 表格（单元格内含 `$|\psi\rangle$` 竖线不错列）、多行引用块与代码块隔离。
-- **防误删二次确认**：删除页面与项目空间前弹出明确确认弹窗（删除项目时自动保留内部页面并移入「快速记录」），删除页面后还提供 5.5 秒撤销提示。
-- **多端防覆盖合并与省限流**：单 JSON 存储（默认 `WebDAVNotes/data.json`）+ 本地缓存 + 防抖上传 + 按条目 `updatedAt` 软删除合并。
-- **移动端适配与 PWA**：手机端抽屉侧栏 + 单栏大画布，明暗主题与主站 `site-theme` 同步，可添加到手机主屏幕。
+- **项目空间与页面树**：左侧支持项目空间拖拽排序、页面同项目排序与跨项目拖拽（悬停折叠项目自动展开），点击项目名进入卡片总览与清单进度统计。
+- **三视图画布与效率编辑**：支持**阅读 / 分栏（桌面实时预览）/ 编辑**；支持 `/` 斜杠命令、`Tab` 缩进、列表回车续写、`⌘K / Ctrl+K` 全局搜索与新建、桌面右侧自动大纲（TOC）以及阅读态直接勾选 `- [ ]` 待办并聚合至「全部待办」。
+- **自托管 LaTeX + Mermaid**：自托管 KaTeX `0.19.1`（全字体预缓存离线可用）与按需懒加载 Mermaid `11.12.2`（`securityLevel: 'strict'` + `htmlLabels: false` + 浅/深色自动重绘 + 缩放/源码切换），零外部 CDN 依赖、严格 `script-src 'self'` CSP。
+- **v3 分文件增量同步与 IndexedDB 存储**：云端采用 `index.json`（轻量元数据 + SHA-256 哈希）+ `notes/<id>.md`（独立 UTF-8 Markdown 文件）两阶段写入与 `If-Match` 乐观锁；浏览器侧采用 IndexedDB 突破 5 MB `localStorage` 上限，支持新设备秒开目录、按需拉取正文与后台静默预热。
+- **零依赖 ZIP 导出 / 完整备份 / 导入**：左下角提供「导出 MD」（按项目筛选与自选单篇/ZIP/合并导出）、「备份」（打包 `projects/<项目>/*.md` + `manifest.json` 完整迁移包）与「导入」（支持单/多 `.md`、本应用 `.zip`/`.json` 备份与外部 Obsidian/文件夹 `.zip`）。
+- **安全与 PWA**：凭据默认仅存 `sessionStorage`，可选 Web Crypto AES-GCM-256（PBKDF2 60 万次迭代）本地口令加密；支持离线 Service Worker 与手机主屏幕安装。
 
-## 对接坚果云（Jianguoyun）说明
+## 对接坚果云（CORS 转发代理）
 
-由于坚果云官方 `https://dav.jianguoyun.com/dav/` 默认未返回浏览器 CORS 跨域头，从 GitHub Pages（`https://tensofermi.github.io`）直连会被浏览器拦截，需要一层无状态透传代理：
+由于坚果云 `https://dav.jianguoyun.com/dav/` 默认不返回浏览器 CORS 头，从 GitHub Pages 访问需要一层无状态透传代理（若使用支持 CORS 的自建 WebDAV，可留空直连）：
 
-1. **PC + 手机随时使用（推荐）**：
-   - 将 [`proxy/cloudflare-worker.js`](./proxy/cloudflare-worker.js) 部署到 Cloudflare Workers（代码已锁定仅转发到 `dav.jianguoyun.com`，不记录密码日志）。
-   - 在页面「连接网盘」的「CORS 转发代理地址」填入 `https://<你的 Worker 域名>/dav/`，也可收藏 `?proxy=https://<你的 Worker 域名>/dav/` 链接在手机端自动预填。
+1. **云端多端可用（推荐）**：将 [`proxy/cloudflare-worker.js`](./proxy/cloudflare-worker.js) 部署到 Cloudflare Workers（代码已锁定仅转发至 `dav.jianguoyun.com` 且限制来源域名，不记录凭据）。在「连接网盘 → CORS 转发代理地址」填入 `https://<你的 Worker 域名>/dav/`，也可收藏带 `?proxy=...` 参数的书签。
 2. **本机临时测试**：
    ```bash
    node featured/webdav-notes/proxy/local-proxy.mjs

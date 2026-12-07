@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261207c';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261207d';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -10,12 +10,12 @@ import {
   normalizeBaseUrl,
   normalizeFolder,
   noteFilePath,
-} from './dav-client.mjs?v=20261207c';
+} from './dav-client.mjs?v=20261207d';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261207c';
+} from './idb-store.mjs?v=20261207d';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -43,14 +43,14 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261207c';
+} from './sync-store.mjs?v=20261207d';
 import {
   allocateUniqueZipPath,
   createZipBlob,
   decodeUtf8Bytes,
   parseZipArrayBuffer,
   sanitizePathSegment,
-} from './zip-util.mjs?v=20261207c';
+} from './zip-util.mjs?v=20261207d';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -1224,9 +1224,13 @@ function deletePage(itemId) {
     onAction: () => {
       const target = state.dataset.items.find((it) => it.id === snap.id);
       if (target) {
+        const nextTs = nextMonotonicTs(target.updatedAt);
         target.deleted = false;
-        target.updatedAt = nextMonotonicTs(target.updatedAt);
-        markLocalChanged();
+        target.updatedAt = nextTs;
+        if (target.contentLoaded !== false || snap.contentLoaded !== false) {
+          refreshItemContentFields(target, target.content || snap.content || '', nextTs);
+        }
+        markLocalChanged({ dirtyBodyIds: target.contentLoaded !== false ? [target.id] : [] });
         navigate({ type: 'page', itemId: target.id });
       }
     },
@@ -2245,7 +2249,7 @@ function renderHomeView() {
 
   document.getElementById('home-new-proj-btn').addEventListener('click', () => openProjectModal(null));
   document.getElementById('home-new-page-btn').addEventListener('click', () => {
-    const preferred = groups.find((g) => g.name.toLowerCase() === 'llm') || groups[0];
+    const preferred = groups.find((g) => g.id === DEFAULT_GROUP_ID) || groups[0];
     createPage(preferred.id);
   });
 }
@@ -2577,7 +2581,7 @@ function buildDocHeaderElement(item) {
     updateItem(item.id, { title: e.target.value }, { skipCanvasRender: true });
   });
   titleInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault();
       if (state.docMode === 'read') {
         state.docMode = 'edit';
@@ -2610,8 +2614,9 @@ function buildDocHeaderElement(item) {
     select.appendChild(opt);
   }
   select.addEventListener('change', (e) => {
-    if (e.target.value !== item.groupId) {
-      movePage(item.id, e.target.value, 0, { skipCanvasRender: true, silent: true });
+    const liveItem = getItemById(item.id);
+    if (liveItem && e.target.value !== liveItem.groupId) {
+      movePage(liveItem.id, e.target.value, 0, { skipCanvasRender: true, silent: true });
     }
   });
   rowProj.querySelector('.prop-val').appendChild(select);
@@ -2624,15 +2629,18 @@ function buildDocHeaderElement(item) {
   const tagsWrap = rowTags.querySelector('#doc-tags-wrap');
 
   const renderTagsInner = () => {
+    const liveItem = getItemById(item.id) || item;
     tagsWrap.innerHTML = '';
-    for (const tag of item.tags || []) {
+    for (const tag of liveItem.tags || []) {
       const chip = document.createElement('span');
       chip.className = 'tag-removable';
       chip.innerHTML = '<span></span><button type="button" class="tag-remove-btn" aria-label="移除标签">×</button>';
       chip.querySelector('span').textContent = `#${tag}`;
       chip.querySelector('.tag-remove-btn').addEventListener('click', () => {
-        const nextTags = (item.tags || []).filter((t) => t !== tag);
-        updateItem(item.id, { tags: nextTags }, { skipCanvasRender: true });
+        const cur = getItemById(item.id);
+        if (!cur) return;
+        const nextTags = (cur.tags || []).filter((t) => t !== tag);
+        updateItem(cur.id, { tags: nextTags }, { skipCanvasRender: true });
         renderTagsInner();
       });
       tagsWrap.appendChild(chip);
@@ -2644,12 +2652,14 @@ function buildDocHeaderElement(item) {
     addInput.placeholder = '+ 添加标签';
     addInput.maxLength = 24;
     addInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
+      if (e.key === 'Enter' && !e.isComposing) {
         e.preventDefault();
+        const cur = getItemById(item.id);
+        if (!cur) return;
         const val = addInput.value.trim().replace(/^#/, '');
-        if (val && !(item.tags || []).includes(val)) {
-          const nextTags = [...(item.tags || []), val];
-          updateItem(item.id, { tags: nextTags }, { skipCanvasRender: true });
+        if (val && !(cur.tags || []).includes(val)) {
+          const nextTags = [...(cur.tags || []), val];
+          updateItem(cur.id, { tags: nextTags }, { skipCanvasRender: true });
           renderTagsInner();
         } else {
           addInput.value = '';
@@ -2940,16 +2950,19 @@ function hydrateMermaidBlocks(container, { forceRerender = false } = {}) {
   });
 }
 
-function attachInteractiveChecklistHandler(articleEl, item, onUpdated = null) {
+function attachInteractiveChecklistHandler(articleEl, itemIdOrObj, onUpdated = null) {
+  const itemId = typeof itemIdOrObj === 'string' ? itemIdOrObj : itemIdOrObj?.id;
   articleEl.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-task-line]');
     if (!btn) return;
     e.stopPropagation();
+    const liveItem = getItemById(itemId);
+    if (!liveItem || liveItem.contentLoaded === false) return;
     const lineIdx = Number(btn.dataset.taskLine);
-    const nextContent = toggleChecklistLine(item.content, lineIdx);
-    if (nextContent !== item.content) {
-      updateItem(item.id, { content: nextContent }, { skipCanvasRender: Boolean(onUpdated) });
-      if (onUpdated) onUpdated(nextContent);
+    const nextContent = toggleChecklistLine(liveItem.content, lineIdx);
+    if (nextContent !== liveItem.content) {
+      updateItem(liveItem.id, { content: nextContent }, { skipCanvasRender: Boolean(onUpdated) });
+      if (onUpdated) onUpdated(nextContent, getItemById(itemId) || liveItem);
     }
   });
 }
@@ -3009,7 +3022,8 @@ function buildEditorBlock(item, { livePreviewEl = null } = {}) {
       scheduleMermaidHydrate(livePreviewEl, 320);
     }
     const pill = document.getElementById('doc-progress-pill');
-    const st = getItemTaskStats(item);
+    const liveItem = getItemById(item.id);
+    const st = liveItem ? getItemTaskStats(liveItem) : { total: 0, done: 0 };
     if (pill && st.total > 0) {
       pill.textContent = `✓ 清单 ${st.done}/${st.total}`;
     }
@@ -3035,7 +3049,7 @@ function buildEditorBlock(item, { livePreviewEl = null } = {}) {
         renderSlashMenu();
         return;
       }
-      if (e.key === 'Enter') {
+      if (e.key === 'Enter' && !e.isComposing) {
         e.preventDefault();
         applySlashCommand(SLASH_COMMANDS[state.slashIndex]);
         return;
@@ -3311,11 +3325,11 @@ function renderPageView(itemId) {
     textarea.style.minHeight = '400px';
     editorCol.appendChild(wrap);
 
-    attachInteractiveChecklistHandler(article, item, (nextContent) => {
+    attachInteractiveChecklistHandler(article, item.id, (nextContent, liveItem) => {
       textarea.value = nextContent;
       article.innerHTML = renderSafeMarkdown(nextContent);
       hydrateMermaidBlocks(article);
-      renderOutline(item);
+      renderOutline(liveItem);
     });
 
     panes.append(editorCol, previewCol);
@@ -3399,7 +3413,8 @@ function renderSwitcherResults() {
 
   for (const it of items) {
     const group = getGroupById(it.groupId);
-    const hay = `${it.title} ${(it.tags || []).join(' ')} ${group?.name || ''} ${it.content}`.toLowerCase();
+    const bodyText = it.contentLoaded === false ? it.snippet || '' : it.content || '';
+    const hay = `${it.title} ${(it.tags || []).join(' ')} ${group?.name || ''} ${bodyText}`.toLowerCase();
     if (!q || hay.includes(q)) {
       matches.push({ kind: 'page', item: it, group });
     }
@@ -3970,6 +3985,13 @@ function updateExportMdSummaryUI({ preserveError = false } = {}) {
 }
 
 function renderExportMdTree({ preserveError = false } = {}) {
+  const allGrouped = getGroupedActiveNotesForExport();
+  if (
+    state.exportMdFilterGroup !== 'all' &&
+    !allGrouped.some((entry) => entry.group.id === state.exportMdFilterGroup)
+  ) {
+    state.exportMdFilterGroup = 'all';
+  }
   const filteredGroups = getFilteredExportGroups();
   const hasSearch = Boolean(String(state.exportMdSearch || '').trim());
   const singleGroupView = state.exportMdFilterGroup !== 'all';
@@ -4297,7 +4319,7 @@ async function buildFullBackupZipBlob(stamp) {
       isTodo: Boolean(it.isTodo),
       done: Boolean(it.done),
       pinned: Boolean(it.pinned),
-      order: Number.isFinite(it.order) ? it.order : 0,
+      order: Number.isFinite(it.order) ? it.order : null,
       createdAt: it.createdAt,
       updatedAt: it.updatedAt,
       deleted: false,
@@ -4994,12 +5016,20 @@ function bindEvents() {
     const item = getItemById(state.route.itemId);
     if (!item) return;
     if (item.contentLoaded === false) {
+      if (!isWebDAVReady()) {
+        showToast('该页面正文尚未缓存到本地，请先联网并连接云端后再导出', { duration: 4800 });
+        return;
+      }
       await ensureItemBodyLoaded(item.id);
     }
-    const safeName = (item.title || 'note').replace(/[\\/:*?"<>|]/g, '_').slice(0, 40);
-    const md = `# ${item.title || '无标题页面'}\n\n${item.content || ''}\n`;
-    triggerDownload(`${safeName}.md`, md, 'text/markdown;charset=utf-8');
-    showToast('已导出当前页面 Markdown');
+    const live = getItemById(item.id);
+    if (!live || live.contentLoaded === false) {
+      showToast('正文拉取失败，已取消导出以防生成空文件', { duration: 4800 });
+      return;
+    }
+    const safeName = sanitizePathSegment(live.title || '未命名页面', 'note');
+    triggerDownload(`${safeName}.md`, live.content ?? '', 'text/markdown;charset=utf-8');
+    showToast(`已导出 ${safeName}.md`);
   });
   els.moreThemeBtn.addEventListener('click', () => {
     els.moreMenuPopover.hidden = true;
@@ -5038,7 +5068,7 @@ function bindEvents() {
         state.switcherIndex = (state.switcherIndex - 1 + state.switcherMatches.length) % state.switcherMatches.length;
         renderSwitcherResults();
       }
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && !e.isComposing) {
       e.preventDefault();
       const target = els.switcherResults.querySelectorAll('.switcher-item')[state.switcherIndex];
       if (target) target.click();
@@ -5300,6 +5330,7 @@ function bindEvents() {
       else if (!els.backupModal.hidden) closeBackupModal();
       else if (!els.importModal.hidden) closeImportModal();
       else if (state.slashOpen) closeSlashMenu();
+      else if (!els.moreMenuPopover.hidden) els.moreMenuPopover.hidden = true;
       else if (!els.switcherModal.hidden) closeSwitcher();
       else if (!els.unlockModal.hidden) closeUnlockModal();
       else if (!els.configModal.hidden) closeConfigModal();
