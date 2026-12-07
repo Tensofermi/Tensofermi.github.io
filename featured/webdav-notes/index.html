@@ -9,9 +9,9 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#083a7c">
-  <script src="./theme-init.js?v=20261207b"></script>
+  <script src="./theme-init.js?v=20261207c"></script>
   <link rel="stylesheet" href="./vendor/katex/katex.min.css?v=0.19.1">
-  <link rel="stylesheet" href="./styles.css?v=20261207b">
+  <link rel="stylesheet" href="./styles.css?v=20261207c">
 </head>
 <body>
   <div class="workspace" id="workspace">
@@ -333,26 +333,34 @@
 
   <!-- Export Markdown Modal -->
   <div class="modal-overlay" id="export-md-modal" hidden>
-    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="export-md-modal-title">
+    <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="export-md-modal-title">
       <div class="modal-header">
         <h2 id="export-md-modal-title">导出 Markdown</h2>
         <button class="icon-btn" id="close-export-md-btn" type="button" aria-label="关闭">✕</button>
       </div>
       <div class="modal-body">
-        <div class="transfer-toolbar">
-          <span class="transfer-count" id="export-md-count">已选 0 篇</span>
+        <div class="export-filter-bar">
+          <input
+            class="export-search-input"
+            id="export-md-search"
+            type="search"
+            placeholder="搜索笔记标题或项目名…"
+            autocomplete="off"
+          >
           <div class="transfer-toolbar-actions">
             <button class="mini-text-btn" id="export-md-select-current" type="button" hidden>仅当前页</button>
-            <button class="mini-text-btn" id="export-md-select-all" type="button">全选</button>
+            <button class="mini-text-btn" id="export-md-select-visible" type="button">全选当前视图</button>
             <button class="mini-text-btn" id="export-md-select-none" type="button">清空</button>
           </div>
         </div>
 
+        <div class="export-project-pills" id="export-md-project-pills" role="tablist" aria-label="按项目空间筛选"></div>
+
         <div class="export-tree" id="export-md-tree" role="group" aria-label="选择要导出的笔记"></div>
 
-        <div class="field" id="export-md-mode-section">
+        <div class="field" id="export-md-mode-section" hidden>
           <label>导出方式</label>
-          <p class="field-hint" id="export-md-single-hint" hidden>单篇笔记将直接导出为独立的 <code>.md</code> 文件。</p>
+          <p class="field-hint" id="export-md-single-hint" hidden>已选 1 篇笔记，将直接导出为独立的 <code>.md</code> 文件。</p>
           <div class="choice-card-grid" id="export-md-mode-cards">
             <label class="choice-card">
               <input type="radio" name="export-md-mode" value="zip" checked>
@@ -374,8 +382,10 @@
         <div class="alert-box warn" id="export-md-notice" hidden></div>
       </div>
       <div class="modal-footer">
+        <span class="transfer-count" id="export-md-count">已选 0 篇</span>
+        <span class="spacer"></span>
         <button class="secondary-btn" id="export-md-cancel-btn" type="button">取消</button>
-        <button class="primary-btn" id="export-md-submit-btn" type="button">导出</button>
+        <button class="primary-btn" id="export-md-submit-btn" type="button" disabled>请选择笔记</button>
       </div>
     </div>
   </div>
@@ -505,6 +515,6 @@
 
   <script defer src="./vendor/katex/katex.min.js?v=0.19.1"></script>
   <script defer src="./vendor/katex/copy-tex.min.js?v=0.19.1"></script>
-  <script type="module" src="./app.mjs?v=20261207b"></script>
+  <script type="module" src="./app.mjs?v=20261207c"></script>
 </body>
 </html>

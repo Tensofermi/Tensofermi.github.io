@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261207b';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261207c';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -10,12 +10,12 @@ import {
   normalizeBaseUrl,
   normalizeFolder,
   noteFilePath,
-} from './dav-client.mjs?v=20261207b';
+} from './dav-client.mjs?v=20261207c';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261207b';
+} from './idb-store.mjs?v=20261207c';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -43,14 +43,14 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261207b';
+} from './sync-store.mjs?v=20261207c';
 import {
   allocateUniqueZipPath,
   createZipBlob,
   decodeUtf8Bytes,
   parseZipArrayBuffer,
   sanitizePathSegment,
-} from './zip-util.mjs?v=20261207b';
+} from './zip-util.mjs?v=20261207c';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -191,6 +191,9 @@ const state = {
   warmupActiveCount: 0,
   exportInFlight: false,
   exportMdSelection: new Set(),
+  exportMdFilterGroup: 'all',
+  exportMdSearch: '',
+  exportMdCollapsedGroups: new Set(),
   importDraft: null,
   importInFlight: false,
   pendingPrefill: null, // { proxyUrl, baseUrl, hosts: [] }
@@ -306,8 +309,10 @@ const els = {
   exportMdModal: document.getElementById('export-md-modal'),
   closeExportMdBtn: document.getElementById('close-export-md-btn'),
   exportMdCount: document.getElementById('export-md-count'),
+  exportMdSearch: document.getElementById('export-md-search'),
+  exportMdProjectPills: document.getElementById('export-md-project-pills'),
   exportMdSelectCurrent: document.getElementById('export-md-select-current'),
-  exportMdSelectAll: document.getElementById('export-md-select-all'),
+  exportMdSelectVisible: document.getElementById('export-md-select-visible'),
   exportMdSelectNone: document.getElementById('export-md-select-none'),
   exportMdTree: document.getElementById('export-md-tree'),
   exportMdModeSection: document.getElementById('export-md-mode-section'),
@@ -3800,6 +3805,101 @@ function getGroupedActiveNotesForExport() {
   return grouped;
 }
 
+function getFilteredExportGroups() {
+  const allGrouped = getGroupedActiveNotesForExport();
+  const filterGroup = state.exportMdFilterGroup || 'all';
+  const q = String(state.exportMdSearch || '').trim().toLowerCase();
+
+  const out = [];
+  for (const entry of allGrouped) {
+    if (filterGroup !== 'all' && entry.group.id !== filterGroup) continue;
+    if (!q) {
+      out.push(entry);
+      continue;
+    }
+    const groupHit = entry.group.name.toLowerCase().includes(q);
+    const matchedItems = groupHit
+      ? entry.items
+      : entry.items.filter((it) => (it.title || '未命名页面').toLowerCase().includes(q));
+    if (matchedItems.length > 0) {
+      out.push({ group: entry.group, items: matchedItems });
+    }
+  }
+  return out;
+}
+
+function renderExportMdProjectPills() {
+  const allGrouped = getGroupedActiveNotesForExport();
+  const totalNotes = allGrouped.reduce((acc, g) => acc + g.items.length, 0);
+  const totalSelected = state.exportMdSelection.size;
+
+  // Reset filter if previously selected group no longer has notes
+  if (
+    state.exportMdFilterGroup !== 'all' &&
+    !allGrouped.some((entry) => entry.group.id === state.exportMdFilterGroup)
+  ) {
+    state.exportMdFilterGroup = 'all';
+  }
+
+  els.exportMdProjectPills.textContent = '';
+
+  const makePill = ({ id, label, color = null, total, selected }) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `export-pill${state.exportMdFilterGroup === id ? ' active' : ''}`;
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', state.exportMdFilterGroup === id ? 'true' : 'false');
+    btn.dataset.groupFilter = id;
+
+    if (color) {
+      const dot = document.createElement('span');
+      dot.className = 'export-group-dot';
+      dot.style.backgroundColor = color;
+      btn.appendChild(dot);
+    }
+
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = label;
+    btn.appendChild(nameSpan);
+
+    if (selected > 0) {
+      const selBadge = document.createElement('span');
+      selBadge.className = 'export-pill-selected';
+      selBadge.textContent = String(selected);
+      btn.appendChild(selBadge);
+    } else {
+      const cntSpan = document.createElement('span');
+      cntSpan.className = 'export-pill-count';
+      cntSpan.textContent = String(total);
+      btn.appendChild(cntSpan);
+    }
+
+    btn.addEventListener('click', () => {
+      state.exportMdFilterGroup = id;
+      renderExportMdTree();
+      els.exportMdTree.scrollTop = 0;
+    });
+    return btn;
+  };
+
+  els.exportMdProjectPills.appendChild(
+    makePill({ id: 'all', label: '全部项目', total: totalNotes, selected: totalSelected })
+  );
+
+  for (const { group, items } of allGrouped) {
+    const selectedInGroup = items.filter((it) => state.exportMdSelection.has(it.id)).length;
+    els.exportMdProjectPills.appendChild(
+      makePill({
+        id: group.id,
+        label: group.name,
+        color: group.color || GROUP_COLORS[0],
+        total: items.length,
+        selected: selectedInGroup,
+      })
+    );
+  }
+}
+
 function updateExportMdSummaryUI({ preserveError = false } = {}) {
   const activeItems = getActiveItems();
   const activeIdSet = new Set(activeItems.map((it) => it.id));
@@ -3811,6 +3911,10 @@ function updateExportMdSummaryUI({ preserveError = false } = {}) {
 
   els.exportMdCount.textContent = `已选 ${selectedCount} / ${totalCount} 篇`;
   els.exportMdSubmitBtn.disabled = selectedCount === 0 || state.exportInFlight;
+
+  const isFiltered = state.exportMdFilterGroup !== 'all' || Boolean(String(state.exportMdSearch || '').trim());
+  els.exportMdSelectVisible.textContent = isFiltered ? '全选当前筛选' : '全选全部';
+  els.exportMdSelectNone.disabled = selectedCount === 0;
 
   const isSingle = selectedCount === 1;
   els.exportMdModeSection.hidden = selectedCount === 0;
@@ -3826,20 +3930,27 @@ function updateExportMdSummaryUI({ preserveError = false } = {}) {
     els.exportMdSubmitBtn.textContent = mode === 'zip' ? `打包导出 ZIP (${selectedCount} 篇)` : `合并导出 MD (${selectedCount} 篇)`;
   }
 
-  // Sync group header checkboxes (checked + indeterminate)
+  // Sync group header checkboxes (checked + indeterminate) and selected row highlights
   for (const groupEl of els.exportMdTree.querySelectorAll('.export-group')) {
     const groupCb = groupEl.querySelector('.export-group-cb');
+    const groupBadge = groupEl.querySelector('.export-group-badge');
     const noteCbs = Array.from(groupEl.querySelectorAll('.export-note-cb'));
     if (!groupCb || noteCbs.length === 0) continue;
     let checkedNum = 0;
     for (const cb of noteCbs) {
       const checked = state.exportMdSelection.has(cb.value);
       cb.checked = checked;
+      cb.closest('.export-note-row')?.classList.toggle('is-selected', checked);
       if (checked) checkedNum += 1;
     }
     groupCb.checked = checkedNum === noteCbs.length;
     groupCb.indeterminate = checkedNum > 0 && checkedNum < noteCbs.length;
+    if (groupBadge) {
+      groupBadge.textContent = checkedNum > 0 ? `已选 ${checkedNum}/${noteCbs.length}` : `${noteCbs.length} 篇`;
+    }
   }
+
+  renderExportMdProjectPills();
 
   if (preserveError) return;
 
@@ -3859,27 +3970,33 @@ function updateExportMdSummaryUI({ preserveError = false } = {}) {
 }
 
 function renderExportMdTree({ preserveError = false } = {}) {
-  const grouped = getGroupedActiveNotesForExport();
+  const filteredGroups = getFilteredExportGroups();
+  const hasSearch = Boolean(String(state.exportMdSearch || '').trim());
+  const singleGroupView = state.exportMdFilterGroup !== 'all';
+
   els.exportMdTree.textContent = '';
 
-  if (grouped.length === 0) {
+  if (filteredGroups.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'export-tree-empty';
-    empty.textContent = '当前没有可导出的活跃笔记。';
+    empty.textContent = hasSearch ? '未找到匹配的笔记，请尝试其他关键词。' : '当前没有可导出的活跃笔记。';
     els.exportMdTree.appendChild(empty);
-    updateExportMdSummaryUI();
+    updateExportMdSummaryUI({ preserveError });
     return;
   }
 
-  for (const { group, items } of grouped) {
+  for (const { group, items } of filteredGroups) {
+    const collapsed = !hasSearch && !singleGroupView && state.exportMdCollapsedGroups.has(group.id);
     const groupBox = document.createElement('div');
-    groupBox.className = 'export-group';
+    groupBox.className = `export-group${collapsed ? ' is-collapsed' : ''}`;
 
-    const head = document.createElement('label');
+    const head = document.createElement('div');
     head.className = 'export-group-head';
+
     const groupCb = document.createElement('input');
     groupCb.type = 'checkbox';
     groupCb.className = 'export-group-cb';
+    groupCb.setAttribute('aria-label', `全选项目 ${group.name}`);
     groupCb.addEventListener('change', () => {
       for (const it of items) {
         if (groupCb.checked) state.exportMdSelection.add(it.id);
@@ -3887,6 +4004,15 @@ function renderExportMdTree({ preserveError = false } = {}) {
       }
       updateExportMdSummaryUI();
     });
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'export-group-toggle';
+    toggleBtn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+
+    const caret = document.createElement('span');
+    caret.className = 'export-group-caret';
+    caret.textContent = collapsed ? '▸' : '▾';
 
     const dot = document.createElement('span');
     dot.className = 'export-group-dot';
@@ -3900,7 +4026,23 @@ function renderExportMdTree({ preserveError = false } = {}) {
     badge.className = 'export-group-badge';
     badge.textContent = `${items.length} 篇`;
 
-    head.append(groupCb, dot, gName, badge);
+    toggleBtn.append(caret, dot, gName, badge);
+    toggleBtn.addEventListener('click', () => {
+      if (singleGroupView || hasSearch) return;
+      if (state.exportMdCollapsedGroups.has(group.id)) {
+        state.exportMdCollapsedGroups.delete(group.id);
+        groupBox.classList.remove('is-collapsed');
+        caret.textContent = '▾';
+        toggleBtn.setAttribute('aria-expanded', 'true');
+      } else {
+        state.exportMdCollapsedGroups.add(group.id);
+        groupBox.classList.add('is-collapsed');
+        caret.textContent = '▸';
+        toggleBtn.setAttribute('aria-expanded', 'false');
+      }
+    });
+
+    head.append(groupCb, toggleBtn);
 
     const listEl = document.createElement('div');
     listEl.className = 'export-group-list';
@@ -3954,18 +4096,33 @@ function renderExportMdTree({ preserveError = false } = {}) {
 
 function openExportMdModal() {
   const activeItems = getActiveItems();
-  state.exportMdSelection = new Set(activeItems.map((it) => it.id));
-
-  const currentPageId =
-    state.route.type === 'page' && activeItems.some((it) => it.id === state.route.itemId)
-      ? state.route.itemId
+  const currentPage =
+    state.route.type === 'page'
+      ? activeItems.find((it) => it.id === state.route.itemId) || null
       : null;
-  els.exportMdSelectCurrent.hidden = !currentPageId;
+
+  // Never auto-select all notes: select only the current page if viewing one, otherwise start clean (0 selected)
+  state.exportMdSelection = currentPage ? new Set([currentPage.id]) : new Set();
+  state.exportMdSearch = '';
+  state.exportMdCollapsedGroups = new Set();
+  els.exportMdSearch.value = '';
+
+  // Focus the active project tab when viewing a project or page; otherwise show all projects
+  if (currentPage) {
+    state.exportMdFilterGroup = currentPage.groupId || 'all';
+  } else if (state.route.type === 'project' && state.route.groupId) {
+    state.exportMdFilterGroup = state.route.groupId;
+  } else {
+    state.exportMdFilterGroup = 'all';
+  }
+
+  els.exportMdSelectCurrent.hidden = !currentPage;
 
   const zipRadio = document.querySelector('input[name="export-md-mode"][value="zip"]');
   if (zipRadio) zipRadio.checked = true;
 
   renderExportMdTree();
+  els.exportMdTree.scrollTop = 0;
   els.exportMdModal.hidden = false;
   els.workspace.classList.remove('mobile-sidebar-open');
 }
@@ -5027,8 +5184,16 @@ function bindEvents() {
   els.exportMdModal.addEventListener('click', (e) => {
     if (e.target === els.exportMdModal) closeExportMdModal();
   });
-  els.exportMdSelectAll.addEventListener('click', () => {
-    state.exportMdSelection = new Set(getActiveItems().map((it) => it.id));
+  els.exportMdSearch.addEventListener('input', () => {
+    state.exportMdSearch = els.exportMdSearch.value;
+    renderExportMdTree();
+    els.exportMdTree.scrollTop = 0;
+  });
+  els.exportMdSelectVisible.addEventListener('click', () => {
+    const visibleGroups = getFilteredExportGroups();
+    for (const { items } of visibleGroups) {
+      for (const it of items) state.exportMdSelection.add(it.id);
+    }
     updateExportMdSummaryUI();
   });
   els.exportMdSelectNone.addEventListener('click', () => {
@@ -5037,8 +5202,14 @@ function bindEvents() {
   });
   els.exportMdSelectCurrent.addEventListener('click', () => {
     if (state.route.type === 'page') {
+      const current = getItemById(state.route.itemId);
       state.exportMdSelection = new Set([state.route.itemId]);
-      updateExportMdSummaryUI();
+      if (current && !current.deleted) {
+        state.exportMdFilterGroup = current.groupId || 'all';
+      }
+      state.exportMdSearch = '';
+      els.exportMdSearch.value = '';
+      renderExportMdTree();
     }
   });
   for (const radio of document.querySelectorAll('input[name="export-md-mode"]')) {

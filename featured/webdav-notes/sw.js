@@ -1,4 +1,4 @@
-const APP_VER = '20261207b';
+const APP_VER = '20261207c';
 const CACHE_NAME = `webdav-notes-shell-v${APP_VER}`;
 const APP_SHELL = [
   './',
