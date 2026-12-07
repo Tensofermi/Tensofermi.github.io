@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261206l';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261207a';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -10,12 +10,12 @@ import {
   normalizeBaseUrl,
   normalizeFolder,
   noteFilePath,
-} from './dav-client.mjs?v=20261206l';
+} from './dav-client.mjs?v=20261207a';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261206l';
+} from './idb-store.mjs?v=20261207a';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -43,7 +43,7 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261206l';
+} from './sync-store.mjs?v=20261207a';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -180,7 +180,9 @@ const state = {
   syncInFlight: null,
   bodyLoadPromises: new Map(),
   bodyLoadErrors: new Map(),
-  warmupInFlight: false,
+  hashMismatchNotified: new Set(),
+  warmupActiveCount: 0,
+  exportInFlight: false,
   pendingPrefill: null, // { proxyUrl, baseUrl, hosts: [] }
   editingProjectId: null,
   selectedProjectColor: GROUP_COLORS[0],
@@ -675,11 +677,25 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
       } else {
         const text = String(res.text ?? '');
         const actualHash = computeContentHash(text);
+        const indexedHash = latest.contentHash || '';
+        const hashMismatch = Boolean(indexedHash && actualHash !== indexedHash);
         latest.content = text;
         latest.contentLoaded = true;
         latest.contentLength = text.length;
-        if (!latest.contentHash || actualHash === latest.contentHash) {
+        if (!indexedHash || !hashMismatch) {
           latest.contentHash = actualHash;
+        } else {
+          const warnKey = `${latest.id}:${indexedHash}:${actualHash}`;
+          console.warn(
+            `[webdav-notes] Body hash mismatch for ${latest.id}: index=${indexedHash}, body=${actualHash}`
+          );
+          if (!state.hashMismatchNotified.has(warnKey)) {
+            state.hashMismatchNotified.add(warnKey);
+            showToast(
+              `检测到《${latest.title || '未命名'}》云端正文与索引版本不一致（可能多端同时修改），已加载最新文件内容，请核对后重新保存`,
+              { duration: 7500 }
+            );
+          }
         }
         await saveSingleBodyToStore(latest).catch(() => {});
       }
@@ -716,7 +732,7 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
  */
 async function warmUpUnloadedBodies({ priorityIds = [], waitAll = false } = {}) {
   if (!isWebDAVReady()) return;
-  if (state.warmupInFlight && !waitAll) return;
+  if (state.warmupActiveCount > 0 && !waitAll) return;
 
   const prioritySet = new Set(priorityIds);
   const candidates = getActiveItems()
@@ -733,14 +749,14 @@ async function warmUpUnloadedBodies({ priorityIds = [], waitAll = false } = {}) 
 
   if (candidates.length === 0) return;
 
-  state.warmupInFlight = true;
+  state.warmupActiveCount += 1;
   try {
     await runWithConcurrency(candidates, WARMUP_CONCURRENCY, async (it) => {
       if (!isWebDAVReady()) return;
       await ensureItemBodyLoaded(it.id, { silentError: true });
     });
   } finally {
-    state.warmupInFlight = false;
+    state.warmupActiveCount = Math.max(0, state.warmupActiveCount - 1);
   }
 }
 
@@ -3926,27 +3942,62 @@ function bindEvents() {
   });
 
   // Export & Import
-  els.exportMdBtn.addEventListener('click', async () => {
-    if (getActiveItems().some((it) => it.contentLoaded === false)) {
-      showToast('正在拉取完整正文以导出 Markdown…');
-      await ensureAllActiveBodiesLoaded();
+  const ensureCompleteBodiesForExport = async (kindLabel) => {
+    const missing = getActiveItems().filter((it) => it.contentLoaded === false);
+    if (missing.length === 0) return true;
+    if (!isWebDAVReady()) {
+      showToast(
+        `有 ${missing.length} 篇笔记正文尚未缓存到本地，无法生成完整${kindLabel}，请先联网并连接云端后重试`,
+        { duration: 6000 }
+      );
+      return false;
     }
-    const stamp = new Date().toISOString().slice(0, 10);
-    triggerDownload(`webdav-notes-${stamp}.md`, exportDatasetToMarkdown(state.dataset), 'text/markdown;charset=utf-8');
-    showToast('已导出 Markdown');
+    showToast(`正在拉取 ${missing.length} 篇完整正文以生成${kindLabel}…`);
+    const ok = await ensureAllActiveBodiesLoaded();
+    if (!ok) {
+      const stillMissing = getActiveItems().filter((it) => it.contentLoaded === false).length;
+      showToast(
+        `有 ${stillMissing} 篇正文未能拉取，${kindLabel}不完整已取消，请联网后重试`,
+        { duration: 6000 }
+      );
+      return false;
+    }
+    return true;
+  };
+
+  els.exportMdBtn.addEventListener('click', async () => {
+    if (state.exportInFlight) return;
+    state.exportInFlight = true;
+    els.exportMdBtn.disabled = true;
+    try {
+      const ok = await ensureCompleteBodiesForExport('Markdown 导出');
+      if (!ok) return;
+      const stamp = new Date().toISOString().slice(0, 10);
+      triggerDownload(`webdav-notes-${stamp}.md`, exportDatasetToMarkdown(state.dataset), 'text/markdown;charset=utf-8');
+      showToast('已导出 Markdown');
+    } finally {
+      state.exportInFlight = false;
+      els.exportMdBtn.disabled = false;
+    }
   });
   els.exportJsonBtn.addEventListener('click', async () => {
-    if (getActiveItems().some((it) => it.contentLoaded === false)) {
-      showToast('正在拉取完整正文以生成完整备份…');
-      await ensureAllActiveBodiesLoaded();
+    if (state.exportInFlight) return;
+    state.exportInFlight = true;
+    els.exportJsonBtn.disabled = true;
+    try {
+      const ok = await ensureCompleteBodiesForExport('JSON 备份');
+      if (!ok) return;
+      const stamp = new Date().toISOString().slice(0, 10);
+      triggerDownload(
+        `webdav-notes-backup-${stamp}.json`,
+        JSON.stringify(state.dataset, null, 2),
+        'application/json;charset=utf-8'
+      );
+      showToast('已导出 JSON 备份');
+    } finally {
+      state.exportInFlight = false;
+      els.exportJsonBtn.disabled = false;
     }
-    const stamp = new Date().toISOString().slice(0, 10);
-    triggerDownload(
-      `webdav-notes-backup-${stamp}.json`,
-      JSON.stringify(state.dataset, null, 2),
-      'application/json;charset=utf-8'
-    );
-    showToast('已导出 JSON 备份');
   });
   els.importJsonBtn.addEventListener('click', () => els.importFileInput.click());
   els.importFileInput.addEventListener('change', async (e) => {
