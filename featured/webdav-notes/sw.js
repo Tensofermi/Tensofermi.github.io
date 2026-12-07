@@ -1,4 +1,4 @@
-const APP_VER = '20261207a';
+const APP_VER = '20261207b';
 const CACHE_NAME = `webdav-notes-shell-v${APP_VER}`;
 const APP_SHELL = [
   './',
@@ -10,6 +10,7 @@ const APP_SHELL = [
   `./idb-store.mjs?v=${APP_VER}`,
   `./sync-store.mjs?v=${APP_VER}`,
   `./crypto-vault.mjs?v=${APP_VER}`,
+  `./zip-util.mjs?v=${APP_VER}`,
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png',

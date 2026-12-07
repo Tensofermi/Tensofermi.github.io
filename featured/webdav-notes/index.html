@@ -9,9 +9,9 @@
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#083a7c">
-  <script src="./theme-init.js?v=20261207a"></script>
+  <script src="./theme-init.js?v=20261207b"></script>
   <link rel="stylesheet" href="./vendor/katex/katex.min.css?v=0.19.1">
-  <link rel="stylesheet" href="./styles.css?v=20261207a">
+  <link rel="stylesheet" href="./styles.css?v=20261207b">
 </head>
 <body>
   <div class="workspace" id="workspace">
@@ -52,10 +52,9 @@
           <span class="cloud-pill-text" id="connection-text">未连接网盘 · 本地模式</span>
         </button>
         <div class="sidebar-footer-tools">
-          <button class="footer-mini-btn" id="export-md-btn" type="button" title="导出整库 Markdown">导出 MD</button>
-          <button class="footer-mini-btn" id="export-json-btn" type="button" title="备份 JSON">备份</button>
-          <button class="footer-mini-btn" id="import-json-btn" type="button" title="导入合并 JSON">导入</button>
-          <input type="file" id="import-file-input" accept="application/json,.json" hidden>
+          <button class="footer-mini-btn" id="export-md-btn" type="button" title="选择并导出 Markdown 文件">导出 MD</button>
+          <button class="footer-mini-btn" id="export-json-btn" type="button" title="打包完整备份整库笔记">备份</button>
+          <button class="footer-mini-btn" id="import-json-btn" type="button" title="导入 Markdown 或恢复备份">导入</button>
         </div>
       </div>
     </aside>
@@ -332,10 +331,180 @@
     </div>
   </div>
 
+  <!-- Export Markdown Modal -->
+  <div class="modal-overlay" id="export-md-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="export-md-modal-title">
+      <div class="modal-header">
+        <h2 id="export-md-modal-title">导出 Markdown</h2>
+        <button class="icon-btn" id="close-export-md-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="transfer-toolbar">
+          <span class="transfer-count" id="export-md-count">已选 0 篇</span>
+          <div class="transfer-toolbar-actions">
+            <button class="mini-text-btn" id="export-md-select-current" type="button" hidden>仅当前页</button>
+            <button class="mini-text-btn" id="export-md-select-all" type="button">全选</button>
+            <button class="mini-text-btn" id="export-md-select-none" type="button">清空</button>
+          </div>
+        </div>
+
+        <div class="export-tree" id="export-md-tree" role="group" aria-label="选择要导出的笔记"></div>
+
+        <div class="field" id="export-md-mode-section">
+          <label>导出方式</label>
+          <p class="field-hint" id="export-md-single-hint" hidden>单篇笔记将直接导出为独立的 <code>.md</code> 文件。</p>
+          <div class="choice-card-grid" id="export-md-mode-cards">
+            <label class="choice-card">
+              <input type="radio" name="export-md-mode" value="zip" checked>
+              <span class="choice-card-body">
+                <strong>打包为 .zip（推荐）</strong>
+                <span>按项目分文件夹保存独立 .md 文件</span>
+              </span>
+            </label>
+            <label class="choice-card">
+              <input type="radio" name="export-md-mode" value="single">
+              <span class="choice-card-body">
+                <strong>合并为单个 .md</strong>
+                <span>将所选笔记按项目拼接成一个文档</span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="alert-box warn" id="export-md-notice" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button class="secondary-btn" id="export-md-cancel-btn" type="button">取消</button>
+        <button class="primary-btn" id="export-md-submit-btn" type="button">导出</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full Backup Modal -->
+  <div class="modal-overlay" id="backup-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="backup-modal-title">
+      <div class="modal-header">
+        <h2 id="backup-modal-title">完整备份</h2>
+        <button class="icon-btn" id="close-backup-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="alert-box info">
+          完整备份将下载当前知识库中的<strong>全部活跃 Markdown 笔记</strong>以及项目目录、标签、星标等元数据，便于本地归档、跨设备迁移或直接拖入 Obsidian 等本地笔记工具阅读。
+        </div>
+
+        <div class="backup-stats-grid" id="backup-stats-grid">
+          <div class="backup-stat-cell">
+            <span class="backup-stat-num" id="backup-stat-projects">0</span>
+            <span class="backup-stat-label">项目</span>
+          </div>
+          <div class="backup-stat-cell">
+            <span class="backup-stat-num" id="backup-stat-notes">0</span>
+            <span class="backup-stat-label">活跃笔记</span>
+          </div>
+          <div class="backup-stat-cell">
+            <span class="backup-stat-num" id="backup-stat-cached">0</span>
+            <span class="backup-stat-label">本地已缓存</span>
+          </div>
+        </div>
+
+        <div class="alert-box warn" id="backup-cache-notice" hidden></div>
+
+        <div class="field">
+          <label>备份格式</label>
+          <div class="choice-card-stack">
+            <label class="choice-card">
+              <input type="radio" name="backup-format" value="zip" checked>
+              <span class="choice-card-body">
+                <strong>.zip 完整压缩包（推荐 · 方便迁移）</strong>
+                <span>按项目分文件夹保存全部独立 .md 文件，并附带 manifest.json 索引，解压即读且支持一键无损导回。</span>
+              </span>
+            </label>
+            <label class="choice-card">
+              <input type="radio" name="backup-format" value="json">
+              <span class="choice-card-body">
+                <strong>单文件 .json 备份（兼容旧版）</strong>
+                <span>将整库元数据与正文保存在单个 JSON 文件中。</span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <div class="alert-box error" id="backup-error" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button class="secondary-btn" id="backup-cancel-btn" type="button">取消</button>
+        <button class="primary-btn" id="backup-submit-btn" type="button">开始备份</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Import Notes / Backup Modal -->
+  <div class="modal-overlay" id="import-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="import-modal-title">
+      <div class="modal-header">
+        <h2 id="import-modal-title">导入笔记或恢复备份</h2>
+        <button class="icon-btn" id="close-import-btn" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="import-dropzone" id="import-dropzone" role="button" tabindex="0" aria-label="选择或拖放要导入的文件">
+          <input type="file" id="import-file-input" accept=".md,.markdown,.txt,.zip,.json,application/json,application/zip,text/markdown,text/plain" multiple hidden>
+          <div class="import-dropzone-icon" aria-hidden="true">📂</div>
+          <div class="import-dropzone-title">点击选择文件，或将文件拖放到此处</div>
+          <div class="import-dropzone-sub">支持单/多个 .md 文件、.zip 备份包或 Markdown 压缩包、.json 备份</div>
+        </div>
+
+        <div class="import-preview-card" id="import-preview-card" hidden>
+          <div class="import-preview-head">
+            <div>
+              <span class="import-kind-badge" id="import-kind-badge">Markdown</span>
+              <span class="import-summary-text" id="import-summary-text"></span>
+            </div>
+            <button class="mini-text-btn" id="import-clear-btn" type="button">重选</button>
+          </div>
+          <ul class="import-preview-list" id="import-preview-list"></ul>
+        </div>
+
+        <div class="import-target-section" id="import-target-section" hidden>
+          <div class="field" id="import-strategy-field" hidden>
+            <label>导入方式</label>
+            <div class="choice-card-stack" id="import-strategy-cards"></div>
+          </div>
+
+          <div class="field" id="import-dest-box" hidden>
+            <label>导入到哪个项目？</label>
+            <div class="segmented-toggle" id="import-dest-toggle">
+              <label class="seg-opt">
+                <input type="radio" name="import-dest-type" value="existing" checked>
+                <span>已有项目</span>
+              </label>
+              <label class="seg-opt">
+                <input type="radio" name="import-dest-type" value="new">
+                <span>新建项目</span>
+              </label>
+            </div>
+
+            <div id="import-existing-wrap">
+              <select class="select-input" id="import-project-select" aria-label="选择目标项目"></select>
+            </div>
+            <div id="import-new-wrap" hidden>
+              <input id="import-new-project-input" type="text" placeholder="输入新项目名称，例如：飞书迁移、阅读笔记…" maxlength="60">
+            </div>
+          </div>
+        </div>
+
+        <div class="alert-box error" id="import-error" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button class="secondary-btn" id="import-cancel-btn" type="button">取消</button>
+        <button class="primary-btn" id="import-submit-btn" type="button" disabled>确认导入</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-container" id="toast-container" aria-live="polite"></div>
 
   <script defer src="./vendor/katex/katex.min.js?v=0.19.1"></script>
   <script defer src="./vendor/katex/copy-tex.min.js?v=0.19.1"></script>
-  <script type="module" src="./app.mjs?v=20261207a"></script>
+  <script type="module" src="./app.mjs?v=20261207b"></script>
 </body>
 </html>

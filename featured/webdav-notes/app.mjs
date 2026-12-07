@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261207a';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261207b';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -10,12 +10,12 @@ import {
   normalizeBaseUrl,
   normalizeFolder,
   noteFilePath,
-} from './dav-client.mjs?v=20261207a';
+} from './dav-client.mjs?v=20261207b';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261207a';
+} from './idb-store.mjs?v=20261207b';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -43,7 +43,14 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261207a';
+} from './sync-store.mjs?v=20261207b';
+import {
+  allocateUniqueZipPath,
+  createZipBlob,
+  decodeUtf8Bytes,
+  parseZipArrayBuffer,
+  sanitizePathSegment,
+} from './zip-util.mjs?v=20261207b';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -183,6 +190,9 @@ const state = {
   hashMismatchNotified: new Set(),
   warmupActiveCount: 0,
   exportInFlight: false,
+  exportMdSelection: new Set(),
+  importDraft: null,
+  importInFlight: false,
   pendingPrefill: null, // { proxyUrl, baseUrl, hosts: [] }
   editingProjectId: null,
   selectedProjectColor: GROUP_COLORS[0],
@@ -292,6 +302,50 @@ const els = {
   closeConfirmBtn: document.getElementById('close-confirm-btn'),
   confirmCancelBtn: document.getElementById('confirm-cancel-btn'),
   confirmOkBtn: document.getElementById('confirm-ok-btn'),
+
+  exportMdModal: document.getElementById('export-md-modal'),
+  closeExportMdBtn: document.getElementById('close-export-md-btn'),
+  exportMdCount: document.getElementById('export-md-count'),
+  exportMdSelectCurrent: document.getElementById('export-md-select-current'),
+  exportMdSelectAll: document.getElementById('export-md-select-all'),
+  exportMdSelectNone: document.getElementById('export-md-select-none'),
+  exportMdTree: document.getElementById('export-md-tree'),
+  exportMdModeSection: document.getElementById('export-md-mode-section'),
+  exportMdSingleHint: document.getElementById('export-md-single-hint'),
+  exportMdModeCards: document.getElementById('export-md-mode-cards'),
+  exportMdNotice: document.getElementById('export-md-notice'),
+  exportMdCancelBtn: document.getElementById('export-md-cancel-btn'),
+  exportMdSubmitBtn: document.getElementById('export-md-submit-btn'),
+
+  backupModal: document.getElementById('backup-modal'),
+  closeBackupBtn: document.getElementById('close-backup-btn'),
+  backupStatProjects: document.getElementById('backup-stat-projects'),
+  backupStatNotes: document.getElementById('backup-stat-notes'),
+  backupStatCached: document.getElementById('backup-stat-cached'),
+  backupCacheNotice: document.getElementById('backup-cache-notice'),
+  backupError: document.getElementById('backup-error'),
+  backupCancelBtn: document.getElementById('backup-cancel-btn'),
+  backupSubmitBtn: document.getElementById('backup-submit-btn'),
+
+  importModal: document.getElementById('import-modal'),
+  closeImportBtn: document.getElementById('close-import-btn'),
+  importDropzone: document.getElementById('import-dropzone'),
+  importPreviewCard: document.getElementById('import-preview-card'),
+  importKindBadge: document.getElementById('import-kind-badge'),
+  importSummaryText: document.getElementById('import-summary-text'),
+  importPreviewList: document.getElementById('import-preview-list'),
+  importClearBtn: document.getElementById('import-clear-btn'),
+  importTargetSection: document.getElementById('import-target-section'),
+  importStrategyField: document.getElementById('import-strategy-field'),
+  importStrategyCards: document.getElementById('import-strategy-cards'),
+  importDestBox: document.getElementById('import-dest-box'),
+  importExistingWrap: document.getElementById('import-existing-wrap'),
+  importNewWrap: document.getElementById('import-new-wrap'),
+  importProjectSelect: document.getElementById('import-project-select'),
+  importNewProjectInput: document.getElementById('import-new-project-input'),
+  importError: document.getElementById('import-error'),
+  importCancelBtn: document.getElementById('import-cancel-btn'),
+  importSubmitBtn: document.getElementById('import-submit-btn'),
 
   toastContainer: document.getElementById('toast-container'),
 };
@@ -760,12 +814,28 @@ async function warmUpUnloadedBodies({ priorityIds = [], waitAll = false } = {}) 
   }
 }
 
+async function ensureBodiesLoadedForIds(itemIds) {
+  const idSet = new Set(itemIds || []);
+  const targets = getActiveItems().filter((it) => idSet.has(it.id));
+  const missing = targets.filter((it) => it.contentLoaded === false);
+  if (missing.length === 0) {
+    return { ok: true, missingCount: 0, offline: false };
+  }
+  if (!isWebDAVReady()) {
+    return { ok: false, missingCount: missing.length, offline: true };
+  }
+  await runWithConcurrency(missing, WARMUP_CONCURRENCY, async (it) => {
+    if (!isWebDAVReady()) return;
+    await ensureItemBodyLoaded(it.id, { silentError: true });
+  });
+  const stillMissing = getActiveItems().filter((it) => idSet.has(it.id) && it.contentLoaded === false).length;
+  return { ok: stillMissing === 0, missingCount: stillMissing, offline: false };
+}
+
 async function ensureAllActiveBodiesLoaded() {
-  const missing = getActiveItems().filter((it) => it.contentLoaded === false);
-  if (missing.length === 0) return true;
-  if (!isWebDAVReady()) return false;
-  await warmUpUnloadedBodies({ priorityIds: missing.map((m) => m.id), waitAll: true });
-  return getActiveItems().every((it) => it.contentLoaded !== false);
+  const ids = getActiveItems().map((it) => it.id);
+  const res = await ensureBodiesLoadedForIds(ids);
+  return res.ok;
 }
 
 /**
@@ -3647,9 +3717,11 @@ async function handleConfigSubmit(e) {
   }
 }
 
-// ---------- Import / Export / Theme ----------
+// ---------- Import / Export / Backup Modals & Theme ----------
+const ZIP_BACKUP_FORMAT = 'webdav-notes-zip-backup-v1';
+
 function triggerDownload(filename, content, mimeType) {
-  const blob = new Blob([content], { type: mimeType });
+  const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -3657,7 +3729,1014 @@ function triggerDownload(filename, content, mimeType) {
   document.body.appendChild(a);
   a.click();
   a.remove();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function getDefaultTargetGroupId() {
+  if (state.route.type === 'project') {
+    const g = getGroupById(state.route.groupId);
+    if (g && !g.deleted) return g.id;
+  }
+  if (state.route.type === 'page') {
+    const it = getItemById(state.route.itemId);
+    if (it && !it.deleted) {
+      const g = getGroupById(it.groupId);
+      if (g && !g.deleted) return g.id;
+    }
+  }
+  const active = getActiveGroups();
+  const inbox = active.find((g) => g.id === DEFAULT_GROUP_ID);
+  return (inbox || active[0])?.id || DEFAULT_GROUP_ID;
+}
+
+function createProjectRecord(name, preferredColor = null) {
+  const now = Date.now();
+  const active = getActiveGroups();
+  const maxOrder = active.reduce((acc, g) => Math.max(acc, Number.isFinite(g.order) ? g.order : 0), -1);
+  const color = preferredColor || GROUP_COLORS[active.length % GROUP_COLORS.length];
+  const group = {
+    id: generateId('grp'),
+    name: String(name || '').trim() || '新建项目',
+    color,
+    order: maxOrder + 1,
+    createdAt: now,
+    updatedAt: now,
+    deleted: false,
+  };
+  state.dataset.groups.push(group);
+  return group;
+}
+
+function findOrCreateProjectByName(rawName) {
+  const clean = String(rawName || '').trim();
+  if (!clean) return getGroupById(getDefaultTargetGroupId()) || getActiveGroups()[0];
+  const lower = clean.toLowerCase();
+  const existing = getActiveGroups().find((g) => g.name.trim().toLowerCase() === lower);
+  if (existing) return existing;
+  return createProjectRecord(clean);
+}
+
+function getSelectedRadioValue(name, fallback = '') {
+  const checked = document.querySelector(`input[name="${name}"]:checked`);
+  return checked ? checked.value : fallback;
+}
+
+// ----- 1. Export Markdown Modal -----
+function getGroupedActiveNotesForExport() {
+  const groups = getActiveGroups();
+  const items = getActiveItems();
+  const groupIds = new Set(groups.map((g) => g.id));
+  const fallbackGroupId = groups[0]?.id || DEFAULT_GROUP_ID;
+
+  const grouped = [];
+  for (const g of groups) {
+    const list = items
+      .filter((it) => (groupIds.has(it.groupId) ? it.groupId === g.id : g.id === fallbackGroupId))
+      .sort(compareGroupItems);
+    if (list.length > 0) {
+      grouped.push({ group: g, items: list });
+    }
+  }
+  return grouped;
+}
+
+function updateExportMdSummaryUI({ preserveError = false } = {}) {
+  const activeItems = getActiveItems();
+  const activeIdSet = new Set(activeItems.map((it) => it.id));
+  for (const id of Array.from(state.exportMdSelection)) {
+    if (!activeIdSet.has(id)) state.exportMdSelection.delete(id);
+  }
+  const selectedCount = state.exportMdSelection.size;
+  const totalCount = activeItems.length;
+
+  els.exportMdCount.textContent = `已选 ${selectedCount} / ${totalCount} 篇`;
+  els.exportMdSubmitBtn.disabled = selectedCount === 0 || state.exportInFlight;
+
+  const isSingle = selectedCount === 1;
+  els.exportMdModeSection.hidden = selectedCount === 0;
+  els.exportMdSingleHint.hidden = !isSingle;
+  els.exportMdModeCards.hidden = isSingle;
+
+  if (selectedCount === 0) {
+    els.exportMdSubmitBtn.textContent = '请选择笔记';
+  } else if (isSingle) {
+    els.exportMdSubmitBtn.textContent = '导出 .md 文件';
+  } else {
+    const mode = getSelectedRadioValue('export-md-mode', 'zip');
+    els.exportMdSubmitBtn.textContent = mode === 'zip' ? `打包导出 ZIP (${selectedCount} 篇)` : `合并导出 MD (${selectedCount} 篇)`;
+  }
+
+  // Sync group header checkboxes (checked + indeterminate)
+  for (const groupEl of els.exportMdTree.querySelectorAll('.export-group')) {
+    const groupCb = groupEl.querySelector('.export-group-cb');
+    const noteCbs = Array.from(groupEl.querySelectorAll('.export-note-cb'));
+    if (!groupCb || noteCbs.length === 0) continue;
+    let checkedNum = 0;
+    for (const cb of noteCbs) {
+      const checked = state.exportMdSelection.has(cb.value);
+      cb.checked = checked;
+      if (checked) checkedNum += 1;
+    }
+    groupCb.checked = checkedNum === noteCbs.length;
+    groupCb.indeterminate = checkedNum > 0 && checkedNum < noteCbs.length;
+  }
+
+  if (preserveError) return;
+
+  // Surface notice if selected notes include uncached cloud bodies
+  const uncachedSelected = activeItems.filter(
+    (it) => state.exportMdSelection.has(it.id) && it.contentLoaded === false
+  ).length;
+  if (uncachedSelected > 0) {
+    els.exportMdNotice.hidden = false;
+    els.exportMdNotice.className = isWebDAVReady() ? 'alert-box info' : 'alert-box warn';
+    els.exportMdNotice.textContent = isWebDAVReady()
+      ? `所选笔记中有 ${uncachedSelected} 篇正文位于云端，导出前将自动拉取完整内容。`
+      : `所选笔记中有 ${uncachedSelected} 篇正文尚未缓存到本地，请先联网并连接云端后再导出。`;
+  } else {
+    els.exportMdNotice.hidden = true;
+  }
+}
+
+function renderExportMdTree({ preserveError = false } = {}) {
+  const grouped = getGroupedActiveNotesForExport();
+  els.exportMdTree.textContent = '';
+
+  if (grouped.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'export-tree-empty';
+    empty.textContent = '当前没有可导出的活跃笔记。';
+    els.exportMdTree.appendChild(empty);
+    updateExportMdSummaryUI();
+    return;
+  }
+
+  for (const { group, items } of grouped) {
+    const groupBox = document.createElement('div');
+    groupBox.className = 'export-group';
+
+    const head = document.createElement('label');
+    head.className = 'export-group-head';
+    const groupCb = document.createElement('input');
+    groupCb.type = 'checkbox';
+    groupCb.className = 'export-group-cb';
+    groupCb.addEventListener('change', () => {
+      for (const it of items) {
+        if (groupCb.checked) state.exportMdSelection.add(it.id);
+        else state.exportMdSelection.delete(it.id);
+      }
+      updateExportMdSummaryUI();
+    });
+
+    const dot = document.createElement('span');
+    dot.className = 'export-group-dot';
+    dot.style.backgroundColor = group.color || GROUP_COLORS[0];
+
+    const gName = document.createElement('span');
+    gName.className = 'export-group-name';
+    gName.textContent = group.name;
+
+    const badge = document.createElement('span');
+    badge.className = 'export-group-badge';
+    badge.textContent = `${items.length} 篇`;
+
+    head.append(groupCb, dot, gName, badge);
+
+    const listEl = document.createElement('div');
+    listEl.className = 'export-group-list';
+
+    for (const it of items) {
+      const row = document.createElement('label');
+      row.className = 'export-note-row';
+
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'export-note-cb';
+      cb.value = it.id;
+      cb.checked = state.exportMdSelection.has(it.id);
+      cb.addEventListener('change', () => {
+        if (cb.checked) state.exportMdSelection.add(it.id);
+        else state.exportMdSelection.delete(it.id);
+        updateExportMdSummaryUI();
+      });
+
+      const icon = document.createElement('span');
+      icon.className = 'export-note-icon';
+      icon.textContent = it.icon || DEFAULT_PAGE_ICON;
+
+      const title = document.createElement('span');
+      title.className = 'export-note-title';
+      title.textContent = it.title || '未命名页面';
+
+      const meta = document.createElement('span');
+      meta.className = 'export-note-meta';
+      if (it.contentLoaded === false) {
+        const tag = document.createElement('span');
+        tag.className = 'export-cloud-tag';
+        tag.textContent = '云端';
+        meta.appendChild(tag);
+      }
+      const len = it.contentLoaded === false ? (it.contentLength || 0) : (it.content || '').length;
+      const lenSpan = document.createElement('span');
+      lenSpan.textContent = `${len} 字`;
+      meta.appendChild(lenSpan);
+
+      row.append(cb, icon, title, meta);
+      listEl.appendChild(row);
+    }
+
+    groupBox.append(head, listEl);
+    els.exportMdTree.appendChild(groupBox);
+  }
+
+  updateExportMdSummaryUI({ preserveError });
+}
+
+function openExportMdModal() {
+  const activeItems = getActiveItems();
+  state.exportMdSelection = new Set(activeItems.map((it) => it.id));
+
+  const currentPageId =
+    state.route.type === 'page' && activeItems.some((it) => it.id === state.route.itemId)
+      ? state.route.itemId
+      : null;
+  els.exportMdSelectCurrent.hidden = !currentPageId;
+
+  const zipRadio = document.querySelector('input[name="export-md-mode"][value="zip"]');
+  if (zipRadio) zipRadio.checked = true;
+
+  renderExportMdTree();
+  els.exportMdModal.hidden = false;
+  els.workspace.classList.remove('mobile-sidebar-open');
+}
+
+function closeExportMdModal() {
+  if (state.exportInFlight) return;
+  els.exportMdModal.hidden = true;
+}
+
+async function runExportMd() {
+  if (state.exportInFlight) return;
+  const selectedIds = Array.from(state.exportMdSelection);
+  if (selectedIds.length === 0) return;
+
+  state.exportInFlight = true;
+  els.exportMdSubmitBtn.disabled = true;
+  let hadError = false;
+  try {
+    const missingCount = getActiveItems().filter(
+      (it) => state.exportMdSelection.has(it.id) && it.contentLoaded === false
+    ).length;
+    if (missingCount > 0) {
+      els.exportMdSubmitBtn.textContent = `正在拉取正文 (${missingCount})…`;
+      const loadRes = await ensureBodiesLoadedForIds(selectedIds);
+      if (!loadRes.ok) {
+        hadError = true;
+        els.exportMdNotice.hidden = false;
+        els.exportMdNotice.className = 'alert-box error';
+        els.exportMdNotice.textContent = loadRes.offline
+          ? `有 ${loadRes.missingCount} 篇所选笔记尚未缓存到本地，请先联网并连接云端后再导出。`
+          : `有 ${loadRes.missingCount} 篇正文未能拉取，Markdown 导出不完整已取消，请联网后重试。`;
+        showToast(`有 ${loadRes.missingCount} 篇正文未能拉取，Markdown 导出不完整已取消，请联网后重试`, { duration: 6000 });
+        renderExportMdTree({ preserveError: true });
+        return;
+      }
+    }
+
+    const selectedItems = getActiveItems().filter((it) => state.exportMdSelection.has(it.id));
+    if (selectedItems.length === 0) return;
+    const stamp = new Date().toISOString().slice(0, 10);
+
+    if (selectedItems.length === 1) {
+      const only = selectedItems[0];
+      const fname = `${sanitizePathSegment(only.title || '未命名页面', 'note')}.md`;
+      triggerDownload(fname, only.content ?? '', 'text/markdown;charset=utf-8');
+      els.exportMdModal.hidden = true;
+      showToast(`已导出 ${fname}`);
+      return;
+    }
+
+    const mode = getSelectedRadioValue('export-md-mode', 'zip');
+    if (mode === 'single') {
+      const subDataset = {
+        ...state.dataset,
+        groups: getActiveGroups(),
+        items: selectedItems,
+      };
+      triggerDownload(
+        `webdav-notes-${stamp}.md`,
+        exportDatasetToMarkdown(subDataset),
+        'text/markdown;charset=utf-8'
+      );
+      els.exportMdModal.hidden = true;
+      showToast(`已合并导出 ${selectedItems.length} 篇 Markdown`);
+      return;
+    }
+
+    els.exportMdSubmitBtn.textContent = '正在打包 ZIP…';
+    const groupsById = new Map(getActiveGroups().map((g) => [g.id, g]));
+    const fallbackGroup = getActiveGroups()[0] || { name: '快速记录' };
+    const usedPaths = new Set();
+    const entries = [];
+    for (const it of selectedItems) {
+      const g = groupsById.get(it.groupId) || fallbackGroup;
+      const folder = sanitizePathSegment(g.name, '未分类');
+      const filePath = allocateUniqueZipPath(usedPaths, folder, it.title || '未命名页面', '.md');
+      entries.push({
+        path: filePath,
+        content: it.content ?? '',
+        mtime: it.updatedAt || Date.now(),
+      });
+    }
+    const zipBlob = await createZipBlob(entries);
+    triggerDownload(`webdav-notes-md-${stamp}.zip`, zipBlob, 'application/zip');
+    els.exportMdModal.hidden = true;
+    showToast(`已打包导出 ${selectedItems.length} 篇 Markdown (.zip)`);
+  } catch (err) {
+    hadError = true;
+    els.exportMdNotice.hidden = false;
+    els.exportMdNotice.className = 'alert-box error';
+    els.exportMdNotice.textContent = err?.message || '导出失败，请稍后重试';
+  } finally {
+    state.exportInFlight = false;
+    updateExportMdSummaryUI({ preserveError: hadError });
+  }
+}
+
+// ----- 2. Full Backup Modal -----
+function refreshBackupModalStats({ preserveError = false } = {}) {
+  const groups = getActiveGroups();
+  const activeItems = getActiveItems();
+  const cachedCount = activeItems.filter((it) => it.contentLoaded !== false).length;
+  const missingCount = activeItems.length - cachedCount;
+
+  els.backupStatProjects.textContent = String(groups.length);
+  els.backupStatNotes.textContent = String(activeItems.length);
+  els.backupStatCached.textContent = `${cachedCount}/${activeItems.length}`;
+  if (!preserveError) els.backupError.hidden = true;
+
+  if (missingCount > 0) {
+    els.backupCacheNotice.hidden = false;
+    els.backupCacheNotice.className = isWebDAVReady() ? 'alert-box info' : 'alert-box warn';
+    els.backupCacheNotice.textContent = isWebDAVReady()
+      ? `尚有 ${missingCount} 篇正文位于云端，点击「开始备份」后会自动拉取完整正文再打包。`
+      : `尚有 ${missingCount} 篇正文尚未缓存到本地，离线状态下无法生成完整备份，请先联网并连接云端。`;
+  } else {
+    els.backupCacheNotice.hidden = true;
+  }
+}
+
+function openBackupModal() {
+  const zipRadio = document.querySelector('input[name="backup-format"][value="zip"]');
+  if (zipRadio) zipRadio.checked = true;
+  refreshBackupModalStats();
+  els.backupModal.hidden = false;
+  els.workspace.classList.remove('mobile-sidebar-open');
+}
+
+function closeBackupModal() {
+  if (state.exportInFlight) return;
+  els.backupModal.hidden = true;
+}
+
+async function buildFullBackupZipBlob(stamp) {
+  const rootDir = `webdav-notes-backup-${stamp}`;
+  const activeGroups = getActiveGroups();
+  const groupsById = new Map(activeGroups.map((g) => [g.id, g]));
+  const fallbackGroup = activeGroups[0] || { id: DEFAULT_GROUP_ID, name: '快速记录' };
+
+  const usedPaths = new Set();
+  const entries = [];
+  const manifestItems = [];
+
+  for (const it of state.dataset.items) {
+    if (it.deleted) {
+      manifestItems.push({
+        id: it.id,
+        groupId: it.groupId,
+        title: it.title || '',
+        createdAt: it.createdAt,
+        updatedAt: it.updatedAt,
+        deleted: true,
+        bodyCleaned: Boolean(it.bodyCleaned),
+      });
+      continue;
+    }
+    const g = groupsById.get(it.groupId) || fallbackGroup;
+    const folder = sanitizePathSegment(g.name, '未分类');
+    const relPath = allocateUniqueZipPath(usedPaths, `projects/${folder}`, it.title || '未命名页面', '.md');
+    const content = it.content ?? '';
+    entries.push({
+      path: `${rootDir}/${relPath}`,
+      content,
+      mtime: it.updatedAt || Date.now(),
+    });
+    manifestItems.push({
+      id: it.id,
+      groupId: it.groupId,
+      icon: it.icon || DEFAULT_PAGE_ICON,
+      tags: Array.isArray(it.tags) ? [...it.tags] : [],
+      title: it.title || '',
+      isTodo: Boolean(it.isTodo),
+      done: Boolean(it.done),
+      pinned: Boolean(it.pinned),
+      order: Number.isFinite(it.order) ? it.order : 0,
+      createdAt: it.createdAt,
+      updatedAt: it.updatedAt,
+      deleted: false,
+      contentHash: computeContentHash(content),
+      contentLength: content.length,
+      filePath: relPath,
+    });
+  }
+
+  const activeCount = manifestItems.filter((it) => !it.deleted).length;
+  const manifest = {
+    format: ZIP_BACKUP_FORMAT,
+    version: 3,
+    exportedAt: new Date().toISOString(),
+    groups: state.dataset.groups,
+    items: manifestItems,
+  };
+
+  const readme = [
+    'WebDAV Notes 完整备份包',
+    '========================',
+    `导出时间：${manifest.exportedAt}`,
+    `包含内容：${activeGroups.length} 个项目，${activeCount} 篇活跃 Markdown 笔记`,
+    '',
+    '目录说明：',
+    '- projects/<项目名>/*.md  每篇笔记的独立 UTF-8 Markdown 文件，可直接阅读或导入 Obsidian 等工具',
+    '- manifest.json           项目颜色/顺序、笔记标签、星标与时间戳索引（用于一键无损恢复回 WebDAV Notes）',
+    '',
+    '恢复方式：打开 WebDAV Notes 左下角「导入」，直接选择本 .zip 压缩包即可。',
+    '',
+  ].join('\n');
+
+  entries.unshift(
+    { path: `${rootDir}/README.txt`, content: readme, mtime: Date.now() },
+    { path: `${rootDir}/manifest.json`, content: JSON.stringify(manifest, null, 2), mtime: Date.now() }
+  );
+
+  return createZipBlob(entries);
+}
+
+async function runFullBackup() {
+  if (state.exportInFlight) return;
+  state.exportInFlight = true;
+  els.backupSubmitBtn.disabled = true;
+  els.backupError.hidden = true;
+  const format = getSelectedRadioValue('backup-format', 'zip');
+  const kindLabel = format === 'zip' ? 'ZIP 完整备份' : 'JSON 备份';
+
+  try {
+    const activeIds = getActiveItems().map((it) => it.id);
+    const missingCount = getActiveItems().filter((it) => it.contentLoaded === false).length;
+    if (missingCount > 0) {
+      els.backupSubmitBtn.textContent = `正在拉取正文 (${missingCount})…`;
+      const loadRes = await ensureBodiesLoadedForIds(activeIds);
+      if (!loadRes.ok) {
+        const errMsg = loadRes.offline
+          ? `有 ${loadRes.missingCount} 篇笔记正文尚未缓存到本地，无法生成完整${kindLabel}，请先联网并连接云端后重试`
+          : `有 ${loadRes.missingCount} 篇正文未能拉取，${kindLabel}不完整已取消，请联网后重试`;
+        els.backupError.textContent = errMsg;
+        els.backupError.hidden = false;
+        showToast(errMsg, { duration: 6000 });
+        refreshBackupModalStats({ preserveError: true });
+        return;
+      }
+    }
+
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (format === 'zip') {
+      els.backupSubmitBtn.textContent = '正在打包 ZIP…';
+      const zipBlob = await buildFullBackupZipBlob(stamp);
+      triggerDownload(`webdav-notes-backup-${stamp}.zip`, zipBlob, 'application/zip');
+      els.backupModal.hidden = true;
+      showToast(`已导出完整 ZIP 备份（${activeIds.length} 篇笔记）`);
+    } else {
+      triggerDownload(
+        `webdav-notes-backup-${stamp}.json`,
+        JSON.stringify(state.dataset, null, 2),
+        'application/json;charset=utf-8'
+      );
+      els.backupModal.hidden = true;
+      showToast(`已导出 JSON 备份（${activeIds.length} 篇笔记）`);
+    }
+  } catch (err) {
+    els.backupError.textContent = err?.message || '备份失败，请稍后重试';
+    els.backupError.hidden = false;
+  } finally {
+    state.exportInFlight = false;
+    els.backupSubmitBtn.disabled = false;
+    els.backupSubmitBtn.textContent = '开始备份';
+  }
+}
+
+// ----- 3. Import Notes / Backup Modal -----
+function populateImportProjectSelect() {
+  const activeGroups = getActiveGroups();
+  const defaultId = getDefaultTargetGroupId();
+  els.importProjectSelect.textContent = '';
+  for (const g of activeGroups) {
+    const opt = document.createElement('option');
+    opt.value = g.id;
+    opt.textContent = g.name;
+    if (g.id === defaultId) opt.selected = true;
+    els.importProjectSelect.appendChild(opt);
+  }
+}
+
+function resetImportModalState() {
+  state.importDraft = null;
+  els.importFileInput.value = '';
+  els.importPreviewCard.hidden = true;
+  els.importTargetSection.hidden = true;
+  els.importStrategyField.hidden = true;
+  els.importStrategyCards.textContent = '';
+  els.importDestBox.hidden = true;
+  els.importError.hidden = true;
+  els.importSubmitBtn.disabled = true;
+  els.importSubmitBtn.textContent = '确认导入';
+  els.importNewProjectInput.value = '';
+  const existingRadio = document.querySelector('input[name="import-dest-type"][value="existing"]');
+  if (existingRadio) existingRadio.checked = true;
+  els.importExistingWrap.hidden = false;
+  els.importNewWrap.hidden = true;
+}
+
+function openImportModal() {
+  resetImportModalState();
+  populateImportProjectSelect();
+  els.importModal.hidden = false;
+  els.workspace.classList.remove('mobile-sidebar-open');
+}
+
+function closeImportModal() {
+  if (state.importInFlight) return;
+  els.importModal.hidden = true;
+}
+
+function updateImportDestVisibility() {
+  const draft = state.importDraft;
+  if (!draft) {
+    els.importTargetSection.hidden = true;
+    els.importSubmitBtn.disabled = true;
+    return;
+  }
+
+  els.importTargetSection.hidden = false;
+  let needDest = false;
+  if (draft.kind === 'md-files') {
+    needDest = true;
+  } else if (draft.kind === 'zip-backup' || draft.kind === 'json-backup') {
+    needDest = getSelectedRadioValue('import-strategy', 'merge') === 'target';
+  } else if (draft.kind === 'zip-plain') {
+    needDest = !draft.hasSubfolders || getSelectedRadioValue('import-strategy', 'folders') === 'target';
+  }
+
+  els.importDestBox.hidden = !needDest;
+  if (needDest) {
+    const destType = getSelectedRadioValue('import-dest-type', 'existing');
+    els.importExistingWrap.hidden = destType !== 'existing';
+    els.importNewWrap.hidden = destType !== 'new';
+  }
+  els.importSubmitBtn.disabled = state.importInFlight;
+}
+
+function renderImportStrategyCards(options) {
+  els.importStrategyCards.textContent = '';
+  if (!options || options.length === 0) {
+    els.importStrategyField.hidden = true;
+    return;
+  }
+  els.importStrategyField.hidden = false;
+  options.forEach((opt, idx) => {
+    const label = document.createElement('label');
+    label.className = 'choice-card';
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'import-strategy';
+    radio.value = opt.value;
+    radio.checked = idx === 0;
+    radio.addEventListener('change', updateImportDestVisibility);
+
+    const body = document.createElement('span');
+    body.className = 'choice-card-body';
+    const title = document.createElement('strong');
+    title.textContent = opt.title;
+    const desc = document.createElement('span');
+    desc.textContent = opt.desc;
+    body.append(title, desc);
+
+    label.append(radio, body);
+    els.importStrategyCards.appendChild(label);
+  });
+}
+
+function renderImportDraftUI() {
+  const draft = state.importDraft;
+  if (!draft) {
+    resetImportModalState();
+    return;
+  }
+  els.importError.hidden = true;
+  els.importPreviewCard.hidden = false;
+  els.importPreviewList.textContent = '';
+
+  const previewRows = [];
+  if (draft.kind === 'md-files') {
+    els.importKindBadge.textContent = 'Markdown';
+    els.importSummaryText.textContent = `已选择 ${draft.files.length} 个 Markdown 文件`;
+    for (const f of draft.files.slice(0, 6)) {
+      previewRows.push({ name: f.title, meta: `${f.chars} 字` });
+    }
+    if (draft.files.length > 6) {
+      previewRows.push({ name: `… 以及其余 ${draft.files.length - 6} 个文件`, meta: '' });
+    }
+    renderImportStrategyCards([]);
+  } else if (draft.kind === 'zip-backup' || draft.kind === 'json-backup') {
+    els.importKindBadge.textContent = draft.kind === 'zip-backup' ? 'ZIP 备份' : 'JSON 备份';
+    els.importSummaryText.textContent = `${draft.fileName} · ${draft.groupCount} 个项目 · ${draft.noteCount} 篇笔记`;
+    for (const row of draft.previewRows.slice(0, 6)) {
+      previewRows.push(row);
+    }
+    if (draft.noteCount > 6) {
+      previewRows.push({ name: `… 共 ${draft.noteCount} 篇活跃笔记`, meta: '' });
+    }
+    renderImportStrategyCards([
+      {
+        value: 'merge',
+        title: '按原项目结构合并还原（推荐）',
+        desc: '保留原有项目分类、颜色、标签与置顶，与当前数据智能合并，不覆盖无关笔记。',
+      },
+      {
+        value: 'target',
+        title: '全部作为新笔记导入到指定项目',
+        desc: '忽略原项目归属，把包内所有活跃笔记复制到你选择的项目中。',
+      },
+    ]);
+  } else if (draft.kind === 'zip-plain') {
+    els.importKindBadge.textContent = 'ZIP 笔记包';
+    els.importSummaryText.textContent = `${draft.fileName} · 发现 ${draft.files.length} 个 Markdown 文件`;
+    for (const f of draft.files.slice(0, 6)) {
+      previewRows.push({
+        name: f.folder ? `${f.folder} / ${f.title}` : f.title,
+        meta: `${f.chars} 字`,
+      });
+    }
+    if (draft.files.length > 6) {
+      previewRows.push({ name: `… 共 ${draft.files.length} 个 Markdown 文件`, meta: '' });
+    }
+    if (draft.hasSubfolders) {
+      renderImportStrategyCards([
+        {
+          value: 'folders',
+          title: '按压缩包内子文件夹自动匹配/创建项目（推荐）',
+          desc: '每个子目录对应一个同名项目，不存在的项目将自动新建。',
+        },
+        {
+          value: 'target',
+          title: '全部导入到同一个指定项目',
+          desc: '将压缩包内的全部 Markdown 文件统一放入指定项目。',
+        },
+      ]);
+    } else {
+      renderImportStrategyCards([]);
+    }
+  }
+
+  for (const row of previewRows) {
+    const li = document.createElement('li');
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'import-preview-name';
+    nameSpan.textContent = row.name;
+    const metaSpan = document.createElement('span');
+    metaSpan.className = 'import-preview-meta';
+    metaSpan.textContent = row.meta;
+    li.append(nameSpan, metaSpan);
+    els.importPreviewList.appendChild(li);
+  }
+
+  updateImportDestVisibility();
+}
+
+function stripMdExt(filename) {
+  return String(filename || '')
+    .replace(/\.(markdown|md|txt)$/i, '')
+    .trim() || '未命名导入';
+}
+
+function stripCommonTopFolder(paths) {
+  if (paths.length === 0) return '';
+  const firstSegs = paths.map((p) => {
+    const parts = p.split('/');
+    return parts.length > 1 ? parts[0] : '';
+  });
+  if (!firstSegs[0]) return '';
+  const candidate = firstSegs[0];
+  if (firstSegs.every((s) => s === candidate)) {
+    return `${candidate}/`;
+  }
+  return '';
+}
+
+async function parseZipImportFile(file) {
+  const buf = await file.arrayBuffer();
+  const entries = await parseZipArrayBuffer(buf);
+  if (entries.size === 0) {
+    throw new Error('ZIP 压缩包为空，未找到可导入的文件');
+  }
+
+  // Detect WebDAV Notes manifest.json (at root or inside single wrapper directory)
+  let manifestPath = null;
+  for (const p of entries.keys()) {
+    const parts = p.split('/');
+    if (parts[parts.length - 1].toLowerCase() === 'manifest.json' && parts.length <= 2) {
+      manifestPath = p;
+      break;
+    }
+  }
+
+  if (manifestPath) {
+    const manifestDir = manifestPath.includes('/')
+      ? manifestPath.slice(0, manifestPath.lastIndexOf('/') + 1)
+      : '';
+    let manifest = null;
+    try {
+      manifest = JSON.parse(decodeUtf8Bytes(entries.get(manifestPath)));
+    } catch {
+      manifest = null;
+    }
+    if (manifest && Array.isArray(manifest.groups) && Array.isArray(manifest.items)) {
+      const hydratedItems = manifest.items.map((it) => {
+        if (it.deleted) return it;
+        let content = typeof it.content === 'string' ? it.content : '';
+        if (it.filePath) {
+          const cleanRel = String(it.filePath).replace(/^\/+/, '');
+          const exactBytes = entries.get(`${manifestDir}${cleanRel}`) || entries.get(cleanRel);
+          if (exactBytes) {
+            content = decodeUtf8Bytes(exactBytes);
+          }
+        }
+        return { ...it, content };
+      });
+      const ds = normalizeDataset({
+        version: manifest.version || 3,
+        groups: manifest.groups,
+        items: hydratedItems,
+      });
+      const activeGroups = ds.groups.filter((g) => !g.deleted);
+      const activeItems = ds.items.filter((it) => !it.deleted);
+      const groupMap = new Map(activeGroups.map((g) => [g.id, g.name]));
+      return {
+        kind: 'zip-backup',
+        fileName: file.name,
+        dataset: ds,
+        groupCount: activeGroups.length,
+        noteCount: activeItems.length,
+        previewRows: activeItems.map((it) => ({
+          name: `${groupMap.get(it.groupId) || '快速记录'} / ${it.title || '未命名页面'}`,
+          meta: `${(it.content || '').length} 字`,
+        })),
+      };
+    }
+  }
+
+  // Otherwise treat as a plain Markdown ZIP archive (e.g. Obsidian vault or exported folder)
+  const mdPaths = Array.from(entries.keys()).filter((p) => /\.(md|markdown|txt)$/i.test(p) && !/(^|\/)readme\.txt$/i.test(p));
+  if (mdPaths.length === 0) {
+    throw new Error('该 ZIP 中未找到任何 .md / .markdown 文件或 manifest.json 备份索引');
+  }
+  const commonPrefix = stripCommonTopFolder(mdPaths);
+  const files = mdPaths.map((p) => {
+    const rel = commonPrefix && p.startsWith(commonPrefix) ? p.slice(commonPrefix.length) : p;
+    const parts = rel.split('/');
+    const baseName = parts[parts.length - 1];
+    const folder = parts.length > 1 ? parts[0] : '';
+    const content = decodeUtf8Bytes(entries.get(p));
+    return {
+      path: rel,
+      folder,
+      title: stripMdExt(baseName),
+      content,
+      chars: content.length,
+    };
+  });
+  const hasSubfolders = files.some((f) => Boolean(f.folder));
+  return {
+    kind: 'zip-plain',
+    fileName: file.name,
+    files,
+    hasSubfolders,
+  };
+}
+
+async function handleImportFileList(fileList) {
+  const files = Array.from(fileList || []);
+  if (files.length === 0) return;
+
+  els.importError.hidden = true;
+  try {
+    const lowerNames = files.map((f) => f.name.toLowerCase());
+    const hasArchiveOrJson = lowerNames.some((n) => n.endsWith('.zip') || n.endsWith('.json'));
+
+    if (files.length > 1 && hasArchiveOrJson) {
+      throw new Error('一次只能导入单个 .zip / .json 备份包，或多个 .md 文件，请分开选择');
+    }
+
+    if (files.length === 1 && lowerNames[0].endsWith('.zip')) {
+      state.importDraft = await parseZipImportFile(files[0]);
+      renderImportDraftUI();
+      return;
+    }
+
+    if (files.length === 1 && lowerNames[0].endsWith('.json')) {
+      const parsed = JSON.parse(await files[0].text());
+      if (!parsed || (!Array.isArray(parsed.items) && !Array.isArray(parsed.groups))) {
+        throw new Error('JSON 文件缺少有效的 notes / groups 结构');
+      }
+      const ds = normalizeDataset(parsed);
+      const activeGroups = ds.groups.filter((g) => !g.deleted);
+      const activeItems = ds.items.filter((it) => !it.deleted);
+      const groupMap = new Map(activeGroups.map((g) => [g.id, g.name]));
+      state.importDraft = {
+        kind: 'json-backup',
+        fileName: files[0].name,
+        dataset: ds,
+        groupCount: activeGroups.length,
+        noteCount: activeItems.length,
+        previewRows: activeItems.map((it) => ({
+          name: `${groupMap.get(it.groupId) || '快速记录'} / ${it.title || '未命名页面'}`,
+          meta: `${(it.content || '').length} 字`,
+        })),
+      };
+      renderImportDraftUI();
+      return;
+    }
+
+    const mdFiles = [];
+    for (const f of files) {
+      if (!/\.(md|markdown|txt)$/i.test(f.name)) {
+        throw new Error(`不支持的文件格式：${f.name}（仅支持 .md / .markdown / .txt / .zip / .json）`);
+      }
+      const content = await f.text();
+      mdFiles.push({
+        name: f.name,
+        title: stripMdExt(f.name),
+        content,
+        chars: content.length,
+      });
+    }
+    state.importDraft = { kind: 'md-files', files: mdFiles };
+    renderImportDraftUI();
+  } catch (err) {
+    state.importDraft = null;
+    els.importPreviewCard.hidden = true;
+    els.importTargetSection.hidden = true;
+    els.importSubmitBtn.disabled = true;
+    els.importError.textContent = err?.message || '解析导入文件失败';
+    els.importError.hidden = false;
+  }
+}
+
+function resolveChosenTargetGroup() {
+  const destType = getSelectedRadioValue('import-dest-type', 'existing');
+  if (destType === 'new') {
+    const newName = els.importNewProjectInput.value.trim();
+    if (!newName) {
+      throw new Error('请输入新项目名称');
+    }
+    return findOrCreateProjectByName(newName);
+  }
+  const selectedId = els.importProjectSelect.value;
+  return getGroupById(selectedId) || getGroupById(getDefaultTargetGroupId()) || getActiveGroups()[0];
+}
+
+function appendImportedNoteToGroup(groupId, { title, content, icon = DEFAULT_PAGE_ICON, tags = [], pinned = false }) {
+  const now = Date.now();
+  const item = refreshItemContentFields(
+    {
+      id: generateId('note'),
+      groupId,
+      icon: icon || DEFAULT_PAGE_ICON,
+      tags: Array.isArray(tags) ? [...tags] : [],
+      title: title || '未命名导入',
+      content: '',
+      isTodo: false,
+      done: false,
+      pinned: Boolean(pinned),
+      order: getNextTopOrderForGroup(groupId),
+      createdAt: now,
+      updatedAt: now,
+      deleted: false,
+    },
+    content ?? '',
+    now
+  );
+  state.dataset.items.unshift(item);
+  state.collapsedProjects.delete(groupId);
+  return item;
+}
+
+async function runImport() {
+  const draft = state.importDraft;
+  if (!draft || state.importInFlight) return;
+
+  state.importInFlight = true;
+  els.importSubmitBtn.disabled = true;
+  els.importError.hidden = true;
+  try {
+    if (draft.kind === 'md-files') {
+      const targetGroup = resolveChosenTargetGroup();
+      const created = [];
+      for (let i = draft.files.length - 1; i >= 0; i -= 1) {
+        const f = draft.files[i];
+        created.push(appendImportedNoteToGroup(targetGroup.id, { title: f.title, content: f.content }));
+      }
+      const createdIds = created.map((it) => it.id);
+      markLocalChanged({ dirtyBodyIds: createdIds });
+      els.importModal.hidden = true;
+      if (created.length === 1) {
+        navigate({ type: 'page', itemId: created[0].id });
+      } else {
+        navigate({ type: 'project', groupId: targetGroup.id });
+      }
+      showToast(`已导入 ${created.length} 篇笔记到「${targetGroup.name}」`);
+      return;
+    }
+
+    if (draft.kind === 'zip-backup' || draft.kind === 'json-backup') {
+      const strategy = getSelectedRadioValue('import-strategy', 'merge');
+      if (strategy === 'merge') {
+        const { dataset } = mergeDatasets(state.dataset, draft.dataset);
+        state.dataset = dataset;
+        markLocalChanged({ dirtyBodyIds: null });
+        els.importModal.hidden = true;
+        renderAll();
+        showToast(`已按原项目结构合并恢复备份（${draft.noteCount} 篇笔记）`);
+      } else {
+        const targetGroup = resolveChosenTargetGroup();
+        const activeItems = draft.dataset.items.filter((it) => !it.deleted);
+        const createdIds = [];
+        for (let i = activeItems.length - 1; i >= 0; i -= 1) {
+          const src = activeItems[i];
+          const item = appendImportedNoteToGroup(targetGroup.id, {
+            title: src.title || '未命名导入',
+            content: src.content ?? '',
+            icon: src.icon,
+            tags: src.tags,
+            pinned: src.pinned,
+          });
+          createdIds.push(item.id);
+        }
+        markLocalChanged({ dirtyBodyIds: createdIds });
+        els.importModal.hidden = true;
+        navigate({ type: 'project', groupId: targetGroup.id });
+        showToast(`已将 ${createdIds.length} 篇笔记导入到「${targetGroup.name}」`);
+      }
+      return;
+    }
+
+    if (draft.kind === 'zip-plain') {
+      const strategy = draft.hasSubfolders ? getSelectedRadioValue('import-strategy', 'folders') : 'target';
+      const createdIds = [];
+      let firstGroupId = null;
+
+      if (strategy === 'folders') {
+        const defaultGroup = getGroupById(getDefaultTargetGroupId()) || getActiveGroups()[0];
+        for (let i = draft.files.length - 1; i >= 0; i -= 1) {
+          const f = draft.files[i];
+          const group = f.folder ? findOrCreateProjectByName(f.folder) : defaultGroup;
+          if (!firstGroupId) firstGroupId = group.id;
+          const item = appendImportedNoteToGroup(group.id, { title: f.title, content: f.content });
+          createdIds.push(item.id);
+        }
+        markLocalChanged({ dirtyBodyIds: createdIds });
+        els.importModal.hidden = true;
+        if (firstGroupId) navigate({ type: 'project', groupId: firstGroupId });
+        else renderAll();
+        showToast(`已按文件夹归类导入 ${createdIds.length} 篇 Markdown`);
+      } else {
+        const targetGroup = resolveChosenTargetGroup();
+        for (let i = draft.files.length - 1; i >= 0; i -= 1) {
+          const f = draft.files[i];
+          const item = appendImportedNoteToGroup(targetGroup.id, { title: f.title, content: f.content });
+          createdIds.push(item.id);
+        }
+        markLocalChanged({ dirtyBodyIds: createdIds });
+        els.importModal.hidden = true;
+        navigate({ type: 'project', groupId: targetGroup.id });
+        showToast(`已导入 ${createdIds.length} 篇笔记到「${targetGroup.name}」`);
+      }
+    }
+  } catch (err) {
+    els.importError.textContent = err?.message || '导入失败，请检查文件或目标项目';
+    els.importError.hidden = false;
+  } finally {
+    state.importInFlight = false;
+    updateImportDestVisibility();
+  }
 }
 
 function toggleTheme() {
@@ -3941,80 +5020,86 @@ function bindEvents() {
     }
   });
 
-  // Export & Import
-  const ensureCompleteBodiesForExport = async (kindLabel) => {
-    const missing = getActiveItems().filter((it) => it.contentLoaded === false);
-    if (missing.length === 0) return true;
-    if (!isWebDAVReady()) {
-      showToast(
-        `有 ${missing.length} 篇笔记正文尚未缓存到本地，无法生成完整${kindLabel}，请先联网并连接云端后重试`,
-        { duration: 6000 }
-      );
-      return false;
+  // Export MD, Full Backup & Import Modals
+  els.exportMdBtn.addEventListener('click', openExportMdModal);
+  els.closeExportMdBtn.addEventListener('click', closeExportMdModal);
+  els.exportMdCancelBtn.addEventListener('click', closeExportMdModal);
+  els.exportMdModal.addEventListener('click', (e) => {
+    if (e.target === els.exportMdModal) closeExportMdModal();
+  });
+  els.exportMdSelectAll.addEventListener('click', () => {
+    state.exportMdSelection = new Set(getActiveItems().map((it) => it.id));
+    updateExportMdSummaryUI();
+  });
+  els.exportMdSelectNone.addEventListener('click', () => {
+    state.exportMdSelection.clear();
+    updateExportMdSummaryUI();
+  });
+  els.exportMdSelectCurrent.addEventListener('click', () => {
+    if (state.route.type === 'page') {
+      state.exportMdSelection = new Set([state.route.itemId]);
+      updateExportMdSummaryUI();
     }
-    showToast(`正在拉取 ${missing.length} 篇完整正文以生成${kindLabel}…`);
-    const ok = await ensureAllActiveBodiesLoaded();
-    if (!ok) {
-      const stillMissing = getActiveItems().filter((it) => it.contentLoaded === false).length;
-      showToast(
-        `有 ${stillMissing} 篇正文未能拉取，${kindLabel}不完整已取消，请联网后重试`,
-        { duration: 6000 }
-      );
-      return false;
-    }
-    return true;
-  };
+  });
+  for (const radio of document.querySelectorAll('input[name="export-md-mode"]')) {
+    radio.addEventListener('change', updateExportMdSummaryUI);
+  }
+  els.exportMdSubmitBtn.addEventListener('click', runExportMd);
 
-  els.exportMdBtn.addEventListener('click', async () => {
-    if (state.exportInFlight) return;
-    state.exportInFlight = true;
-    els.exportMdBtn.disabled = true;
-    try {
-      const ok = await ensureCompleteBodiesForExport('Markdown 导出');
-      if (!ok) return;
-      const stamp = new Date().toISOString().slice(0, 10);
-      triggerDownload(`webdav-notes-${stamp}.md`, exportDatasetToMarkdown(state.dataset), 'text/markdown;charset=utf-8');
-      showToast('已导出 Markdown');
-    } finally {
-      state.exportInFlight = false;
-      els.exportMdBtn.disabled = false;
+  els.exportJsonBtn.addEventListener('click', openBackupModal);
+  els.closeBackupBtn.addEventListener('click', closeBackupModal);
+  els.backupCancelBtn.addEventListener('click', closeBackupModal);
+  els.backupModal.addEventListener('click', (e) => {
+    if (e.target === els.backupModal) closeBackupModal();
+  });
+  els.backupSubmitBtn.addEventListener('click', runFullBackup);
+
+  els.importJsonBtn.addEventListener('click', openImportModal);
+  els.closeImportBtn.addEventListener('click', closeImportModal);
+  els.importCancelBtn.addEventListener('click', closeImportModal);
+  els.importModal.addEventListener('click', (e) => {
+    if (e.target === els.importModal) closeImportModal();
+  });
+  els.importDropzone.addEventListener('click', (e) => {
+    if (e.target === els.importFileInput) return;
+    els.importFileInput.click();
+  });
+  els.importFileInput.addEventListener('click', (e) => e.stopPropagation());
+  els.importDropzone.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      els.importFileInput.click();
     }
   });
-  els.exportJsonBtn.addEventListener('click', async () => {
-    if (state.exportInFlight) return;
-    state.exportInFlight = true;
-    els.exportJsonBtn.disabled = true;
-    try {
-      const ok = await ensureCompleteBodiesForExport('JSON 备份');
-      if (!ok) return;
-      const stamp = new Date().toISOString().slice(0, 10);
-      triggerDownload(
-        `webdav-notes-backup-${stamp}.json`,
-        JSON.stringify(state.dataset, null, 2),
-        'application/json;charset=utf-8'
-      );
-      showToast('已导出 JSON 备份');
-    } finally {
-      state.exportInFlight = false;
-      els.exportJsonBtn.disabled = false;
+  els.importDropzone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    els.importDropzone.classList.add('is-dragover');
+  });
+  els.importDropzone.addEventListener('dragleave', () => {
+    els.importDropzone.classList.remove('is-dragover');
+  });
+  els.importDropzone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    els.importDropzone.classList.remove('is-dragover');
+    if (e.dataTransfer?.files?.length) {
+      handleImportFileList(e.dataTransfer.files);
     }
   });
-  els.importJsonBtn.addEventListener('click', () => els.importFileInput.click());
-  els.importFileInput.addEventListener('change', async (e) => {
-    const file = e.target.files?.[0];
+  els.importFileInput.addEventListener('change', (e) => {
+    const list = e.target.files;
+    if (list && list.length > 0) handleImportFileList(list);
     e.target.value = '';
-    if (!file) return;
-    try {
-      const parsed = JSON.parse(await file.text());
-      const { dataset } = mergeDatasets(state.dataset, parsed);
-      state.dataset = dataset;
-      markLocalChanged({ dirtyBodyIds: null });
-      renderAll();
-      showToast('已导入并合并备份');
-    } catch {
-      showToast('导入失败：文件不是合法的 JSON 备份');
-    }
   });
+  els.importClearBtn.addEventListener('click', resetImportModalState);
+  for (const radio of document.querySelectorAll('input[name="import-dest-type"]')) {
+    radio.addEventListener('change', () => {
+      updateImportDestVisibility();
+      if (radio.value === 'new' && radio.checked) {
+        els.importNewProjectInput.focus();
+      }
+    });
+  }
+  els.importSubmitBtn.addEventListener('click', runImport);
 
   // Global keyboard shortcuts
   document.addEventListener('keydown', (e) => {
@@ -4040,6 +5125,9 @@ function bindEvents() {
     }
     if (e.key === 'Escape') {
       if (!els.confirmModal.hidden) closeConfirmModal();
+      else if (!els.exportMdModal.hidden) closeExportMdModal();
+      else if (!els.backupModal.hidden) closeBackupModal();
+      else if (!els.importModal.hidden) closeImportModal();
       else if (state.slashOpen) closeSlashMenu();
       else if (!els.switcherModal.hidden) closeSwitcher();
       else if (!els.unlockModal.hidden) closeUnlockModal();
