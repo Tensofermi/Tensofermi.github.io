@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208b';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208c';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -6,17 +6,18 @@ import {
   JIANGUOYUN_BASE_URL,
   NOTES_DIR,
   WebDAVClient,
+  activeNoteFilePath,
   isJianguoyunUrl,
   normalizeBaseUrl,
   normalizeFolder,
   noteFilePath,
   resolveNoteFilePaths,
-} from './dav-client.mjs?v=20261208b';
+} from './dav-client.mjs?v=20261208c';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261208b';
+} from './idb-store.mjs?v=20261208c';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -46,14 +47,14 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261208b';
+} from './sync-store.mjs?v=20261208c';
 import {
   allocateUniqueZipPath,
   createZipBlob,
   decodeUtf8Bytes,
   parseZipArrayBuffer,
   sanitizePathSegment,
-} from './zip-util.mjs?v=20261208b';
+} from './zip-util.mjs?v=20261208c';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -701,9 +702,103 @@ function markLocalChanged({ dirtyBodyIds = [] } = {}) {
   }
 }
 
+const DEFERRED_CLEANUP_MIN_TICKS = 2;
+const DEFERRED_CLEANUP_BATCH_LIMIT = 10;
+
+function normalizePendingCleanupList(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const dedup = new Map();
+  for (const entry of rawList) {
+    const p = typeof entry === 'string' ? entry.trim() : String(entry?.path || '').trim();
+    if (!p || !p.startsWith(`${NOTES_DIR}/`) || !p.endsWith('.md')) continue;
+    const ticks = Number.isFinite(Number(entry?.ticks)) ? Math.max(0, Math.floor(Number(entry.ticks))) : 0;
+    const queuedAt = Number.isFinite(Number(entry?.queuedAt)) ? Number(entry.queuedAt) : Date.now();
+    const prev = dedup.get(p);
+    if (!prev || ticks > prev.ticks) {
+      dedup.set(p, { path: p, queuedAt, ticks });
+    }
+  }
+  return Array.from(dedup.values());
+}
+
 /**
- * Fetch a single note's Markdown body on demand from WebDAV `notes/<id>.md`,
- * cache it into IndexedDB, and refresh the active view if relevant.
+ * Deferred garbage collection for superseded immutable body files:
+ * - Immediate deletion ONLY for `immediateOrphans` (files uploaded during a lost 412 retry
+ *   that were NEVER referenced by any committed `index.json`).
+ * - Superseded old versions (`newlyObsolete`) stay alive for at least `DEFERRED_CLEANUP_MIN_TICKS`
+ *   subsequent unreferenced syncs so concurrent peers holding an older index don't hit 404.
+ * - Liveness is checked strictly against `activeNoteFilePath(it)` (NEVER legacy fallbacks),
+ *   so legacy `notes/<id>.md` files are properly reclaimed once superseded.
+ */
+async function processDeferredCleanup(client, dataset, { newlyObsolete = [], immediateOrphans = [] } = {}) {
+  if (!dataset) return;
+  const activeReferenced = new Set();
+  for (const it of dataset.items || []) {
+    if (it.deleted) continue;
+    const activePath = activeNoteFilePath(it);
+    if (activePath) activeReferenced.add(activePath);
+  }
+
+  const immediateTargets = Array.from(new Set(immediateOrphans || [])).filter(
+    (p) => p && !activeReferenced.has(p)
+  );
+  if (immediateTargets.length > 0) {
+    await runWithConcurrency(immediateTargets, UPLOAD_CONCURRENCY, async (orphanPath) => {
+      try {
+        await client.deleteFile(orphanPath);
+      } catch {}
+    });
+  }
+
+  const queue = normalizePendingCleanupList(state.syncMeta.pendingCleanup);
+  const byPath = new Map();
+  const readyToDelete = [];
+
+  for (const entry of queue) {
+    if (activeReferenced.has(entry.path)) continue;
+    const nextEntry = { ...entry, ticks: entry.ticks + 1 };
+    if (nextEntry.ticks >= DEFERRED_CLEANUP_MIN_TICKS && readyToDelete.length < DEFERRED_CLEANUP_BATCH_LIMIT) {
+      readyToDelete.push(nextEntry);
+    } else {
+      byPath.set(nextEntry.path, nextEntry);
+    }
+  }
+
+  const nowTs = Date.now();
+  for (const rawPath of newlyObsolete || []) {
+    const p = String(rawPath || '').trim();
+    if (!p || activeReferenced.has(p)) continue;
+    if (!byPath.has(p) && !readyToDelete.some((e) => e.path === p)) {
+      byPath.set(p, { path: p, queuedAt: nowTs, ticks: 0 });
+    }
+  }
+
+  if (readyToDelete.length > 0) {
+    await runWithConcurrency(readyToDelete, UPLOAD_CONCURRENCY, async (entry) => {
+      try {
+        await client.deleteFile(entry.path);
+      } catch (err) {
+        // 404 means already deleted; keep in queue on transient network/5xx errors
+        if (err && err.status !== 404) {
+          byPath.set(entry.path, { ...entry, ticks: DEFERRED_CLEANUP_MIN_TICKS - 1 });
+        }
+      }
+    });
+  }
+
+  const nextQueue = Array.from(byPath.values());
+  const prevSerialized = JSON.stringify(queue);
+  const nextSerialized = JSON.stringify(nextQueue);
+  if (prevSerialized !== nextSerialized) {
+    saveSyncMeta({ ...state.syncMeta, pendingCleanup: nextQueue });
+  }
+}
+
+/**
+ * Fetch a single note's Markdown body on demand from WebDAV, strictly hash-verified:
+ * - Rejects stale/mismatched body files instead of marking them loaded (prevents writing old content back).
+ * - On 404 or hash mismatch (e.g. peer updated & cleaned up an older version), automatically refreshes
+ *   `index.json` once and retries with the latest `bodyFile` / `contentHash`.
  */
 async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError = false } = {}) {
   const item = getItemById(itemId);
@@ -718,58 +813,100 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
   state.bodyLoadErrors.delete(itemId);
   const promise = (async () => {
     const client = new WebDAVClient(state.config);
-    const expectedHash = item.contentHash || '';
-    const candidatePaths = resolveNoteFilePaths(item);
     try {
-      let res = { exists: false, text: null, etag: null, lastModified: null };
-      for (const filePath of candidatePaths) {
-        const attempt = await client.readText(filePath);
-        if (attempt.exists) {
-          res = attempt;
+      let matchedText = null;
+      let matchedHash = '';
+      let sawMismatch = false;
+      let mismatchActual = '';
+      let mismatchExpected = '';
+      let currentTarget = item;
+
+      for (let pass = 0; pass < 2; pass += 1) {
+        currentTarget = getItemById(itemId);
+        if (!currentTarget || currentTarget.deleted) return currentTarget;
+        if (!forceRefetch && currentTarget.contentLoaded !== false) return currentTarget;
+
+        const expectedHash = currentTarget.contentHash || '';
+        if (
+          (currentTarget.contentLength || 0) === 0 &&
+          (!expectedHash || expectedHash === EMPTY_CONTENT_HASH)
+        ) {
+          currentTarget.content = '';
+          currentTarget.contentLoaded = true;
+          currentTarget.contentHash = EMPTY_CONTENT_HASH;
+          await saveSingleBodyToStore(currentTarget).catch(() => {});
+          matchedText = '';
+          matchedHash = EMPTY_CONTENT_HASH;
           break;
         }
+
+        const candidatePaths = resolveNoteFilePaths(currentTarget);
+        sawMismatch = false;
+        mismatchActual = '';
+        mismatchExpected = expectedHash;
+
+        for (const filePath of candidatePaths) {
+          const attempt = await client.readText(filePath);
+          if (!attempt.exists) continue;
+          const text = String(attempt.text ?? '');
+          const actualHash = computeContentHash(text);
+          if (!expectedHash || actualHash === expectedHash) {
+            matchedText = text;
+            matchedHash = actualHash;
+            break;
+          }
+          sawMismatch = true;
+          mismatchActual = actualHash;
+        }
+
+        if (matchedText !== null) break;
+
+        // First miss (404 or stale hash): silently pull latest index.json once to heal stale pointer
+        if (pass === 0 && !state.syncInFlight) {
+          const prevHash = currentTarget.contentHash || '';
+          const prevFile = currentTarget.bodyFile || '';
+          try {
+            await syncWithCloud({ silent: true, forcePull: true });
+          } catch {}
+          const refreshed = getItemById(itemId);
+          if (!refreshed || refreshed.deleted || refreshed.contentLoaded !== false) {
+            return refreshed;
+          }
+          if (refreshed.contentHash !== prevHash || (refreshed.bodyFile || '') !== prevFile) {
+            continue;
+          }
+        }
+        break;
       }
+
       const latest = getItemById(itemId);
       if (!latest || latest.deleted) return latest;
-      // Avoid overwriting if user somehow loaded/edited while request was in flight
-      if (!forceRefetch && latest.contentLoaded !== false && latest.contentHash !== expectedHash) {
+      // Avoid overwriting if user loaded/edited while request was in flight
+      if (!forceRefetch && latest.contentLoaded !== false && latest.contentHash !== matchedHash) {
         return latest;
       }
 
-      if (!res.exists) {
-        if ((latest.contentLength || 0) === 0 && (!latest.contentHash || latest.contentHash === EMPTY_CONTENT_HASH)) {
-          latest.content = '';
-          latest.contentLoaded = true;
-          latest.contentHash = EMPTY_CONTENT_HASH;
-          await saveSingleBodyToStore(latest).catch(() => {});
-        } else {
-          throw new Error('云端缺少该笔记正文文件（404）');
-        }
-      } else {
-        const text = String(res.text ?? '');
-        const actualHash = computeContentHash(text);
-        const indexedHash = latest.contentHash || '';
-        const hashMismatch = Boolean(indexedHash && actualHash !== indexedHash);
-        latest.content = text;
-        latest.contentLoaded = true;
-        latest.contentLength = text.length;
-        if (!indexedHash || !hashMismatch) {
-          latest.contentHash = actualHash;
-        } else {
-          const warnKey = `${latest.id}:${indexedHash}:${actualHash}`;
+      if (matchedText === null) {
+        if (sawMismatch) {
+          const warnKey = `${latest.id}:${mismatchExpected}:${mismatchActual}`;
           console.warn(
-            `[webdav-notes] Body hash mismatch for ${latest.id}: index=${indexedHash}, body=${actualHash}`
+            `[webdav-notes] Rejected mismatched body for ${latest.id}: index=${mismatchExpected}, body=${mismatchActual}`
           );
           if (!state.hashMismatchNotified.has(warnKey)) {
             state.hashMismatchNotified.add(warnKey);
-            showToast(
-              `检测到《${latest.title || '未命名'}》云端正文与索引版本不一致（可能多端同时修改），已加载最新文件内容，请核对后重新保存`,
-              { duration: 7500 }
-            );
           }
+          throw new Error(
+            `《${latest.title || '未命名'}》云端正文版本与索引哈希不一致，已拒绝加载旧内容以防覆盖，请点击同步重试`
+          );
         }
-        await saveSingleBodyToStore(latest).catch(() => {});
+        throw new Error('云端缺少该笔记正文文件（404）');
       }
+
+      latest.content = matchedText;
+      latest.contentLoaded = true;
+      latest.contentLength = matchedText.length;
+      latest.contentHash = matchedHash;
+      await saveSingleBodyToStore(latest).catch(() => {});
 
       state.bodyLoadErrors.delete(itemId);
       if (state.route.type === 'page' && state.route.itemId === itemId) {
@@ -783,7 +920,7 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
     } catch (err) {
       const msg = err?.message || '正文加载失败';
       state.bodyLoadErrors.set(itemId, msg);
-      if (!silentError) showToast(msg, { duration: 4200 });
+      if (!silentError) showToast(msg, { duration: 5200 });
       if (state.route.type === 'page' && state.route.itemId === itemId) {
         renderPageView(itemId);
       }
@@ -919,6 +1056,9 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
         );
         if (meta.exists && (sameEtag || sameMod)) {
           saveSyncMeta({ ...state.syncMeta, lastSyncedAt: Date.now() });
+          if (Array.isArray(state.syncMeta.pendingCleanup) && state.syncMeta.pendingCleanup.length > 0) {
+            await processDeferredCleanup(client, state.dataset);
+          }
           if (state.localRevision === startRev) {
             state.syncStatus = 'connected';
           } else {
@@ -989,6 +1129,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
             syncedDataset = merged;
             obsoleteBodyFiles = [];
             saveSyncMeta({
+              ...state.syncMeta,
               layout: SPLIT_LAYOUT_TAG,
               etag: putRes.etag || null,
               lastModified: putRes.lastModified || null,
@@ -1020,6 +1161,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
           syncedDataset = mergeRes.dataset;
           obsoleteBodyFiles = [];
           saveSyncMeta({
+            ...state.syncMeta,
             layout: SPLIT_LAYOUT_TAG,
             etag: remoteIndex.etag || state.syncMeta.etag,
             lastModified: remoteIndex.lastModified || state.syncMeta.lastModified,
@@ -1082,6 +1224,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
           syncedDataset = mergeRes.dataset;
           obsoleteBodyFiles = mergeRes.obsoleteBodyFiles || [];
           saveSyncMeta({
+            ...state.syncMeta,
             layout: SPLIT_LAYOUT_TAG,
             etag: putRes.etag || null,
             lastModified: putRes.lastModified || null,
@@ -1096,25 +1239,17 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
         }
       }
 
-      // Phase 3 (post-commit): best-effort cleanup of superseded old body files & lost-retry orphans
-      if (syncedDataset && (obsoleteBodyFiles.length > 0 || uploadedPathsThisSync.size > 0)) {
-        const activeReferenced = new Set();
-        for (const it of syncedDataset.items) {
-          if (it.deleted) continue;
-          for (const p of resolveNoteFilePaths(it)) activeReferenced.add(p);
-        }
-        const staleFiles = Array.from(new Set([...obsoleteBodyFiles, ...uploadedPathsThisSync])).filter(
-          (p) => p && !activeReferenced.has(p)
-        );
-        if (staleFiles.length > 0) {
-          await runWithConcurrency(staleFiles, UPLOAD_CONCURRENCY, async (oldPath) => {
-            try {
-              await client.deleteFile(oldPath);
-            } catch {
-              // Non-fatal: superseded immutable file does not affect index integrity
-            }
-          });
-        }
+      // Phase 3 (post-commit): immediate cleanup of lost-retry orphan uploads + deferred GC of superseded old files
+      if (
+        syncedDataset &&
+        (obsoleteBodyFiles.length > 0 ||
+          uploadedPathsThisSync.size > 0 ||
+          (Array.isArray(state.syncMeta.pendingCleanup) && state.syncMeta.pendingCleanup.length > 0))
+      ) {
+        await processDeferredCleanup(client, syncedDataset, {
+          newlyObsolete: obsoleteBodyFiles,
+          immediateOrphans: Array.from(uploadedPathsThisSync),
+        });
       }
 
       // Preserve bodies loaded by background warmup or page opens while sync was in flight
@@ -1234,6 +1369,7 @@ function navigate(route, { closeMobile = true } = {}) {
   if (closeMobile) els.workspace.classList.remove('mobile-sidebar-open');
 
   if (route.type === 'page') {
+    state.bodyLoadErrors.delete(route.itemId);
     const item = getItemById(route.itemId);
     if (item) state.collapsedProjects.delete(item.groupId);
   }

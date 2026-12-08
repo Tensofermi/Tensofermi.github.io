@@ -9,6 +9,8 @@ export const DATA_FILENAME = 'data.json';
 export const INDEX_FILENAME = 'index.json';
 export const NOTES_DIR = 'notes';
 
+export const HASH_FILE_PREFIX_LEN = 12;
+
 export function legacyNoteFilePath(noteId) {
   const safeId = String(noteId || '').trim();
   if (!safeId || safeId.includes('/') || safeId.includes('\\') || safeId.includes('..')) {
@@ -24,7 +26,8 @@ export function noteFilePath(noteId, contentHash = '') {
   }
   const cleanHash = String(contentHash || '').trim().toLowerCase();
   if (/^[0-9a-f]{8,}$/.test(cleanHash)) {
-    return `${NOTES_DIR}/${safeId}.${cleanHash.slice(0, 8)}.md`;
+    const prefixLen = cleanHash.length >= HASH_FILE_PREFIX_LEN ? HASH_FILE_PREFIX_LEN : cleanHash.length;
+    return `${NOTES_DIR}/${safeId}.${cleanHash.slice(0, prefixLen)}.md`;
   }
   return `${NOTES_DIR}/${safeId}.md`;
 }
@@ -38,29 +41,45 @@ export function isSafeNoteFilePath(filePath) {
 }
 
 /**
- * Candidate WebDAV paths to read a note body (ordered to avoid redundant 404s):
- * - When `item.bodyFile` is explicitly recorded in index.json (all content-addressed writes):
- *   try `item.bodyFile` first, then fall back to legacy `notes/<id>.md`.
- * - When `item.bodyFile` is absent (pre-existing legacy notes):
- *   try legacy `notes/<id>.md` first (0 wasted 404s on Jianguoyun), then hashed path fallback.
+ * The SINGLE authoritative WebDAV path currently referenced by an active index item.
+ * Used for GC / cleanup liveness checks so legacy `notes/<id>.md` is NOT pinned forever
+ * once a note has migrated to a content-addressed `bodyFile`.
+ */
+export function activeNoteFilePath(item) {
+  if (!item || !item.id) return '';
+  if (isSafeNoteFilePath(item.bodyFile)) {
+    return String(item.bodyFile).trim();
+  }
+  return legacyNoteFilePath(item.id);
+}
+
+/**
+ * Candidate WebDAV paths to read a note body:
+ * - When `item.bodyFile` is explicitly recorded in index.json: ONLY read `item.bodyFile`
+ *   (NEVER fall back to stale legacy `notes/<id>.md`, preventing old body resurrection).
+ * - When `item.bodyFile` is absent (pre-existing legacy notes): try legacy `notes/<id>.md`
+ *   first (0 wasted 404s on Jianguoyun), then content-addressed fallbacks (12-char / 8-char)
+ *   which are still hash-verified by callers.
  */
 export function resolveNoteFilePaths(item) {
   if (!item || !item.id) return [];
+  if (isSafeNoteFilePath(item.bodyFile)) {
+    return [String(item.bodyFile).trim()];
+  }
   const candidates = [];
   const pushUnique = (p) => {
     if (p && !candidates.includes(p)) candidates.push(p);
   };
-  const hasHash = Boolean(item.contentHash && /^[0-9a-f]{8,}$/i.test(String(item.contentHash)));
-  const hashedPath = hasHash ? noteFilePath(item.id, item.contentHash) : '';
+  const cleanHash = String(item.contentHash || '').trim().toLowerCase();
+  const hasHash = /^[0-9a-f]{8,}$/.test(cleanHash);
   const legacyPath = legacyNoteFilePath(item.id);
 
-  if (isSafeNoteFilePath(item.bodyFile)) {
-    pushUnique(item.bodyFile);
-    pushUnique(hashedPath);
-    pushUnique(legacyPath);
-  } else {
-    pushUnique(legacyPath);
-    pushUnique(hashedPath);
+  pushUnique(legacyPath);
+  if (hasHash) {
+    pushUnique(noteFilePath(item.id, cleanHash));
+    if (cleanHash.length >= 8) {
+      pushUnique(`${NOTES_DIR}/${String(item.id).trim()}.${cleanHash.slice(0, 8)}.md`);
+    }
   }
   return candidates;
 }
