@@ -9,6 +9,7 @@ export const SPLIT_LAYOUT_TAG = 'split-v1';
 export const DEFAULT_GROUP_ID = 'inbox';
 export const DEFAULT_PAGE_ICON = '📄';
 export const TOMBSTONE_RETENTION_DAYS = 365;
+export const STARTER_SEED_TS = 1;
 
 // Pure-JS synchronous SHA-256 (FIPS 180-4) so content hashing is identical in browser & Node.
 const SHA256_K = new Uint32Array([
@@ -139,7 +140,264 @@ export function generateId(prefix = 'id') {
   return `${prefix}_${ts}_${rand}`;
 }
 
-export function createStarterDataset(now = Date.now()) {
+export const DEFAULT_WELCOME_CONTENT = [
+  '> 面向 PC 与手机浏览器的**零后端个人知识库**——专注**纯文字 + Markdown + LaTeX 公式 + Mermaid 框图**，直接通过标准 WebDAV 协议保存在你自己的网盘（坚果云 / Nextcloud / Alist 等），本地可离线、数据零锁定、整套代码纯静态可复现。',
+  '',
+  '---',
+  '',
+  '## 一、使用指南',
+  '',
+  '### 1. 连接网盘与安全模式',
+  '',
+  '点击左下角状态栏（**连接 WebDAV · 本地模式**）打开配置弹窗：',
+  '',
+  '| 模式 | 适用场景 | 关键配置 |',
+  '| --- | --- | --- |',
+  '| **坚果云（推荐）** | 国内多端同步 | 服务器填 `https://dav.jianguoyun.com/dav/`，**务必使用后台生成的「第三方应用专用密码」**；因坚果云未开放浏览器 CORS，需填写自部署的 Cloudflare Worker 代理地址（形如 `https://<worker>/dav/`） |',
+  '| **自定义 WebDAV** | Nextcloud / Alist / 自建服务 | 填标准 WebDAV 目录地址；服务端已放行 CORS 时代理留空直连 |',
+  '| **仅本地模式** | 临时草稿 / 离线体验 | 数据存于浏览器 IndexedDB，随时切换 WebDAV 自动合并上云 |',
+  '',
+  '- **书签快捷预填**：支持访问 `...?proxy=https://<worker>/dav/` 自动预填代理地址；首次遇到陌生域名会触发反钓鱼警告并要求手动勾选信任。',
+  '- **本机凭据保存（三选一）**：',
+  '  - **仅本次标签页（默认）**：存入 `sessionStorage`，关闭标签页即销毁。',
+  '  - **加密记住（推荐多日使用）**：用 ≥ 8 位本地口令经 Web Crypto `PBKDF2 (60万次) + AES-GCM-256` 加密存盘，解锁后明文仅驻留当前页面内存。',
+  '  - **免口令记住**：明文存 `localStorage`，仅限完全信任的个人设备，且仅配合可撤销应用密码使用。',
+  '',
+  '### 2. 项目组织、视图与效率快捷键',
+  '',
+  '- **左侧项目空间与页面树**：',
+  '  - 点击项目名进入卡片总览与清单进度；点项目右侧 `+` 新建页面、`✎` 编辑名称/颜色、`×` 删除项目（项目内笔记自动迁入「快速记录」，不会丢失）。',
+  '  - 鼠标或手柄支持**项目排序**、**同项目页面排序**与**跨项目拖拽**（拖到折叠项目行悬停 0.5s 自动展开，松手直入）。',
+  '- **三视图切换**：桌面端支持 **阅读 / 分栏（实时预览） / 编辑**，窄屏手机自动收敛为 **阅读 / 编辑**，顶栏收折为 `⋯` 菜单并支持单行横滑格式条。',
+  '- **高频快捷键与写作增强**：',
+  '',
+  '| 操作 | 触发方式 | 说明 |',
+  '| --- | --- | --- |',
+  '| 全局搜索 / 新建 | `⌘K` / `Ctrl+K` | 按标题、标签、项目名与正文（含云端摘要）秒搜，回车直达或新建 |',
+  '| 立即云同步 | `⌘S` / `Ctrl+S` | 触发增量拉取与提交；平时编辑后 1.8s 自动防抖同步 |',
+  '| 专注模式 | `⌘\\` / `Ctrl+\\` | 折叠/展开左侧导航栏 |',
+  '| 斜杠命令菜单 | 行首输入 `/` | 插入标题、待办、LaTeX 公式块、代码块、Mermaid 图表、计划模板 |',
+  '| 列表与缩进 | `Enter` / `Tab` / `Shift+Tab` | 自动续写 `- [ ]`、无序/有序列表，空行回车自动退出列表 |',
+  '| 交互式待办 | 阅读/分栏直接点复选框 | 自动改写 Markdown 源码并同步；侧栏「全部待办」跨库聚合所有 `- [ ]` |',
+  '',
+  '### 3. 公式（KaTeX）与框图（Mermaid）',
+  '',
+  '- **LaTeX 公式**：自托管 KaTeX `0.19.1`（全字体离线预缓存），支持行内 `$E = mc^2$`、`\\( ... \\)` 与块级 `$$ ... $$`、`\\[ ... \\]` 以及顶层 `align` / `equation` / `gather` 环境。表格切分具备语法感知，单元格内 `$|\\psi\\rangle$`、$\\|x\\|_2$ 不会误拆列；货币 `$10–$20` 与代码块内 `$` 均受保护。',
+  '- **Mermaid 框图**：编写 ```` ```mermaid ```` 代码块时按需懒加载自托管 `mermaid@11.12.2`，支持浅/深色自动重绘、**原始尺寸 / 适应宽度**缩放与**查看源码**切换。因启用严格安全模式（`securityLevel: \'strict\'` + `htmlLabels: false`），画图时注意：',
+  '  - 节点内换行用 `<br/>`（勿用 `\\n`），避免在标签中直接写 `&`、`<`、`>`；',
+  '  - 子图标题保持简短单行（≤ 10 个汉字），连接多阶段流水线优先用 `flowchart TB`，双方案对照可用无跨边 `flowchart LR` + 内部 `direction TB`。',
+  '',
+  '### 4. 导出、完整备份与迁移（左下角三按钮）',
+  '',
+  '| 入口 | 定位 | 行为说明 |',
+  '| --- | --- | --- |',
+  '| **导出 MD** | 按需挑选单篇或若干篇 | 弹窗按项目胶囊筛选 + 搜索 + 勾选（页面内打开仅默认选当前页，不强制全选）；单篇直接下载 `.md`，多篇可打包分文件夹 `.zip` 或合并单 `.md` |',
+  '| **备份** | 整库归档 / 跨工具迁移 | 推荐 `.zip` 完整包（`projects/<项目>/*.md` + `manifest.json` + `README.txt`），解压即可直接拖入 Obsidian，也可原样导回；另兼容单文件 `.json` |',
+  '| **导入** | 迁入外部笔记或恢复备份 | 支持拖放单/多 `.md`、本应用 `.zip`/`.json` 备份（按原结构合并或汇入指定项目）以及外部文件夹 `.zip`（按子目录自动建项目） |',
+  '',
+  '> **完整性守卫**：处于离线状态或有云端正文拉取失败时，导出与备份会主动中止并提示，绝不静默产出缺正文的不完整压缩包。',
+  '',
+  '---',
+  '',
+  '## 二、架构设计与复现蓝图',
+  '',
+  '整套网站遵循 **零后端、零构建、零外部 CDN、单向可控安全边界** 的极简工程原则：全部前端代码均为原生 ES Modules + 纯 CSS，直接托管在静态站点即可运行。',
+  '',
+  '### 1. 系统拓扑与数据流',
+  '',
+  '```mermaid',
+  'flowchart TB',
+  '    subgraph FE["静态前端"]',
+  '        UI["交互与渲染<br/>app.mjs · styles.css<br/>KaTeX 公式 · Mermaid 图"]',
+  '        LOCAL["浏览器本地层<br/>IndexedDB (meta / bodies)<br/>AES-GCM 凭据 · 离线 SW"]',
+  '        UI --- LOCAL',
+  '    end',
+  '',
+  '    subgraph PROXY["无状态代理"]',
+  '        CF["Cloudflare Worker / Nginx<br/>锁目标域名 · Origin 白名单<br/>无日志 · 剥离 401 弹窗头"]',
+  '    end',
+  '',
+  '    subgraph DAV["WebDAV 网盘"]',
+  '        IDX["WebDAVNotes/index.json<br/>项目树 · 元数据 · 墓碑<br/>SHA-256 哈希索引"]',
+  '        FILES["WebDAVNotes/notes/id.md<br/>独立 UTF-8 Markdown 正文"]',
+  '        IDX --- FILES',
+  '    end',
+  '',
+  '    CLI["本地 Node CLI / Agent<br/>复用 dav-client · sync-store<br/>Keychain 凭据直连无 CORS"]',
+  '',
+  '    FE -->|"两阶段写入 · If-Match"| PROXY',
+  '    PROXY -->|"HTTPS Basic Auth"| DAV',
+  '    CLI -->|"直连 WebDAV"| DAV',
+  '```',
+  '',
+  '### 2. 核心模块划分（纯静态目录）',
+  '',
+  '整个应用位于单个静态目录（如 `featured/webdav-notes/`），无需 npm 打包即可直接部署：',
+  '',
+  '| 文件 | 职责 |',
+  '| --- | --- |',
+  '| `index.html` + `theme-init.js` | 页面骨架、严格 CSP（`script-src \'self\'`）、首屏防闪白主题恢复 |',
+  '| `app.mjs` | 状态机、路由视图、同步调度、拖拽排序、快捷键、Mermaid 懒加载与弹窗编排 |',
+  '| `sync-store.mjs` | 数据 Schema（v3）、纯 JS SHA-256、可交换 LWW 合并、词法级 Markdown/LaTeX 渲染器 |',
+  '| `dav-client.mjs` | 零依赖 RFC 4918 WebDAV 客户端（`PROPFIND`/`MKCOL`/`HEAD`/`GET`/`PUT`/`DELETE`、ETag 与错误分类） |',
+  '| `idb-store.mjs` | IndexedDB 分表存储（`meta` 存轻量索引、`bodies` 按 `id` 存正文，突破 5 MB 上限并自动迁移旧库） |',
+  '| `crypto-vault.mjs` | Web Crypto `PBKDF2-SHA256 (600,000 次) + AES-GCM-256` 本地口令加解密 |',
+  '| `zip-util.mjs` | 零依赖标准 PKZIP 编解码（原生 `CompressionStream` DEFLATE + UTF-8 flag + CRC-32 + 防路径穿越/Zip Bomb） |',
+  '| `sw.js` + `manifest.json` | Network-First 离线 Service Worker（预缓存全部核心脚本与 KaTeX 字体，不拦截 `/dav/`）与 PWA 清单 |',
+  '| `vendor/` | 自托管 `katex@0.19.1`（仅 `.woff2`）与按需加载的 `mermaid@11.12.2` |',
+  '| `proxy/` | `cloudflare-worker.js`（线上零成本代理）与 `local-proxy.mjs`（本机 Node 调试代理） |',
+  '',
+  '### 3. v3 分文件存储与同步协议（核心设计）',
+  '',
+  '早期单 JSON（`data.json`）在笔记增长后每次改动都会全量上传并易受浏览器 5 MB `localStorage` 限制，因此系统采用 **v3 分文件架构（`split-v1`）**：',
+  '',
+  '- **云端目录契约**：',
+  '  - `WebDAVNotes/index.json`：仅保存 `groups` 与每篇笔记的轻量元数据（`id`, `groupId`, `title`, `tags`, `pinned`, `order`, `contentHash`, `contentLength`, `taskStats`, `snippet`, `updatedAt`, `deleted`），**不含正文**。',
+  '  - `WebDAVNotes/notes/<id>.md`：每篇活跃笔记的独立 UTF-8 Markdown 原文，用网盘 App 也可直接打开阅读。',
+  '- **两阶段增量同步与防丢字机制**：',
+  '  1. **快路径探测**：无本地脏改动时先发 `HEAD index.json` 比对 `ETag`，一致直接跳过拉取，省坚果云请求配额。',
+  '  2. **先正文、后索引**：合并计算出增量 `bodiesToUpload`（仅改标题/排序/项目时为 0 次正文上传），先并发 `PUT notes/<id>.md`，再携带 `If-Match: <remoteEtag>` 原子提交 `index.json`；遇 `412` 冲突自动重拉合并最多重试 3 次。',
+  '  3. **上传期防覆盖**：维护单调递增 `localRevision`，若上传期间用户继续打字，回写阶段检测到版本号前进会立即与最新本地内存重合并并调度补同步，绝不吞字。',
+  '  4. **确定性合并与防复活**：同一 `id` 按 `updatedAt` LWW 合并，时间戳完全相等时以「删除优先 → 规范化字典序」保证 `merge(A,B) === merge(B,A)`；软删除墓碑保留 365 天防止离线设备复活，24 小时后自动清理云端 `.md` 正文。',
+  '  5. **秒开与按需水合**：新设备首次同步只拉一个轻量 `index.json` 即可渲染完整项目树，点开某篇即时拉取对应 `.md` 落入 IndexedDB，其余笔记在后台低并发静默预热。',
+  '',
+  '### 4. 安全与防呆边界',
+  '',
+  '- **内容安全（XSS 防护）**：整站锁定 `script-src \'self\'; object-src \'none\'`；Markdown 词法解析器先隔离代码块/公式/链接再 HTML 转义；KaTeX 锁定 `trust: false` + `maxExpand: 1000`；Mermaid 锁定 `securityLevel: \'strict\'` + `htmlLabels: false`，渲染出的 SVG 经 `DOMParser` 二次剥离 `<script>`/`<iframe>`/`on*`/非安全 `href` 后才挂载。',
+  '- **代理最小权限**：`cloudflare-worker.js` 硬编码仅转发至 `https://dav.jianguoyun.com`（防 SSRF 开放代理），校验 `Origin` 白名单，仅放行 `/dav/*`，剥离 401 `WWW-Authenticate` 避免浏览器原生弹窗，全程无日志不落盘。',
+  '- **前端完整性与防误操作**：删除页面/项目统一经自定义 `alertdialog`（默认焦点落「取消」，删页保留 5.5 秒撤销）；ZIP 解压严格限制最大条目数（5000）、单文件（25 MiB）与总大小（150 MiB）并过滤 `..` 与 `__MACOSX`。',
+  '',
+  '### 5. 从零复现部署（5 步上手）',
+  '',
+  '1. **托管静态前端**：复制 `featured/webdav-notes/` 目录到任意静态托管（GitHub Pages / Cloudflare Pages / Vercel / 本地 Nginx），保证 HTTPS 访问以启用 Web Crypto 与 Service Worker。',
+  '2. **部署 CORS 代理（仅坚果云等无 CORS 网盘需要）**：在 Cloudflare Workers 新建 Worker，粘贴 `proxy/cloudflare-worker.js`，将 `isAllowedOrigin` 改为你自己的前端域名，上线后得到 `https://<your-worker>/dav/`（国内手机访问建议绑定自定义子域名）。',
+  '3. **开启网盘 WebDAV**：在坚果云网页端「账户信息 → 安全选项 → 第三方应用管理」新建应用并记录**应用专用密码**。',
+  '4. **连接并初始化**：打开你的前端页面 → 点击左下角连接网盘 → 填入邮箱、应用密码、目录名（如 `WebDAVNotes`）与代理地址 → 推荐选「加密记住」设置本地解锁口令，验证后自动建目录并完成首次同步。',
+  '5. **可选 · 接入本地脚本 / CLI**：因为 `dav-client.mjs` 与 `sync-store.mjs` 是前后端同构的纯 ESM 模块，Node.js 可直接 `import` 它们直连坚果云（无浏览器 CORS 限制），配合系统 Keychain 实现命令行检索、批量导入或由 Agent 自动读写知识库。',
+  '',
+  '---',
+  '',
+  '## 三、上手体验清单',
+  '',
+  '- [x] 连接自己的 WebDAV 网盘（或先在本地模式体验）',
+  '- [x] 试试直接点击本行复选框，感受阅读态即时勾选与自动同步',
+  '- [x] 按 `⌘K` / `Ctrl+K` 体验全局秒搜，或在编辑区行首输入 `/` 呼出斜杠命令',
+  '- [x] 试着从左下角打开「导出 MD」或「备份」，导出一个 `.zip` 解压查看目录结构',
+].join('\n');
+
+export function isUntouchedStarterRecord(rec) {
+  if (!rec || typeof rec !== 'object') return false;
+  if (rec.isStarterSeed === true) return true;
+  const ts = Number(rec.updatedAt);
+  return Number.isFinite(ts) && ts <= STARTER_SEED_TS;
+}
+
+const STARTER_GROUP_DEFAULTS = new Map([
+  [DEFAULT_GROUP_ID, '快速记录'],
+  ['work', '工作与研究'],
+  ['life', '日常计划'],
+]);
+
+/**
+ * Detect a legacy unedited starter dataset cached on a device from an older build
+ * (where starter records received `Date.now()` instead of `STARTER_SEED_TS`).
+ * Used only when a device has never synced to cloud before (`lastSyncedAt === 0`).
+ */
+export function isPristineLegacyStarterDataset(dataset) {
+  if (!dataset || !Array.isArray(dataset.groups) || !Array.isArray(dataset.items)) return false;
+  const activeGroups = dataset.groups.filter((g) => !g.deleted);
+  const activeItems = dataset.items.filter((it) => !it.deleted);
+  if (dataset.groups.length !== activeGroups.length || dataset.items.length !== activeItems.length) {
+    return false;
+  }
+  if (activeGroups.length === 0 || activeGroups.length > 3) return false;
+  if (activeItems.length !== 1) return false;
+
+  const welcome = activeItems[0];
+  if (welcome.id !== 'welcome_note' || welcome.groupId !== DEFAULT_GROUP_ID) return false;
+  if ((welcome.title || '') !== '欢迎使用 WebDAV Notes 知识库') return false;
+  if (welcome.updatedAt !== welcome.createdAt) return false;
+
+  const seedTs = welcome.createdAt;
+  for (const g of activeGroups) {
+    if (STARTER_GROUP_DEFAULTS.get(g.id) !== g.name) return false;
+    if (g.updatedAt !== g.createdAt || Math.abs(g.createdAt - seedTs) > 5000) return false;
+  }
+
+  const body = String(welcome.content || '');
+  const isLegacyStarterBody =
+    body.includes('基于 WebDAV（坚果云 / 自建网盘）的多端个人笔记空间') && body.length < 600;
+  const isCurrentStarterBody = body === DEFAULT_WELCOME_CONTENT;
+  return isLegacyStarterBody || isCurrentStarterBody;
+}
+
+export function stripUntouchedStarterRecords(dataset, { stripLegacyPristine = false } = {}) {
+  const groups = Array.isArray(dataset?.groups) ? dataset.groups : [];
+  const items = Array.isArray(dataset?.items) ? dataset.items : [];
+
+  if (stripLegacyPristine && isPristineLegacyStarterDataset(dataset)) {
+    return {
+      groups: [],
+      items: [],
+      strippedGroupIds: groups.map((g) => g.id),
+      strippedItemIds: items.map((it) => it.id),
+    };
+  }
+
+  const keptGroups = [];
+  const strippedGroupIds = [];
+  for (const g of groups) {
+    if (isUntouchedStarterRecord(g)) strippedGroupIds.push(g.id);
+    else keptGroups.push(g);
+  }
+
+  const keptItems = [];
+  const strippedItemIds = [];
+  for (const it of items) {
+    if (isUntouchedStarterRecord(it)) strippedItemIds.push(it.id);
+    else keptItems.push(it);
+  }
+
+  return {
+    groups: keptGroups,
+    items: keptItems,
+    strippedGroupIds,
+    strippedItemIds,
+  };
+}
+
+/**
+ * Promote untouched starter seed records into real timestamped records
+ * ONLY when initializing a brand-new empty cloud WebDAV folder.
+ */
+export function materializeStarterRecords(dataset, now = Date.now()) {
+  const ts = Math.max(Date.now(), Number(now) || Date.now());
+  return {
+    version: SCHEMA_VERSION,
+    groups: (dataset.groups || []).map((g) => {
+      if (!isUntouchedStarterRecord(g)) return g;
+      const { isStarterSeed: _omit, ...rest } = g;
+      return {
+        ...rest,
+        createdAt: ts,
+        updatedAt: ts,
+      };
+    }),
+    items: (dataset.items || []).map((it) => {
+      if (!isUntouchedStarterRecord(it)) return it;
+      const { isStarterSeed: _omit, ...rest } = it;
+      return {
+        ...rest,
+        createdAt: ts,
+        updatedAt: ts,
+        contentUpdatedAt: ts,
+      };
+    }),
+  };
+}
+
+export function createStarterDataset(now = STARTER_SEED_TS) {
+  const seedFlag = Number(now) <= STARTER_SEED_TS ? { isStarterSeed: true } : {};
   const defaultGroups = [
     {
       id: DEFAULT_GROUP_ID,
@@ -149,6 +407,7 @@ export function createStarterDataset(now = Date.now()) {
       createdAt: now,
       updatedAt: now,
       deleted: false,
+      ...seedFlag,
     },
     {
       id: 'work',
@@ -158,6 +417,7 @@ export function createStarterDataset(now = Date.now()) {
       createdAt: now,
       updatedAt: now,
       deleted: false,
+      ...seedFlag,
     },
     {
       id: 'life',
@@ -167,18 +427,9 @@ export function createStarterDataset(now = Date.now()) {
       createdAt: now,
       updatedAt: now,
       deleted: false,
+      ...seedFlag,
     },
   ];
-
-  const defaultContent = [
-    '> 基于 WebDAV（坚果云 / 自建网盘）的多端个人笔记空间，支持 PC 与手机浏览器实时同步。',
-    '',
-    '## 快速上手',
-    '- [x] 点击左下角连接你的 WebDAV 网盘（推荐使用应用专用密码）',
-    '- [ ] 左侧按项目建立文件夹，点击项目名查看卡片总览，点击 `+` 新建页面',
-    '- [ ] 在阅读模式下**直接点击复选框**即可勾选待办，自动写回 Markdown 并同步',
-    '- [ ] 写作时输入 `/` 呼出斜杠命令菜单，使用快速搜索跳转任意页面',
-  ].join('\n');
 
   const defaultItems = [
     sanitizeItem(
@@ -186,15 +437,16 @@ export function createStarterDataset(now = Date.now()) {
         id: 'welcome_note',
         groupId: DEFAULT_GROUP_ID,
         icon: '✨',
-        tags: ['指南'],
+        tags: ['指南', '架构'],
         title: '欢迎使用 WebDAV Notes 知识库',
-        content: defaultContent,
+        content: DEFAULT_WELCOME_CONTENT,
         isTodo: false,
         done: false,
         pinned: true,
         createdAt: now,
         updatedAt: now,
         deleted: false,
+        ...seedFlag,
       },
       now
     ),
@@ -229,7 +481,7 @@ function sanitizeGroup(raw, fallbackTime = Date.now(), index = 0) {
   if (!raw || typeof raw !== 'object' || !raw.id) return null;
   const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : fallbackTime;
   const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt;
-  return {
+  const out = {
     id: String(raw.id),
     name: String(raw.name || '未命名项目').slice(0, 60),
     color:
@@ -241,6 +493,8 @@ function sanitizeGroup(raw, fallbackTime = Date.now(), index = 0) {
     updatedAt,
     deleted: Boolean(raw.deleted),
   };
+  if (raw.isStarterSeed === true) out.isStarterSeed = true;
+  return out;
 }
 
 function sanitizeTags(rawTags) {
@@ -314,7 +568,7 @@ function sanitizeItem(raw, fallbackTime = Date.now(), { isIndexOnly = false } = 
     const contentUpdatedAt = Number.isFinite(Number(raw.contentUpdatedAt))
       ? Number(raw.contentUpdatedAt)
       : updatedAt;
-    return {
+    const out = {
       id: String(raw.id),
       groupId: String(raw.groupId || DEFAULT_GROUP_ID),
       icon,
@@ -336,6 +590,8 @@ function sanitizeItem(raw, fallbackTime = Date.now(), { isIndexOnly = false } = 
       updatedAt,
       deleted,
     };
+    if (raw.isStarterSeed === true) out.isStarterSeed = true;
+    return out;
   }
 
   const contentHash = typeof raw.contentHash === 'string' ? raw.contentHash.slice(0, 64) : '';
@@ -348,7 +604,7 @@ function sanitizeItem(raw, fallbackTime = Date.now(), { isIndexOnly = false } = 
   const isEmptyKnown =
     deleted || (contentLength === 0 && (!contentHash || contentHash === EMPTY_CONTENT_HASH));
 
-  return {
+  const out = {
     id: String(raw.id),
     groupId: String(raw.groupId || DEFAULT_GROUP_ID),
     icon,
@@ -370,9 +626,11 @@ function sanitizeItem(raw, fallbackTime = Date.now(), { isIndexOnly = false } = 
     updatedAt,
     deleted,
   };
+  if (raw.isStarterSeed === true) out.isStarterSeed = true;
+  return out;
 }
 
-export function toIndexItemRecord(item) {
+export function toIndexItemRecord(item, { preserveStarterSeed = false } = {}) {
   const isLoaded = item.contentLoaded !== false;
   const deleted = Boolean(item.deleted);
   const contentHash =
@@ -398,7 +656,7 @@ export function toIndexItemRecord(item) {
       ? computePlainSnippet(item.content ?? '')
       : String(item.snippet ?? '').slice(0, 180);
 
-  return {
+  const out = {
     id: String(item.id),
     groupId: String(item.groupId || DEFAULT_GROUP_ID),
     icon: item.icon || '',
@@ -420,6 +678,10 @@ export function toIndexItemRecord(item) {
     updatedAt: item.updatedAt,
     deleted,
   };
+  if (preserveStarterSeed && item.isStarterSeed === true) {
+    out.isStarterSeed = true;
+  }
+  return out;
 }
 
 export function compareGroupItems(a, b) {
@@ -475,13 +737,20 @@ export function normalizeDataset(raw, now = Date.now(), { isIndexOnly = false } 
   };
 }
 
-export function buildSplitIndex(dataset, now = Date.now()) {
+export function buildSplitIndex(dataset, now = Date.now(), { preserveStarterSeed = false } = {}) {
   const pruned = pruneOldTombstones(normalizeDataset(dataset, now), now);
+  const groups = preserveStarterSeed
+    ? pruned.groups
+    : pruned.groups.map((g) => {
+        if (!g.isStarterSeed) return g;
+        const { isStarterSeed: _omit, ...rest } = g;
+        return rest;
+      });
   return {
     version: SCHEMA_VERSION,
     layout: SPLIT_LAYOUT_TAG,
-    groups: pruned.groups,
-    items: pruned.items.map(toIndexItemRecord),
+    groups,
+    items: pruned.items.map((it) => toIndexItemRecord(it, { preserveStarterSeed })),
   };
 }
 
@@ -639,19 +908,25 @@ function mergeItemRecords(localList, remoteList) {
   };
 }
 
-export function mergeDatasets(localRaw, remoteRaw, now = Date.now()) {
+export function mergeDatasets(localRaw, remoteRaw, now = Date.now(), { stripLegacyStarter = false } = {}) {
   const local = normalizeDataset(localRaw, now);
   if (!remoteRaw) {
     return {
       dataset: local,
       changedFromLocal: false,
       changedFromRemote: true,
+      strippedStarterItemIds: [],
     };
   }
   const remote = normalizeDataset(remoteRaw, now);
+  const hasRemoteData = remote.groups.length > 0 || remote.items.length > 0;
+  const stripped = hasRemoteData
+    ? stripUntouchedStarterRecords(local, { stripLegacyPristine: stripLegacyStarter })
+    : { groups: local.groups, items: local.items, strippedGroupIds: [], strippedItemIds: [] };
+  const strippedAny = stripped.strippedGroupIds.length > 0 || stripped.strippedItemIds.length > 0;
 
-  const groupMerge = mergeRecords(local.groups, remote.groups);
-  const itemMerge = mergeItemRecords(local.items, remote.items);
+  const groupMerge = mergeRecords(stripped.groups, remote.groups);
+  const itemMerge = mergeItemRecords(stripped.items, remote.items);
 
   groupMerge.merged.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt || a.id.localeCompare(b.id));
   itemMerge.merged.sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
@@ -675,8 +950,9 @@ export function mergeDatasets(localRaw, remoteRaw, now = Date.now()) {
       groups: groupMerge.merged,
       items: itemMerge.merged,
     },
-    changedFromLocal: groupMerge.changedFromLocal || itemMerge.changedFromLocal || repairedOrphan,
+    changedFromLocal: groupMerge.changedFromLocal || itemMerge.changedFromLocal || repairedOrphan || strippedAny,
     changedFromRemote: groupMerge.changedFromRemote || itemMerge.changedFromRemote || repairedOrphan,
+    strippedStarterItemIds: stripped.strippedItemIds,
   };
 }
 
@@ -684,8 +960,15 @@ export function mergeDatasets(localRaw, remoteRaw, now = Date.now()) {
  * Merge local full/partial dataset against remote split-file `index.json`.
  * Commutative tie-breaking operates strictly on canonical index records (without body text),
  * and produces exact incremental lists: `bodiesToUpload`, `bodiesToDownload`, `bodiesToDelete`.
+ * Untouched local starter seeds are automatically stripped whenever remote already has data,
+ * so logging in on a fresh device NEVER overwrites cloud notes or resurrects default folders.
  */
-export function mergeSplitDatasets(localRaw, remoteIndexRaw, now = Date.now()) {
+export function mergeSplitDatasets(
+  localRaw,
+  remoteIndexRaw,
+  now = Date.now(),
+  { stripLegacyStarter = false } = {}
+) {
   const local = normalizeDataset(localRaw, now);
   if (!remoteIndexRaw) {
     const pruned = pruneOldTombstones(local, now);
@@ -701,20 +984,27 @@ export function mergeSplitDatasets(localRaw, remoteIndexRaw, now = Date.now()) {
       bodiesToUpload,
       bodiesToDownload: [],
       bodiesToDelete,
+      strippedStarterItemIds: [],
     };
   }
 
   const remote = normalizeDataset(remoteIndexRaw, now, { isIndexOnly: true });
-  const groupMerge = mergeRecords(local.groups, remote.groups);
+  const hasRemoteData = remote.groups.length > 0 || remote.items.length > 0;
+  const stripped = hasRemoteData
+    ? stripUntouchedStarterRecords(local, { stripLegacyPristine: stripLegacyStarter })
+    : { groups: local.groups, items: local.items, strippedGroupIds: [], strippedItemIds: [] };
+  const strippedAny = stripped.strippedGroupIds.length > 0 || stripped.strippedItemIds.length > 0;
 
-  const localMap = new Map(local.items.map((it) => [it.id, it]));
+  const groupMerge = mergeRecords(stripped.groups, remote.groups);
+
+  const localMap = new Map(stripped.items.map((it) => [it.id, it]));
   const remoteMap = new Map(remote.items.map((it) => [it.id, it]));
   const allIds = new Set([...localMap.keys(), ...remoteMap.keys()]);
 
   const mergedItems = [];
   const bodiesToUpload = [];
   const bodiesToDownload = [];
-  let changedFromLocal = groupMerge.changedFromLocal;
+  let changedFromLocal = groupMerge.changedFromLocal || strippedAny;
   let changedFromRemote = groupMerge.changedFromRemote;
 
   for (const id of allIds) {
@@ -821,6 +1111,7 @@ export function mergeSplitDatasets(localRaw, remoteIndexRaw, now = Date.now()) {
     bodiesToUpload,
     bodiesToDownload,
     bodiesToDelete,
+    strippedStarterItemIds: stripped.strippedItemIds,
   };
 }
 
