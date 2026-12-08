@@ -949,9 +949,22 @@ function mergeItemRecords(localList, remoteList) {
   };
 }
 
-export function mergeDatasets(localRaw, remoteRaw, now = Date.now(), { stripLegacyStarter = false } = {}) {
+export function mergeDatasets(
+  localRaw,
+  remoteRaw,
+  now = Date.now(),
+  { stripLegacyStarter = false, materializeStarterOnEmptyRemote = false } = {}
+) {
   const local = normalizeDataset(localRaw, now);
   if (!hasRawRemoteRecords(remoteRaw)) {
+    if (!materializeStarterOnEmptyRemote) {
+      return {
+        dataset: local,
+        changedFromLocal: false,
+        changedFromRemote: true,
+        strippedStarterItemIds: [],
+      };
+    }
     const hadStarter =
       local.groups.some((g) => isUntouchedStarterRecord(g)) ||
       local.items.some((it) => isUntouchedStarterRecord(it));

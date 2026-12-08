@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208c';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208d';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -12,12 +12,12 @@ import {
   normalizeFolder,
   noteFilePath,
   resolveNoteFilePaths,
-} from './dav-client.mjs?v=20261208c';
+} from './dav-client.mjs?v=20261208d';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261208c';
+} from './idb-store.mjs?v=20261208d';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -47,14 +47,14 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261208c';
+} from './sync-store.mjs?v=20261208d';
 import {
   allocateUniqueZipPath,
   createZipBlob,
   decodeUtf8Bytes,
   parseZipArrayBuffer,
   sanitizePathSegment,
-} from './zip-util.mjs?v=20261208c';
+} from './zip-util.mjs?v=20261208d';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -191,6 +191,9 @@ const state = {
   syncInFlight: null,
   bodyLoadPromises: new Map(),
   bodyLoadErrors: new Map(),
+  bodyLoadBackoff: new Map(), // `${id}:${hash}:${bodyFile}` -> { failedAt, reason }
+  bodyMismatchRecovery: new Map(), // id -> { filePath, text, actualHash, expectedHash, capturedAt }
+  lastBodyMissRefreshAt: 0,
   hashMismatchNotified: new Set(),
   warmupActiveCount: 0,
   exportInFlight: false,
@@ -703,7 +706,63 @@ function markLocalChanged({ dirtyBodyIds = [] } = {}) {
 }
 
 const DEFERRED_CLEANUP_MIN_TICKS = 2;
+const DEFERRED_CLEANUP_MIN_AGE_MS = 10 * 60 * 1000;
 const DEFERRED_CLEANUP_BATCH_LIMIT = 10;
+const BODY_MISS_REFRESH_COOLDOWN_MS = 60 * 1000;
+const BODY_LOAD_BACKOFF_MS = 5 * 60 * 1000;
+
+function bodyFailureKey(item) {
+  return `${item?.id || ''}:${item?.contentHash || ''}:${item?.bodyFile || ''}`;
+}
+
+function isBodyLoadBackedOff(item, nowTs = Date.now()) {
+  const entry = state.bodyLoadBackoff.get(bodyFailureKey(item));
+  if (!entry) return false;
+  if (nowTs - entry.failedAt >= BODY_LOAD_BACKOFF_MS) {
+    state.bodyLoadBackoff.delete(bodyFailureKey(item));
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Throttled, HEAD-gated index refresh when a body fetch encounters 404 or hash mismatch:
+ * - Prevents N missing/corrupted notes from triggering N full syncs during warmup (protecting Jianguoyun quota).
+ * - First probes `HEAD index.json`: if ETag / Last-Modified is unchanged, skips full sync completely.
+ */
+async function maybeRefreshIndexOnBodyMiss(client, { interactive = false } = {}) {
+  if (state.syncInFlight) return false;
+  const nowTs = Date.now();
+  if (!interactive && nowTs - state.lastBodyMissRefreshAt < BODY_MISS_REFRESH_COOLDOWN_MS) {
+    return false;
+  }
+
+  state.lastBodyMissRefreshAt = nowTs;
+  try {
+    if (state.syncMeta.layout === SPLIT_LAYOUT_TAG && (state.syncMeta.etag || state.syncMeta.lastModified)) {
+      const meta = await client.headFile(INDEX_FILENAME);
+      const sameEtag = Boolean(meta.etag && state.syncMeta.etag && meta.etag === state.syncMeta.etag);
+      const sameMod = Boolean(
+        !meta.etag &&
+          meta.lastModified &&
+          state.syncMeta.lastModified &&
+          meta.lastModified === state.syncMeta.lastModified
+      );
+      if (meta.exists && (sameEtag || sameMod)) {
+        return false;
+      }
+    }
+  } catch {
+    return false;
+  }
+
+  try {
+    await syncWithCloud({ silent: true, forcePull: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function normalizePendingCleanupList(rawList) {
   if (!Array.isArray(rawList)) return [];
@@ -725,8 +784,9 @@ function normalizePendingCleanupList(rawList) {
  * Deferred garbage collection for superseded immutable body files:
  * - Immediate deletion ONLY for `immediateOrphans` (files uploaded during a lost 412 retry
  *   that were NEVER referenced by any committed `index.json`).
- * - Superseded old versions (`newlyObsolete`) stay alive for at least `DEFERRED_CLEANUP_MIN_TICKS`
- *   subsequent unreferenced syncs so concurrent peers holding an older index don't hit 404.
+ * - Superseded old versions (`newlyObsolete`) stay alive for BOTH at least `DEFERRED_CLEANUP_MIN_TICKS`
+ *   subsequent unreferenced syncs AND `DEFERRED_CLEANUP_MIN_AGE_MS` (10 min), so rapid typing autosyncs
+ *   never prematurely delete files still referenced by concurrent peers.
  * - Liveness is checked strictly against `activeNoteFilePath(it)` (NEVER legacy fallbacks),
  *   so legacy `notes/<id>.md` files are properly reclaimed once superseded.
  */
@@ -753,18 +813,23 @@ async function processDeferredCleanup(client, dataset, { newlyObsolete = [], imm
   const queue = normalizePendingCleanupList(state.syncMeta.pendingCleanup);
   const byPath = new Map();
   const readyToDelete = [];
+  const nowTs = Date.now();
 
   for (const entry of queue) {
     if (activeReferenced.has(entry.path)) continue;
     const nextEntry = { ...entry, ticks: entry.ticks + 1 };
-    if (nextEntry.ticks >= DEFERRED_CLEANUP_MIN_TICKS && readyToDelete.length < DEFERRED_CLEANUP_BATCH_LIMIT) {
+    const ageMs = nowTs - nextEntry.queuedAt;
+    if (
+      nextEntry.ticks >= DEFERRED_CLEANUP_MIN_TICKS &&
+      ageMs >= DEFERRED_CLEANUP_MIN_AGE_MS &&
+      readyToDelete.length < DEFERRED_CLEANUP_BATCH_LIMIT
+    ) {
       readyToDelete.push(nextEntry);
     } else {
       byPath.set(nextEntry.path, nextEntry);
     }
   }
 
-  const nowTs = Date.now();
   for (const rawPath of newlyObsolete || []) {
     const p = String(rawPath || '').trim();
     if (!p || activeReferenced.has(p)) continue;
@@ -795,16 +860,60 @@ async function processDeferredCleanup(client, dataset, { newlyObsolete = [], imm
 }
 
 /**
+ * Safe escape hatch for legacy notes whose cloud body hash disagrees with index.json:
+ * creates a brand-new "(冲突副本)" note with the actual cloud body without overwriting the original record.
+ */
+function openMismatchAsConflictCopy(itemId) {
+  const original = getItemById(itemId);
+  const recovery = state.bodyMismatchRecovery.get(itemId);
+  if (!original || !recovery || typeof recovery.text !== 'string') {
+    showToast('当前没有可恢复的冲突正文缓存，请先点击「重新加载正文」', { duration: 4000 });
+    return;
+  }
+  const now = Date.now();
+  const baseTitle = (original.title || '无标题页面').replace(/（冲突副本）$/, '');
+  const copyTitle = `${baseTitle}（冲突副本）`.slice(0, 200);
+  const copyItem = refreshItemContentFields(
+    {
+      id: generateId('note'),
+      groupId: original.groupId,
+      icon: original.icon || '',
+      tags: Array.isArray(original.tags) ? [...original.tags] : [],
+      title: copyTitle,
+      isTodo: false,
+      done: false,
+      pinned: false,
+      order: getNextTopOrderForGroup(original.groupId),
+      createdAt: now,
+      updatedAt: now,
+      deleted: false,
+    },
+    recovery.text,
+    now
+  );
+  state.dataset.items.unshift(copyItem);
+  markLocalChanged({ dirtyBodyIds: [copyItem.id] });
+  navigate({ type: 'page', itemId: copyItem.id });
+  showToast(`已将云端正文另存为「${copyTitle}」，原记录未改动`, { duration: 4800 });
+}
+
+/**
  * Fetch a single note's Markdown body on demand from WebDAV, strictly hash-verified:
- * - Rejects stale/mismatched body files instead of marking them loaded (prevents writing old content back).
- * - On 404 or hash mismatch (e.g. peer updated & cleaned up an older version), automatically refreshes
- *   `index.json` once and retries with the latest `bodyFile` / `contentHash`.
+ * - Rejects stale/mismatched body files instead of marking them loaded (prevents writing old content back),
+ *   while caching the mismatched text in memory so the user can inspect it safely as a conflict copy.
+ * - On 404 or hash mismatch, probes `HEAD index.json` (throttled globally) and refreshes index once
+ *   ONLY if the remote index actually changed.
+ * - Records failed `(id, hash, bodyFile)` keys in a short backoff map so background warmup never loops.
  */
 async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError = false } = {}) {
   const item = getItemById(itemId);
   if (!item || item.deleted) return item;
   if (!forceRefetch && item.contentLoaded !== false) return item;
   if (!isWebDAVReady()) return item;
+
+  if (silentError && !forceRefetch && isBodyLoadBackedOff(item)) {
+    return item;
+  }
 
   if (!forceRefetch && state.bodyLoadPromises.has(itemId)) {
     return state.bodyLoadPromises.get(itemId);
@@ -819,6 +928,7 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
       let sawMismatch = false;
       let mismatchActual = '';
       let mismatchExpected = '';
+      let mismatchSample = null;
       let currentTarget = item;
 
       for (let pass = 0; pass < 2; pass += 1) {
@@ -844,6 +954,7 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
         sawMismatch = false;
         mismatchActual = '';
         mismatchExpected = expectedHash;
+        mismatchSample = null;
 
         for (const filePath of candidatePaths) {
           const attempt = await client.readText(filePath);
@@ -857,17 +968,21 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
           }
           sawMismatch = true;
           mismatchActual = actualHash;
+          if (!mismatchSample) {
+            mismatchSample = { filePath, text, actualHash, expectedHash, capturedAt: Date.now() };
+          }
         }
 
         if (matchedText !== null) break;
 
-        // First miss (404 or stale hash): silently pull latest index.json once to heal stale pointer
-        if (pass === 0 && !state.syncInFlight) {
+        // First miss (404 or stale hash): HEAD-gated & throttled index refresh before retrying once
+        if (pass === 0) {
           const prevHash = currentTarget.contentHash || '';
           const prevFile = currentTarget.bodyFile || '';
-          try {
-            await syncWithCloud({ silent: true, forcePull: true });
-          } catch {}
+          const refreshedRemote = await maybeRefreshIndexOnBodyMiss(client, {
+            interactive: !silentError || forceRefetch,
+          });
+          if (!refreshedRemote) break;
           const refreshed = getItemById(itemId);
           if (!refreshed || refreshed.deleted || refreshed.contentLoaded !== false) {
             return refreshed;
@@ -887,7 +1002,14 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
       }
 
       if (matchedText === null) {
+        state.bodyLoadBackoff.set(bodyFailureKey(latest), {
+          failedAt: Date.now(),
+          reason: sawMismatch ? 'hash_mismatch' : 'not_found',
+        });
         if (sawMismatch) {
+          if (mismatchSample) {
+            state.bodyMismatchRecovery.set(latest.id, mismatchSample);
+          }
           const warnKey = `${latest.id}:${mismatchExpected}:${mismatchActual}`;
           console.warn(
             `[webdav-notes] Rejected mismatched body for ${latest.id}: index=${mismatchExpected}, body=${mismatchActual}`
@@ -896,9 +1018,10 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
             state.hashMismatchNotified.add(warnKey);
           }
           throw new Error(
-            `《${latest.title || '未命名'}》云端正文版本与索引哈希不一致，已拒绝加载旧内容以防覆盖，请点击同步重试`
+            `《${latest.title || '未命名'}》云端正文版本与索引哈希不一致，已拒绝加载旧内容以防覆盖（可点击下方「以冲突副本打开云端正文」安全查看）`
           );
         }
+        state.bodyMismatchRecovery.delete(latest.id);
         throw new Error('云端缺少该笔记正文文件（404）');
       }
 
@@ -906,6 +1029,8 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
       latest.contentLoaded = true;
       latest.contentLength = matchedText.length;
       latest.contentHash = matchedHash;
+      state.bodyLoadBackoff.delete(bodyFailureKey(latest));
+      state.bodyMismatchRecovery.delete(latest.id);
       await saveSingleBodyToStore(latest).catch(() => {});
 
       state.bodyLoadErrors.delete(itemId);
@@ -943,8 +1068,9 @@ async function warmUpUnloadedBodies({ priorityIds = [], waitAll = false } = {}) 
   if (state.warmupActiveCount > 0 && !waitAll) return;
 
   const prioritySet = new Set(priorityIds);
+  const nowTs = Date.now();
   const candidates = getActiveItems()
-    .filter((it) => it.contentLoaded === false)
+    .filter((it) => it.contentLoaded === false && !isBodyLoadBackedOff(it, nowTs))
     .sort((a, b) => {
       const pa = prioritySet.has(a.id) ? 0 : 1;
       const pb = prioritySet.has(b.id) ? 0 : 1;
@@ -1094,6 +1220,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
           if (legacyRemote.exists && legacyRemote.data) {
             const legacyMerge = mergeDatasets(localSnapshot, legacyRemote.data, Date.now(), {
               stripLegacyStarter: isFirstEverCloudSync,
+              materializeStarterOnEmptyRemote: true,
             });
             merged = pruneOldTombstones(legacyMerge.dataset);
             strippedStarterIds = legacyMerge.strippedStarterItemIds || [];
@@ -3528,6 +3655,12 @@ function renderPageView(itemId) {
       const msg = document.createElement('p');
       msg.className = 'body-loading-err';
       msg.textContent = `正文加载失败：${loadErr}`;
+      const actions = document.createElement('div');
+      actions.className = 'body-loading-actions';
+      actions.style.display = 'flex';
+      actions.style.flexWrap = 'wrap';
+      actions.style.gap = '10px';
+      actions.style.justifyContent = 'center';
       const retryBtn = document.createElement('button');
       retryBtn.type = 'button';
       retryBtn.className = 'secondary-btn';
@@ -3536,7 +3669,18 @@ function renderPageView(itemId) {
         ensureItemBodyLoaded(item.id, { forceRefetch: true });
         renderPageView(item.id);
       });
-      loadingBox.append(msg, retryBtn);
+      actions.appendChild(retryBtn);
+      if (state.bodyMismatchRecovery.has(item.id)) {
+        const recoverBtn = document.createElement('button');
+        recoverBtn.type = 'button';
+        recoverBtn.className = 'primary-btn';
+        recoverBtn.textContent = '以冲突副本打开云端正文';
+        recoverBtn.addEventListener('click', () => {
+          openMismatchAsConflictCopy(item.id);
+        });
+        actions.appendChild(recoverBtn);
+      }
+      loadingBox.append(msg, actions);
     } else if (!isWebDAVReady()) {
       const msg = document.createElement('p');
       msg.textContent = '该页面正文尚未缓存到本地，请先连接或解锁 WebDAV 网盘以加载。';
@@ -5100,6 +5244,11 @@ async function runImport() {
     }
 
     if (draft.kind === 'zip-backup' || draft.kind === 'json-backup') {
+      const activeImportItems = (draft.dataset?.items || []).filter((it) => !it.deleted);
+      const activeImportGroups = (draft.dataset?.groups || []).filter((g) => !g.deleted);
+      if (activeImportItems.length === 0 && activeImportGroups.length === 0) {
+        throw new Error('该备份文件中不包含可导入的笔记或项目');
+      }
       const strategy = getSelectedRadioValue('import-strategy', 'merge');
       if (strategy === 'merge') {
         const { dataset } = mergeDatasets(state.dataset, draft.dataset);
