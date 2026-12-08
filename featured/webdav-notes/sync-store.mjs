@@ -303,12 +303,15 @@ export function sanitizeBodyFilePath(rawPath) {
   return rel && !rel.includes('/') ? s : '';
 }
 
+const HASH_FILE_PREFIX_LEN = 12;
+
 export function buildContentBodyFile(noteId, contentHash) {
   const safeId = String(noteId || '').trim();
   if (!safeId || safeId.includes('/') || safeId.includes('\\') || safeId.includes('..')) return '';
   const cleanHash = String(contentHash || '').trim().toLowerCase();
   if (/^[0-9a-f]{8,}$/.test(cleanHash)) {
-    return `notes/${safeId}.${cleanHash.slice(0, 8)}.md`;
+    const prefixLen = cleanHash.length >= HASH_FILE_PREFIX_LEN ? HASH_FILE_PREFIX_LEN : cleanHash.length;
+    return `notes/${safeId}.${cleanHash.slice(0, prefixLen)}.md`;
   }
   return `notes/${safeId}.md`;
 }
@@ -949,9 +952,13 @@ function mergeItemRecords(localList, remoteList) {
 export function mergeDatasets(localRaw, remoteRaw, now = Date.now(), { stripLegacyStarter = false } = {}) {
   const local = normalizeDataset(localRaw, now);
   if (!hasRawRemoteRecords(remoteRaw)) {
+    const hadStarter =
+      local.groups.some((g) => isUntouchedStarterRecord(g)) ||
+      local.items.some((it) => isUntouchedStarterRecord(it));
+    const materialized = materializeStarterRecords(pruneOldTombstones(local, now), now);
     return {
-      dataset: local,
-      changedFromLocal: false,
+      dataset: materialized,
+      changedFromLocal: hadStarter,
       changedFromRemote: true,
       strippedStarterItemIds: [],
     };
@@ -1008,7 +1015,10 @@ export function mergeSplitDatasets(
 ) {
   const local = normalizeDataset(localRaw, now);
   if (!hasRawRemoteRecords(remoteIndexRaw)) {
-    const pruned = pruneOldTombstones(local, now);
+    const hadStarter =
+      local.groups.some((g) => isUntouchedStarterRecord(g)) ||
+      local.items.some((it) => isUntouchedStarterRecord(it));
+    const pruned = materializeStarterRecords(pruneOldTombstones(local, now), now);
     const bodiesToUpload = pruned.items
       .filter((it) => !it.deleted && it.contentLoaded !== false)
       .map((it) => {
@@ -1029,7 +1039,7 @@ export function mergeSplitDatasets(
     return {
       dataset: pruned,
       indexPayload: buildSplitIndex(pruned, now),
-      changedFromLocal: false,
+      changedFromLocal: hadStarter,
       changedFromRemote: true,
       bodiesToUpload,
       bodiesToDownload: [],
@@ -1102,8 +1112,9 @@ export function mergeSplitDatasets(
           obsoleteBodyFiles.push(prevRemoteFile);
         }
       } else {
-        if (!loc.deleted && !loc.bodyFile && rem.bodyFile && locIdx.contentHash === remIdx.contentHash) {
-          loc.bodyFile = rem.bodyFile;
+        // Body unchanged — NEVER let index point to an unuploaded local bodyFile path!
+        if (!loc.deleted && !rem.deleted && locIdx.contentHash === remIdx.contentHash) {
+          loc.bodyFile = sanitizeBodyFilePath(rem.bodyFile) || '';
         }
         if (!loc.deleted && !loc.contentLoaded) {
           bodiesToDownload.push(loc.id);
@@ -1129,9 +1140,9 @@ export function mergeSplitDatasets(
         bodiesToDownload.push(rem.id);
       }
     } else {
-      // Exact tie on index metadata: preserve local loaded body if present
-      if (!loc.bodyFile && rem.bodyFile) {
-        loc.bodyFile = rem.bodyFile;
+      // Exact tie on index metadata: preserve remote authoritative bodyFile & local loaded body
+      if (!loc.deleted && !rem.deleted) {
+        loc.bodyFile = sanitizeBodyFilePath(rem.bodyFile) || '';
       }
       mergedItems.push(loc);
       if (!loc.deleted && !loc.contentLoaded) {
