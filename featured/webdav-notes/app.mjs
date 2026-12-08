@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208f';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208g';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -12,12 +12,12 @@ import {
   normalizeFolder,
   noteFilePath,
   resolveNoteFilePaths,
-} from './dav-client.mjs?v=20261208f';
+} from './dav-client.mjs?v=20261208g';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261208f';
+} from './idb-store.mjs?v=20261208g';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -47,14 +47,14 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261208f';
+} from './sync-store.mjs?v=20261208g';
 import {
   allocateUniqueZipPath,
   createZipBlob,
   decodeUtf8Bytes,
   parseZipArrayBuffer,
   sanitizePathSegment,
-} from './zip-util.mjs?v=20261208f';
+} from './zip-util.mjs?v=20261208g';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -3964,8 +3964,33 @@ function buildEditorBlock(item, { livePreviewEl = null } = {}) {
 }
 
 function autoSizeTextarea(ta) {
+  const scroller = els.canvasScroll;
+  const prevCanvasTop = scroller ? scroller.scrollTop : 0;
+  const prevWinX = window.scrollX;
+  const prevWinY = window.scrollY;
+  const minH = Math.ceil(window.innerHeight * 0.52);
+
+  // Lock parent wrapper minHeight while measuring so els.canvasScroll never collapses & clamps scrollTop to 0
+  const parent = ta.parentElement;
+  const prevParentMinH = parent ? parent.style.minHeight : '';
+  if (parent && parent.offsetHeight > 0) {
+    parent.style.minHeight = `${parent.offsetHeight}px`;
+  }
+
   ta.style.height = 'auto';
-  ta.style.height = `${Math.max(ta.scrollHeight + 40, window.innerHeight * 0.52)}px`;
+  const nextHeight = Math.max(ta.scrollHeight + 40, minH);
+  ta.style.height = `${nextHeight}px`;
+
+  if (parent) {
+    parent.style.minHeight = prevParentMinH;
+  }
+
+  if (scroller && scroller.scrollTop !== prevCanvasTop) {
+    scroller.scrollTop = prevCanvasTop;
+  }
+  if (window.scrollX !== prevWinX || window.scrollY !== prevWinY) {
+    window.scrollTo(prevWinX, prevWinY);
+  }
 }
 
 function insertLinePrefix(ta, prefix) {

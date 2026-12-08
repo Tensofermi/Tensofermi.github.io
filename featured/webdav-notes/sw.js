@@ -1,4 +1,4 @@
-const APP_VER = '20261208f';
+const APP_VER = '20261208g';
 const CACHE_NAME = `webdav-notes-shell-v${APP_VER}`;
 const SW_SCOPE_PATH = new URL('./', self.location.href).pathname;
 const APP_SHELL = [
