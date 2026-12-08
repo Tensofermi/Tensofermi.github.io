@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261207d';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208a';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -10,12 +10,12 @@ import {
   normalizeBaseUrl,
   normalizeFolder,
   noteFilePath,
-} from './dav-client.mjs?v=20261207d';
+} from './dav-client.mjs?v=20261208a';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261207d';
+} from './idb-store.mjs?v=20261208a';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -23,6 +23,7 @@ import {
   GROUP_COLORS,
   PAGE_ICONS,
   SPLIT_LAYOUT_TAG,
+  STARTER_SEED_TS,
   buildSplitIndex,
   compareGroupItems,
   computeContentHash,
@@ -35,6 +36,7 @@ import {
   generateId,
   getItemTaskStats,
   hydrateDatasetFromIndex,
+  materializeStarterRecords,
   mergeDatasets,
   mergeSplitDatasets,
   normalizeDataset,
@@ -43,14 +45,14 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261207d';
+} from './sync-store.mjs?v=20261208a';
 import {
   allocateUniqueZipPath,
   createZipBlob,
   decodeUtf8Bytes,
   parseZipArrayBuffer,
   sanitizePathSegment,
-} from './zip-util.mjs?v=20261207d';
+} from './zip-util.mjs?v=20261208a';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -621,6 +623,7 @@ function countAllOpenTasks() {
 
 function formatRelativeTime(ts) {
   if (!ts) return '';
+  if (ts <= STARTER_SEED_TS) return '默认模板';
   const diff = Date.now() - ts;
   if (diff < 60_000) return '刚刚';
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
@@ -903,6 +906,8 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
       let migratedFromLegacy = false;
       let downloadedBodyIds = [];
       let cleanedBodyIds = [];
+      let strippedStarterIds = [];
+      const isFirstEverCloudSync = !state.syncMeta.lastSyncedAt;
 
       for (let attempt = 0; attempt <= MAX_CONFLICT_RETRIES; attempt += 1) {
         const remoteIndex = await client.readJson(INDEX_FILENAME);
@@ -914,12 +919,16 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
           const legacyRemote = await client.readJson(DATA_FILENAME);
           let merged;
           if (legacyRemote.exists && legacyRemote.data) {
-            const legacyMerge = mergeDatasets(localSnapshot, legacyRemote.data);
+            const legacyMerge = mergeDatasets(localSnapshot, legacyRemote.data, Date.now(), {
+              stripLegacyStarter: isFirstEverCloudSync,
+            });
             merged = pruneOldTombstones(legacyMerge.dataset);
+            strippedStarterIds = legacyMerge.strippedStarterItemIds || [];
             if (legacyMerge.changedFromLocal) anyRemoteChange = true;
             migratedFromLegacy = true;
           } else {
-            merged = pruneOldTombstones(localSnapshot);
+            merged = materializeStarterRecords(pruneOldTombstones(localSnapshot), Date.now());
+            strippedStarterIds = [];
           }
 
           await client.ensureSubfolder(NOTES_DIR);
@@ -947,10 +956,13 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
           }
         }
 
-        // Standard v3 split-file merge
-        const mergeRes = mergeSplitDatasets(localSnapshot, remoteIndex.data);
+        // Standard v3 split-file merge (untouched local starter seeds never overwrite cloud)
+        const mergeRes = mergeSplitDatasets(localSnapshot, remoteIndex.data, Date.now(), {
+          stripLegacyStarter: isFirstEverCloudSync,
+        });
         if (mergeRes.changedFromLocal) anyRemoteChange = true;
         downloadedBodyIds = mergeRes.bodiesToDownload;
+        strippedStarterIds = mergeRes.strippedStarterItemIds || [];
 
         if (
           !mergeRes.changedFromRemote &&
@@ -1019,6 +1031,12 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
         }
       }
 
+      const staleStarterBodyIds = strippedStarterIds.filter((id) => {
+        const cur = syncedDataset.items.find((it) => it.id === id);
+        return !cur || cur.deleted || cur.contentLoaded === false;
+      });
+      const idbDeletedBodyIds = Array.from(new Set([...cleanedBodyIds, ...staleStarterBodyIds]));
+
       // Critical race guard: if user typed/edited while upload was in flight, re-merge instead of clobbering!
       if (state.localRevision !== syncedFromRev) {
         const postMerge = mergeDatasets(state.dataset, syncedDataset);
@@ -1026,7 +1044,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
         state.dirty = true;
         state.syncStatus = 'pending';
         followUpNeeded = true;
-        saveLocalDataset(state.dataset, { dirtyBodyIds: null, deletedBodyIds: cleanedBodyIds });
+        saveLocalDataset(state.dataset, { dirtyBodyIds: null, deletedBodyIds: idbDeletedBodyIds });
         renderSidebar();
         renderSyncStatus();
       } else {
@@ -1050,7 +1068,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
         state.dirty = false;
         saveLocalDataset(state.dataset, {
           dirtyBodyIds: migratedFromLegacy ? null : [],
-          deletedBodyIds: cleanedBodyIds,
+          deletedBodyIds: idbDeletedBodyIds,
         });
         state.syncStatus = 'connected';
         state.syncMessage = '';
@@ -1179,6 +1197,7 @@ function updateItem(itemId, patch, { skipCanvasRender = false, fromLiveEditor = 
   }
   const nextTs = nextMonotonicTs(item.updatedAt);
   const contentChanged = hasContentPatch && (patch.content !== item.content || item.contentLoaded === false);
+  delete item.isStarterSeed;
   Object.assign(item, patch, { updatedAt: nextTs });
   if (contentChanged) {
     refreshItemContentFields(item, patch.content, nextTs);
@@ -1213,6 +1232,7 @@ function deletePage(itemId) {
   const item = getItemById(itemId);
   if (!item) return;
   const snap = { ...item };
+  delete item.isStarterSeed;
   item.deleted = true;
   item.updatedAt = nextMonotonicTs(item.updatedAt);
   markLocalChanged();
@@ -1225,6 +1245,7 @@ function deletePage(itemId) {
       const target = state.dataset.items.find((it) => it.id === snap.id);
       if (target) {
         const nextTs = nextMonotonicTs(target.updatedAt);
+        delete target.isStarterSeed;
         target.deleted = false;
         target.updatedAt = nextTs;
         if (target.contentLoaded !== false || snap.contentLoaded !== false) {
@@ -1278,10 +1299,12 @@ function deleteProject(groupId) {
     : null;
 
   for (const item of getItemsInGroup(groupId)) {
+    delete item.isStarterSeed;
     item.groupId = fallback.id;
     item.order = fallbackHasManualOrder ? nextFallbackOrder++ : null;
     item.updatedAt = nextMonotonicTs(item.updatedAt);
   }
+  delete group.isStarterSeed;
   group.deleted = true;
   group.updatedAt = nextMonotonicTs(group.updatedAt);
   markLocalChanged();
@@ -1311,6 +1334,7 @@ function reorderProjects(fromGroupId, targetSlotIndex) {
   let changed = false;
   active.forEach((g, idx) => {
     if (g.order !== idx) {
+      delete g.isStarterSeed;
       g.order = idx;
       g.updatedAt = nextMonotonicTs(g.updatedAt);
       changed = true;
@@ -1494,6 +1518,7 @@ function movePage(itemId, targetGroupId, targetSlotIndex = 0, { skipCanvasRender
     let changed = false;
     list.forEach((it, idx) => {
       if (it.order !== idx) {
+        delete it.isStarterSeed;
         it.order = idx;
         it.updatedAt = nextMonotonicTs(it.updatedAt);
         changed = true;
@@ -1518,6 +1543,7 @@ function movePage(itemId, targetGroupId, targetSlotIndex = 0, { skipCanvasRender
   if (sourceHasManualOrder) {
     sourceRemaining.forEach((it, idx) => {
       if (it.order !== idx) {
+        delete it.isStarterSeed;
         it.order = idx;
         it.updatedAt = nextMonotonicTs(it.updatedAt);
       }
@@ -1528,12 +1554,14 @@ function movePage(itemId, targetGroupId, targetSlotIndex = 0, { skipCanvasRender
   const rawSlot = Number.isFinite(targetSlotIndex) ? targetSlotIndex : 0;
   const insertAt = Math.max(0, Math.min(destList.length, rawSlot));
 
+  delete item.isStarterSeed;
   item.groupId = targetGroupId;
   item.updatedAt = nextMonotonicTs(item.updatedAt);
   destList.splice(insertAt, 0, item);
 
   destList.forEach((it, idx) => {
     if (it.order !== idx) {
+      delete it.isStarterSeed;
       it.order = idx;
       it.updatedAt = nextMonotonicTs(it.updatedAt);
     }
@@ -5103,6 +5131,7 @@ function bindEvents() {
     if (state.editingProjectId) {
       const target = getGroupById(state.editingProjectId);
       if (target) {
+        delete target.isStarterSeed;
         target.name = name;
         target.color = state.selectedProjectColor;
         target.updatedAt = nextMonotonicTs(target.updatedAt);

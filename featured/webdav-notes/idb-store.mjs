@@ -185,7 +185,7 @@ export async function saveDatasetToStore(
     return false;
   }
 
-  const indexPayload = buildSplitIndex(dataset);
+  const indexPayload = buildSplitIndex(dataset, Date.now(), { preserveStarterSeed: true });
   const itemsById = new Map(dataset.items.map((it) => [it.id, it]));
   const idsToWrite =
     dirtyBodyIds === null
