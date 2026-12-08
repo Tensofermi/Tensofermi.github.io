@@ -144,7 +144,7 @@ function encodePathSegments(path) {
  *    proxyUrl = "https://my-dav.workers.dev/dav/"
  *    -> replaces baseUrl with proxyUrl, keeping folder + filename path.
  */
-export function buildRequestUrl({ baseUrl, folder = '', filePath = '', proxyUrl = '' }) {
+export function buildRequestUrl({ baseUrl, folder = '', filePath = '', proxyUrl = '', trailingSlash = false }) {
   const normBase = normalizeBaseUrl(baseUrl);
   if (!normBase) {
     throw new WebDAVError('请先填写 WebDAV 服务器地址', { code: 'INVALID_CONFIG' });
@@ -156,7 +156,10 @@ export function buildRequestUrl({ baseUrl, folder = '', filePath = '', proxyUrl 
   if (filePath) parts.push(encodePathSegments(filePath));
   const suffix = parts.join('/');
 
-  const directUrl = suffix ? `${normBase}${suffix}` : normBase;
+  let directUrl = suffix ? `${normBase}${suffix}` : normBase;
+  if (trailingSlash && !directUrl.endsWith('/')) {
+    directUrl += '/';
+  }
   const trimmedProxy = String(proxyUrl || '').trim();
   if (!trimmedProxy) {
     return directUrl;
@@ -167,11 +170,20 @@ export function buildRequestUrl({ baseUrl, folder = '', filePath = '', proxyUrl 
   }
 
   const normProxy = normalizeBaseUrl(trimmedProxy);
-  return suffix ? `${normProxy}${suffix}` : normProxy;
+  let proxiedUrl = suffix ? `${normProxy}${suffix}` : normProxy;
+  if (trailingSlash && !proxiedUrl.endsWith('/')) {
+    proxiedUrl += '/';
+  }
+  return proxiedUrl;
 }
 
 export function isJianguoyunUrl(url) {
-  return /(^|\/\/)dav\.jianguoyun\.com(\/|$)/i.test(String(url || '').trim());
+  try {
+    const parsed = new URL(String(url || '').trim());
+    return parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'dav.jianguoyun.com';
+  } catch {
+    return false;
+  }
 }
 
 function classifyHttpError(status, responseText = '') {
@@ -232,27 +244,23 @@ export class WebDAVClient {
   }
 
   urlFor(filePath = '', { trailingSlash = false } = {}) {
-    let url = buildRequestUrl({
+    return buildRequestUrl({
       baseUrl: this.baseUrl,
       folder: this.folder,
       filePath,
       proxyUrl: this.proxyUrl,
+      trailingSlash,
     });
-    if (trailingSlash && !url.endsWith('/')) {
-      url += '/';
-    }
-    return url;
   }
 
   urlForSubfolder(subFolderPath) {
-    let url = buildRequestUrl({
+    return buildRequestUrl({
       baseUrl: this.baseUrl,
       folder: subFolderPath,
       filePath: '',
       proxyUrl: this.proxyUrl,
+      trailingSlash: true,
     });
-    if (!url.endsWith('/')) url += '/';
-    return url;
   }
 
   async request(method, url, { headers = {}, body = undefined, timeoutMs = 15000 } = {}) {

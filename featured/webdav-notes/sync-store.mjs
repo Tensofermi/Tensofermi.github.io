@@ -1124,6 +1124,27 @@ export function mergeSplitDatasets(
         if (prevRemoteFile && prevRemoteFile !== nextFile) {
           obsoleteBodyFiles.push(prevRemoteFile);
         }
+      } else if (!loc.deleted && !rem.deleted && loc.contentLoaded === false) {
+        // Local only modified metadata while body wasn't loaded; inherit remote body pointer
+        // so we never revert cloud index.json back to an older/GC'd bodyFile.
+        loc.contentHash = rem.contentHash;
+        loc.contentLength = rem.contentLength;
+        loc.contentUpdatedAt = rem.contentUpdatedAt;
+        loc.bodyFile = sanitizeBodyFilePath(rem.bodyFile) || '';
+        loc.snippet = rem.snippet;
+        loc.taskStats = rem.taskStats;
+        if (rem.contentLoaded) {
+          loc.content = rem.content;
+          loc.contentLoaded = true;
+        } else if (
+          rem.contentLength === 0 &&
+          (!rem.contentHash || rem.contentHash === EMPTY_CONTENT_HASH)
+        ) {
+          loc.content = '';
+          loc.contentLoaded = true;
+        } else {
+          bodiesToDownload.push(loc.id);
+        }
       } else {
         // Body unchanged — NEVER let index point to an unuploaded local bodyFile path!
         if (!loc.deleted && !rem.deleted && locIdx.contentHash === remIdx.contentHash) {

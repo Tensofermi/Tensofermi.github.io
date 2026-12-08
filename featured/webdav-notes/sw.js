@@ -1,5 +1,6 @@
-const APP_VER = '20261208d';
+const APP_VER = '20261208e';
 const CACHE_NAME = `webdav-notes-shell-v${APP_VER}`;
+const SW_SCOPE_PATH = new URL('./', self.location.href).pathname;
 const APP_SHELL = [
   './',
   './index.html',
@@ -62,10 +63,15 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
+  if (req.headers.has('authorization')) return;
 
   const url = new URL(req.url);
-  // Never intercept cross-origin requests or any WebDAV /dav/ endpoint
-  if (url.origin !== self.location.origin || url.pathname.includes('/dav/')) {
+  // Never intercept cross-origin requests, out-of-scope paths, or any WebDAV /dav/ endpoint
+  if (
+    url.origin !== self.location.origin ||
+    !url.pathname.startsWith(SW_SCOPE_PATH) ||
+    url.pathname.includes('/dav/')
+  ) {
     return;
   }
 
