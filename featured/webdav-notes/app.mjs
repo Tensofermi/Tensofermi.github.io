@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208e';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208f';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -12,12 +12,12 @@ import {
   normalizeFolder,
   noteFilePath,
   resolveNoteFilePaths,
-} from './dav-client.mjs?v=20261208e';
+} from './dav-client.mjs?v=20261208f';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261208e';
+} from './idb-store.mjs?v=20261208f';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -47,14 +47,14 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261208e';
+} from './sync-store.mjs?v=20261208f';
 import {
   allocateUniqueZipPath,
   createZipBlob,
   decodeUtf8Bytes,
   parseZipArrayBuffer,
   sanitizePathSegment,
-} from './zip-util.mjs?v=20261208e';
+} from './zip-util.mjs?v=20261208f';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -3147,6 +3147,7 @@ const MERMAID_SECURE_KEYS = [
   'suppressErrorRendering',
   'maxEdges',
   'htmlLabels',
+  'dompurifyConfig',
 ];
 
 let mermaidLoadPromise = null;
@@ -3212,7 +3213,30 @@ function ensureMermaidTheme(mermaid, theme) {
     secure: MERMAID_SECURE_KEYS,
     suppressErrorRendering: true,
     maxTextSize: MERMAID_MAX_TEXT_SIZE,
-    htmlLabels: false,
+    htmlLabels: true,
+    dompurifyConfig: {
+      FORBID_TAGS: [
+        'script',
+        'iframe',
+        'object',
+        'embed',
+        'img',
+        'audio',
+        'video',
+        'source',
+        'link',
+        'meta',
+        'base',
+        'form',
+        'input',
+        'textarea',
+        'select',
+        'button',
+        'template',
+        'noscript',
+      ],
+      FORBID_ATTR: ['srcdoc', 'formaction'],
+    },
     theme,
     fontFamily:
       '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
@@ -3228,7 +3252,7 @@ function ensureMermaidTheme(mermaid, theme) {
     },
     flowchart: {
       useMaxWidth: true,
-      htmlLabels: false,
+      htmlLabels: true,
     },
   });
   mermaidConfiguredTheme = theme;
@@ -3257,15 +3281,32 @@ function setMermaidBlockError(wrap, message) {
   stage.appendChild(errEl);
 }
 
+const MERMAID_FORBIDDEN_SELECTOR =
+  'script, iframe, object, embed, img, audio, video, source, link, meta, base, form, input, textarea, select, button, template, noscript';
+
 function sanitizeMermaidSvgTree(root) {
-  for (const el of Array.from(root.querySelectorAll('script, iframe, object, embed, img, audio, video, source'))) {
+  for (const el of Array.from(root.querySelectorAll(MERMAID_FORBIDDEN_SELECTOR))) {
     el.remove();
   }
   for (const el of Array.from(root.querySelectorAll('*'))) {
+    const tag = el.tagName.toLowerCase();
+    if (tag === 'style') {
+      const css = String(el.textContent || '');
+      if (/@import|javascript:|expression\s*\(/i.test(css)) {
+        el.textContent = css
+          .replace(/@import[^;]*;?/gi, '')
+          .replace(/expression\s*\([^)]*\)/gi, '')
+          .replace(/javascript\s*:/gi, '');
+      }
+    }
     for (const attr of Array.from(el.attributes)) {
       const name = attr.name.toLowerCase();
       const val = String(attr.value || '').trim();
-      if (name.startsWith('on')) {
+      if (name.startsWith('on') || name === 'srcdoc' || name === 'formaction') {
+        el.removeAttribute(attr.name);
+        continue;
+      }
+      if (name === 'style' && /(?:url\s*\(|@import|expression\s*\(|javascript\s*:)/i.test(val)) {
         el.removeAttribute(attr.name);
         continue;
       }
@@ -3274,7 +3315,7 @@ function sanitizeMermaidSvgTree(root) {
           val.startsWith('#') || /^https?:\/\//i.test(val) || val === '';
         if (!safeHref) {
           el.removeAttribute(attr.name);
-        } else if (/^https?:\/\//i.test(val) && el.tagName.toLowerCase() === 'a') {
+        } else if (/^https?:\/\//i.test(val) && tag === 'a') {
           el.setAttribute('target', '_blank');
           el.setAttribute('rel', 'noopener noreferrer');
         }
@@ -3283,19 +3324,354 @@ function sanitizeMermaidSvgTree(root) {
   }
 }
 
+function parseAndSanitizeMermaidSvg(svgText) {
+  const parser = new DOMParser();
+  let svgEl = null;
+  const xmlDoc = parser.parseFromString(svgText, 'image/svg+xml');
+  if (
+    xmlDoc.documentElement &&
+    xmlDoc.documentElement.tagName.toLowerCase() === 'svg' &&
+    !xmlDoc.querySelector('parsererror')
+  ) {
+    svgEl = xmlDoc.documentElement;
+  } else {
+    // Fallback to inert HTML parser when <foreignObject> contains non-XML self-closing HTML tags (e.g. <br>)
+    const htmlDoc = parser.parseFromString(svgText, 'text/html');
+    svgEl = htmlDoc.body?.querySelector('svg') || null;
+  }
+  if (!svgEl || svgEl.tagName.toLowerCase() !== 'svg') return null;
+  sanitizeMermaidSvgTree(svgEl);
+  return document.importNode(svgEl, true);
+}
+
+// ---------- Interactive Pan & Zoom for Mermaid Diagrams (Inline + Fullscreen Lightbox) ----------
+const mermaidPanZoomMap = new WeakMap();
+const MERMAID_INLINE_MIN_SCALE = 0.4;
+const MERMAID_INLINE_MAX_SCALE = 5;
+const MERMAID_LIGHTBOX_MIN_SCALE = 0.25;
+const MERMAID_LIGHTBOX_MAX_SCALE = 6;
+let mermaidLightboxController = null;
+
+function createPanZoomController(stageEl, canvasEl, {
+  minScale = MERMAID_INLINE_MIN_SCALE,
+  maxScale = MERMAID_INLINE_MAX_SCALE,
+  requireModifierForWheel = true,
+  onTransformChange = null,
+} = {}) {
+  const pz = {
+    scale: 1,
+    tx: 0,
+    ty: 0,
+    dragging: false,
+    pointers: new Map(),
+    pinchStartDist: 0,
+    pinchStartScale: 1,
+    pinchCenter: null,
+    dragStartX: 0,
+    dragStartY: 0,
+    dragOriginTx: 0,
+    dragOriginTy: 0,
+  };
+
+  const clampScale = (s) => Math.min(maxScale, Math.max(minScale, Math.round(s * 1000) / 1000));
+
+  const apply = () => {
+    canvasEl.style.transform = `translate(${pz.tx.toFixed(2)}px, ${pz.ty.toFixed(2)}px) scale(${pz.scale})`;
+    const isTransformed = Math.abs(pz.scale - 1) > 0.005 || Math.abs(pz.tx) > 0.5 || Math.abs(pz.ty) > 0.5;
+    stageEl.classList.toggle('is-zoomed', isTransformed);
+    stageEl.classList.toggle('is-dragging', pz.dragging);
+    if (onTransformChange) onTransformChange(pz);
+  };
+
+  const zoomAt = (nextScale, clientX, clientY) => {
+    const clamped = clampScale(nextScale);
+    if (Math.abs(clamped - pz.scale) < 0.001) return;
+    const rect = stageEl.getBoundingClientRect();
+    // Anchor relative to stage center (matches transform-origin: center center on canvasEl)
+    const dx = clientX != null ? clientX - rect.left - rect.width / 2 : 0;
+    const dy = clientY != null ? clientY - rect.top - rect.height / 2 : 0;
+    const ratio = clamped / pz.scale;
+    pz.tx = dx - (dx - pz.tx) * ratio;
+    pz.ty = dy - (dy - pz.ty) * ratio;
+    pz.scale = clamped;
+    apply();
+  };
+
+  const reset = () => {
+    pz.scale = 1;
+    pz.tx = 0;
+    pz.ty = 0;
+    apply();
+  };
+
+  const onWheel = (e) => {
+    if (requireModifierForWheel && !e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const factor = Math.exp(-e.deltaY * 0.0022);
+    zoomAt(pz.scale * factor, e.clientX, e.clientY);
+  };
+
+  const getPinchMetrics = () => {
+    const pts = Array.from(pz.pointers.values());
+    if (pts.length < 2) return null;
+    const dx = pts[1].x - pts[0].x;
+    const dy = pts[1].y - pts[0].y;
+    return {
+      dist: Math.hypot(dx, dy) || 1,
+      midX: (pts[0].x + pts[1].x) / 2,
+      midY: (pts[0].y + pts[1].y) / 2,
+    };
+  };
+
+  const onPointerDown = (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (e.target.closest('a, button')) return;
+    // On mobile inline view at 100%, let single-finger touch scroll the page naturally until zoomed in
+    if (
+      requireModifierForWheel &&
+      e.pointerType === 'touch' &&
+      pz.pointers.size === 0 &&
+      Math.abs(pz.scale - 1) <= 0.005 &&
+      Math.abs(pz.tx) <= 0.5 &&
+      Math.abs(pz.ty) <= 0.5
+    ) {
+      return;
+    }
+
+    pz.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try {
+      stageEl.setPointerCapture(e.pointerId);
+    } catch {}
+
+    if (pz.pointers.size === 1) {
+      pz.dragging = true;
+      pz.dragStartX = e.clientX;
+      pz.dragStartY = e.clientY;
+      pz.dragOriginTx = pz.tx;
+      pz.dragOriginTy = pz.ty;
+      apply();
+    } else if (pz.pointers.size === 2) {
+      const m = getPinchMetrics();
+      if (m) {
+        pz.pinchStartDist = m.dist;
+        pz.pinchStartScale = pz.scale;
+        pz.pinchCenter = { x: m.midX, y: m.midY };
+      }
+    }
+  };
+
+  const onPointerMove = (e) => {
+    if (!pz.pointers.has(e.pointerId)) return;
+    pz.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pz.pointers.size >= 2 && pz.pinchStartDist > 0) {
+      const m = getPinchMetrics();
+      if (m) {
+        const nextScale = pz.pinchStartScale * (m.dist / pz.pinchStartDist);
+        zoomAt(nextScale, m.midX, m.midY);
+      }
+      return;
+    }
+
+    if (pz.dragging && pz.pointers.size === 1) {
+      pz.tx = pz.dragOriginTx + (e.clientX - pz.dragStartX);
+      pz.ty = pz.dragOriginTy + (e.clientY - pz.dragStartY);
+      apply();
+    }
+  };
+
+  const endPointer = (e) => {
+    if (!pz.pointers.has(e.pointerId)) return;
+    pz.pointers.delete(e.pointerId);
+    try {
+      if (stageEl.hasPointerCapture(e.pointerId)) stageEl.releasePointerCapture(e.pointerId);
+    } catch {}
+    if (pz.pointers.size < 2) {
+      pz.pinchStartDist = 0;
+    }
+    if (pz.pointers.size === 1) {
+      const remaining = Array.from(pz.pointers.values())[0];
+      pz.dragging = true;
+      pz.dragStartX = remaining.x;
+      pz.dragStartY = remaining.y;
+      pz.dragOriginTx = pz.tx;
+      pz.dragOriginTy = pz.ty;
+    } else if (pz.pointers.size === 0) {
+      pz.dragging = false;
+    }
+    apply();
+  };
+
+  const onDblClick = (e) => {
+    if (e.target.closest('a, button')) return;
+    const isTransformed = Math.abs(pz.scale - 1) > 0.01 || Math.abs(pz.tx) > 2 || Math.abs(pz.ty) > 2;
+    if (isTransformed) {
+      reset();
+    } else {
+      zoomAt(1.8, e.clientX, e.clientY);
+    }
+  };
+
+  stageEl.addEventListener('wheel', onWheel, { passive: false });
+  stageEl.addEventListener('pointerdown', onPointerDown);
+  stageEl.addEventListener('pointermove', onPointerMove);
+  stageEl.addEventListener('pointerup', endPointer);
+  stageEl.addEventListener('pointercancel', endPointer);
+  stageEl.addEventListener('dblclick', onDblClick);
+
+  const destroy = () => {
+    stageEl.removeEventListener('wheel', onWheel);
+    stageEl.removeEventListener('pointerdown', onPointerDown);
+    stageEl.removeEventListener('pointermove', onPointerMove);
+    stageEl.removeEventListener('pointerup', endPointer);
+    stageEl.removeEventListener('pointercancel', endPointer);
+    stageEl.removeEventListener('dblclick', onDblClick);
+  };
+
+  apply();
+  return {
+    getState: () => ({ scale: pz.scale, tx: pz.tx, ty: pz.ty }),
+    zoomIn: () => zoomAt(pz.scale * 1.25),
+    zoomOut: () => zoomAt(pz.scale / 1.25),
+    zoomAt,
+    reset,
+    destroy,
+  };
+}
+
+function closeMermaidLightbox() {
+  if (!mermaidLightboxController) return;
+  mermaidLightboxController.close();
+  mermaidLightboxController = null;
+}
+
+function openMermaidLightbox(wrap) {
+  const sourceSvg = wrap?.querySelector('.md-mermaid-stage svg');
+  if (!sourceSvg) return;
+  closeMermaidLightbox();
+
+  const overlay = document.createElement('div');
+  overlay.className = 'mermaid-lightbox-overlay';
+  overlay.id = 'mermaid-lightbox';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', 'Mermaid 图表全屏预览');
+
+  const stage = document.createElement('div');
+  stage.className = 'mermaid-lightbox-stage';
+
+  const canvas = document.createElement('div');
+  canvas.className = 'mermaid-lightbox-canvas';
+  const clonedSvg = sourceSvg.cloneNode(true);
+  clonedSvg.removeAttribute('style');
+  // Use natural viewBox dimensions if available so vector scaling stays razor sharp
+  const vb = clonedSvg.viewBox?.baseVal;
+  if (vb && vb.width > 0 && vb.height > 0) {
+    clonedSvg.style.width = `${Math.min(vb.width, 1600)}px`;
+    clonedSvg.style.height = 'auto';
+  }
+  canvas.appendChild(clonedSvg);
+  stage.appendChild(canvas);
+
+  const toolbar = document.createElement('div');
+  toolbar.className = 'mermaid-lightbox-toolbar';
+  toolbar.innerHTML =
+    '<button type="button" class="mermaid-lb-btn" data-lb-out title="缩小 (-)">−</button>' +
+    '<button type="button" class="mermaid-lb-btn mermaid-lb-val" data-lb-reset title="重置 (0)">100%</button>' +
+    '<button type="button" class="mermaid-lb-btn" data-lb-in title="放大 (+)">＋</button>' +
+    '<span class="mermaid-lb-sep" aria-hidden="true"></span>' +
+    '<span class="mermaid-lb-hint">拖拽移动 · 滚轮缩放 · 双击复位</span>' +
+    '<span class="mermaid-lb-sep" aria-hidden="true"></span>' +
+    '<button type="button" class="mermaid-lb-btn mermaid-lb-close" data-lb-close title="关闭 (Esc)">关闭</button>';
+
+  overlay.append(stage, toolbar);
+  document.body.appendChild(overlay);
+
+  const valBtn = toolbar.querySelector('[data-lb-reset]');
+  const ctrl = createPanZoomController(stage, canvas, {
+    minScale: MERMAID_LIGHTBOX_MIN_SCALE,
+    maxScale: MERMAID_LIGHTBOX_MAX_SCALE,
+    requireModifierForWheel: false,
+    onTransformChange: (pz) => {
+      if (valBtn) valBtn.textContent = `${Math.round(pz.scale * 100)}%`;
+    },
+  });
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      closeMermaidLightbox();
+    } else if (e.key === '+' || e.key === '=') {
+      e.preventDefault();
+      ctrl.zoomIn();
+    } else if (e.key === '-' || e.key === '_') {
+      e.preventDefault();
+      ctrl.zoomOut();
+    } else if (e.key === '0') {
+      e.preventDefault();
+      ctrl.reset();
+    }
+  };
+
+  toolbar.addEventListener('click', (e) => {
+    if (e.target.closest('[data-lb-in]')) ctrl.zoomIn();
+    else if (e.target.closest('[data-lb-out]')) ctrl.zoomOut();
+    else if (e.target.closest('[data-lb-reset]')) ctrl.reset();
+    else if (e.target.closest('[data-lb-close]')) closeMermaidLightbox();
+  });
+
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) closeMermaidLightbox();
+  });
+  document.addEventListener('keydown', onKeyDown);
+
+  mermaidLightboxController = {
+    ctrl,
+    close: () => {
+      document.removeEventListener('keydown', onKeyDown);
+      ctrl.destroy();
+      overlay.remove();
+    },
+  };
+}
+
 function setMermaidBlockSvg(wrap, svg, theme) {
   const stage = wrap.querySelector('.md-mermaid-stage');
   if (!stage) return;
-  const parser = new DOMParser();
-  const parsed = parser.parseFromString(svg, 'image/svg+xml');
-  const svgEl = parsed.documentElement;
-  if (!svgEl || svgEl.tagName.toLowerCase() !== 'svg' || parsed.querySelector('parsererror')) {
+  const importedSvg = parseAndSanitizeMermaidSvg(svg);
+  if (!importedSvg) {
     setMermaidBlockError(wrap, '生成的 SVG 结构异常');
     return;
   }
-  sanitizeMermaidSvgTree(svgEl);
+
+  const prevCtrl = mermaidPanZoomMap.get(wrap);
+  if (prevCtrl) {
+    prevCtrl.destroy();
+    mermaidPanZoomMap.delete(wrap);
+  }
+
   stage.textContent = '';
-  stage.appendChild(document.importNode(svgEl, true));
+  const canvas = document.createElement('div');
+  canvas.className = 'md-mermaid-canvas';
+  canvas.appendChild(importedSvg);
+
+  const hint = document.createElement('div');
+  hint.className = 'md-mermaid-hint';
+  hint.textContent = '拖拽移动 · ⌘/Ctrl+滚轮缩放 · 双击放大';
+
+  stage.append(canvas, hint);
+
+  const zoomValBtn = wrap.querySelector('[data-mermaid-zoom-reset]');
+  const ctrl = createPanZoomController(stage, canvas, {
+    minScale: MERMAID_INLINE_MIN_SCALE,
+    maxScale: MERMAID_INLINE_MAX_SCALE,
+    requireModifierForWheel: true,
+    onTransformChange: (pz) => {
+      if (zoomValBtn) zoomValBtn.textContent = `${Math.round(pz.scale * 100)}%`;
+    },
+  });
+  mermaidPanZoomMap.set(wrap, ctrl);
+
   wrap.dataset.mermaidState = 'ready';
   wrap.dataset.mermaidTheme = theme;
 }
@@ -5390,6 +5766,7 @@ function toggleTheme() {
   try {
     localStorage.setItem(STORAGE_KEYS.SITE_THEME, next);
   } catch {}
+  closeMermaidLightbox();
   hydrateMermaidBlocks(els.canvasScroll, { forceRerender: true });
 }
 
@@ -5414,7 +5791,7 @@ function bindEvents() {
   els.syncNowBtn.addEventListener('click', () => syncWithCloud({ silent: false, forcePull: true }));
   els.themeToggleBtn.addEventListener('click', toggleTheme);
 
-  // Delegated Mermaid block controls (source toggle & fit-width toggle)
+  // Delegated Mermaid block controls (zoom in/out/reset, fullscreen lightbox, source toggle)
   els.canvasScroll.addEventListener('click', (e) => {
     const toggleBtn = e.target.closest('[data-mermaid-toggle]');
     if (toggleBtn) {
@@ -5424,12 +5801,28 @@ function bindEvents() {
       toggleBtn.textContent = showing ? '隐藏源码' : '查看源码';
       return;
     }
-    const zoomBtn = e.target.closest('[data-mermaid-zoom]');
-    if (zoomBtn) {
-      const wrap = zoomBtn.closest('.md-mermaid-wrap');
-      if (!wrap) return;
-      const fullSize = wrap.classList.toggle('is-original-size');
-      zoomBtn.textContent = fullSize ? '适应宽度' : '原始尺寸';
+    const zoomInBtn = e.target.closest('[data-mermaid-zoom-in]');
+    if (zoomInBtn) {
+      const wrap = zoomInBtn.closest('.md-mermaid-wrap');
+      mermaidPanZoomMap.get(wrap)?.zoomIn();
+      return;
+    }
+    const zoomOutBtn = e.target.closest('[data-mermaid-zoom-out]');
+    if (zoomOutBtn) {
+      const wrap = zoomOutBtn.closest('.md-mermaid-wrap');
+      mermaidPanZoomMap.get(wrap)?.zoomOut();
+      return;
+    }
+    const zoomResetBtn = e.target.closest('[data-mermaid-zoom-reset]');
+    if (zoomResetBtn) {
+      const wrap = zoomResetBtn.closest('.md-mermaid-wrap');
+      mermaidPanZoomMap.get(wrap)?.reset();
+      return;
+    }
+    const fullBtn = e.target.closest('[data-mermaid-fullscreen]');
+    if (fullBtn) {
+      const wrap = fullBtn.closest('.md-mermaid-wrap');
+      openMermaidLightbox(wrap);
     }
   });
 

@@ -1817,7 +1817,37 @@ html[data-theme="dark"] .theme-icon-moon { display: block; }
 .md-mermaid-actions {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
+}
+
+.md-mermaid-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--bg-canvas);
+}
+
+.md-mermaid-zoom-group .md-mermaid-btn {
+  border: none;
+  border-radius: 0;
+}
+
+.md-mermaid-zoom-group .md-mermaid-btn + .md-mermaid-btn {
+  border-left: 1px solid var(--border);
+}
+
+.md-mermaid-icon-btn {
+  padding: 2px 7px;
+  font-weight: 600;
+}
+
+.md-mermaid-zoom-val {
+  min-width: 46px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .md-mermaid-btn {
@@ -1839,11 +1869,33 @@ html[data-theme="dark"] .theme-icon-moon { display: block; }
 }
 
 .md-mermaid-stage {
-  padding: 16px 14px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  -webkit-overflow-scrolling: touch;
-  text-align: center;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px 14px;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+}
+
+.md-mermaid-stage.is-zoomed {
+  touch-action: none;
+}
+
+.md-mermaid-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.md-mermaid-canvas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  transform-origin: center center;
+  will-change: transform;
 }
 
 .md-mermaid-stage svg {
@@ -1853,8 +1905,141 @@ html[data-theme="dark"] .theme-icon-moon { display: block; }
   height: auto;
 }
 
-.md-mermaid-wrap.is-original-size .md-mermaid-stage svg {
-  max-width: none !important;
+.md-mermaid-hint {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-sidebar) 86%, transparent);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.18s ease;
+}
+
+.md-mermaid-wrap:hover .md-mermaid-hint {
+  opacity: 0.92;
+}
+
+.md-mermaid-stage.is-dragging .md-mermaid-hint {
+  opacity: 0;
+}
+
+/* Fullscreen Interactive Mermaid Lightbox */
+.mermaid-lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--bg-canvas) 92%, #000 8%);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.mermaid-lightbox-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  background-image: radial-gradient(color-mix(in srgb, var(--text-muted) 22%, transparent) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.mermaid-lightbox-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.mermaid-lightbox-canvas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.mermaid-lightbox-canvas svg {
+  display: block;
+  max-width: 90vw;
+  max-height: 82vh;
+  height: auto;
+}
+
+.mermaid-lightbox-toolbar {
+  position: fixed;
+  bottom: max(20px, env(safe-area-inset-bottom, 20px));
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-sidebar) 94%, transparent);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  z-index: 1201;
+}
+
+.mermaid-lb-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.mermaid-lb-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mermaid-lb-val {
+  min-width: 54px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.mermaid-lb-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  margin: 0 2px;
+}
+
+.mermaid-lb-hint {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+  padding: 0 4px;
+}
+
+@media (max-width: 640px) {
+  .md-mermaid-hint,
+  .mermaid-lb-hint,
+  .mermaid-lb-sep {
+    display: none;
+  }
 }
 
 .md-mermaid-status {
