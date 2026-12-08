@@ -9,12 +9,60 @@ export const DATA_FILENAME = 'data.json';
 export const INDEX_FILENAME = 'index.json';
 export const NOTES_DIR = 'notes';
 
-export function noteFilePath(noteId) {
+export function legacyNoteFilePath(noteId) {
   const safeId = String(noteId || '').trim();
   if (!safeId || safeId.includes('/') || safeId.includes('\\') || safeId.includes('..')) {
     throw new WebDAVError(`非法的笔记 ID：${safeId}`, { code: 'INVALID_NOTE_ID' });
   }
   return `${NOTES_DIR}/${safeId}.md`;
+}
+
+export function noteFilePath(noteId, contentHash = '') {
+  const safeId = String(noteId || '').trim();
+  if (!safeId || safeId.includes('/') || safeId.includes('\\') || safeId.includes('..')) {
+    throw new WebDAVError(`非法的笔记 ID：${safeId}`, { code: 'INVALID_NOTE_ID' });
+  }
+  const cleanHash = String(contentHash || '').trim().toLowerCase();
+  if (/^[0-9a-f]{8,}$/.test(cleanHash)) {
+    return `${NOTES_DIR}/${safeId}.${cleanHash.slice(0, 8)}.md`;
+  }
+  return `${NOTES_DIR}/${safeId}.md`;
+}
+
+export function isSafeNoteFilePath(filePath) {
+  const s = String(filePath || '').trim();
+  if (!s || !s.startsWith(`${NOTES_DIR}/`) || !s.endsWith('.md')) return false;
+  if (s.includes('\\') || s.includes('..')) return false;
+  const rel = s.slice(NOTES_DIR.length + 1);
+  return Boolean(rel) && !rel.includes('/');
+}
+
+/**
+ * Candidate WebDAV paths to read a note body (ordered to avoid redundant 404s):
+ * - When `item.bodyFile` is explicitly recorded in index.json (all content-addressed writes):
+ *   try `item.bodyFile` first, then fall back to legacy `notes/<id>.md`.
+ * - When `item.bodyFile` is absent (pre-existing legacy notes):
+ *   try legacy `notes/<id>.md` first (0 wasted 404s on Jianguoyun), then hashed path fallback.
+ */
+export function resolveNoteFilePaths(item) {
+  if (!item || !item.id) return [];
+  const candidates = [];
+  const pushUnique = (p) => {
+    if (p && !candidates.includes(p)) candidates.push(p);
+  };
+  const hasHash = Boolean(item.contentHash && /^[0-9a-f]{8,}$/i.test(String(item.contentHash)));
+  const hashedPath = hasHash ? noteFilePath(item.id, item.contentHash) : '';
+  const legacyPath = legacyNoteFilePath(item.id);
+
+  if (isSafeNoteFilePath(item.bodyFile)) {
+    pushUnique(item.bodyFile);
+    pushUnique(hashedPath);
+    pushUnique(legacyPath);
+  } else {
+    pushUnique(legacyPath);
+    pushUnique(hashedPath);
+  }
+  return candidates;
 }
 
 export class WebDAVError extends Error {
@@ -324,13 +372,16 @@ export class WebDAVClient {
     };
   }
 
-  async writeJson(filename = DATA_FILENAME, payload, { ifMatch = null } = {}) {
+  async writeJson(filename = DATA_FILENAME, payload, { ifMatch = null, ifNoneMatch = null } = {}) {
     const url = this.urlFor(filename);
     const headers = {
       'Content-Type': 'application/json; charset=utf-8',
     };
     if (ifMatch) {
       headers['If-Match'] = ifMatch;
+    }
+    if (ifNoneMatch) {
+      headers['If-None-Match'] = ifNoneMatch;
     }
     const res = await this.request('PUT', url, {
       headers,
@@ -405,12 +456,15 @@ export class WebDAVClient {
   async writeText(
     filePath,
     content,
-    { contentType = 'text/markdown; charset=utf-8', ifMatch = null } = {}
+    { contentType = 'text/markdown; charset=utf-8', ifMatch = null, ifNoneMatch = null } = {}
   ) {
     const url = this.urlFor(filePath);
     const headers = { 'Content-Type': contentType };
     if (ifMatch) {
       headers['If-Match'] = ifMatch;
+    }
+    if (ifNoneMatch) {
+      headers['If-None-Match'] = ifNoneMatch;
     }
     const res = await this.request('PUT', url, {
       headers,
