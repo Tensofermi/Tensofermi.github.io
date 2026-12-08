@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208d';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208e';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -12,12 +12,12 @@ import {
   normalizeFolder,
   noteFilePath,
   resolveNoteFilePaths,
-} from './dav-client.mjs?v=20261208d';
+} from './dav-client.mjs?v=20261208e';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261208d';
+} from './idb-store.mjs?v=20261208e';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -47,14 +47,14 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261208d';
+} from './sync-store.mjs?v=20261208e';
 import {
   allocateUniqueZipPath,
   createZipBlob,
   decodeUtf8Bytes,
   parseZipArrayBuffer,
   sanitizePathSegment,
-} from './zip-util.mjs?v=20261208d';
+} from './zip-util.mjs?v=20261208e';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -145,9 +145,10 @@ export default {
     return new Response(upstream.body, { status: upstream.status, headers: outHeaders });
   },
 };`,
-  nginx: `location /dav/ {
+  nginx: `# 请将下方 https://your-site.github.io 替换为你实际的笔记页面来源（勿直接反射任意 $http_origin）
+location /dav/ {
   if ($request_method = OPTIONS) {
-    add_header Access-Control-Allow-Origin $http_origin always;
+    add_header Access-Control-Allow-Origin "https://your-site.github.io" always;
     add_header Access-Control-Allow-Methods "GET,HEAD,PUT,DELETE,OPTIONS,PROPFIND,MKCOL" always;
     add_header Access-Control-Allow-Headers "Authorization,Content-Type,Depth,If-Match,If-None-Match" always;
     add_header Access-Control-Max-Age 86400 always;
@@ -156,7 +157,8 @@ export default {
   proxy_pass https://dav.jianguoyun.com/dav/;
   proxy_set_header Host dav.jianguoyun.com;
   proxy_ssl_server_name on;
-  add_header Access-Control-Allow-Origin $http_origin always;
+  proxy_hide_header WWW-Authenticate;
+  add_header Access-Control-Allow-Origin "https://your-site.github.io" always;
   add_header Access-Control-Expose-Headers "ETag,Last-Modified" always;
   access_log off;
 }`,
@@ -731,7 +733,12 @@ function isBodyLoadBackedOff(item, nowTs = Date.now()) {
  * - First probes `HEAD index.json`: if ETag / Last-Modified is unchanged, skips full sync completely.
  */
 async function maybeRefreshIndexOnBodyMiss(client, { interactive = false } = {}) {
-  if (state.syncInFlight) return false;
+  if (state.syncInFlight) {
+    try {
+      await state.syncInFlight;
+    } catch {}
+    return true;
+  }
   const nowTs = Date.now();
   if (!interactive && nowTs - state.lastBodyMissRefreshAt < BODY_MISS_REFRESH_COOLDOWN_MS) {
     return false;
@@ -1034,9 +1041,16 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
       await saveSingleBodyToStore(latest).catch(() => {});
 
       state.bodyLoadErrors.delete(itemId);
+      const activeEl = document.activeElement;
+      const isEditingThisPage =
+        state.route.type === 'page' &&
+        state.route.itemId === itemId &&
+        Boolean(activeEl && (activeEl.id === 'doc-textarea' || activeEl.id === 'doc-title-input'));
       if (state.route.type === 'page' && state.route.itemId === itemId) {
-        renderPageView(itemId);
-        renderOutline(latest);
+        if (forceRefetch || !isEditingThisPage) {
+          renderPageView(itemId);
+          renderOutline(latest);
+        }
       } else if (state.route.type === 'tasks') {
         renderTasksView();
       }
@@ -1063,14 +1077,15 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
  * Quietly warm up unloaded active note bodies into IndexedDB in the background
  * so Cmd+K full-text search, Tasks view, and offline reading have 100% coverage.
  */
-async function warmUpUnloadedBodies({ priorityIds = [], waitAll = false } = {}) {
+async function warmUpUnloadedBodies({ priorityIds = [], excludeIds = [], waitAll = false } = {}) {
   if (!isWebDAVReady()) return;
   if (state.warmupActiveCount > 0 && !waitAll) return;
 
   const prioritySet = new Set(priorityIds);
+  const excludeSet = new Set(excludeIds);
   const nowTs = Date.now();
   const candidates = getActiveItems()
-    .filter((it) => it.contentLoaded === false && !isBodyLoadBackedOff(it, nowTs))
+    .filter((it) => it.contentLoaded === false && !excludeSet.has(it.id) && !isBodyLoadBackedOff(it, nowTs))
     .sort((a, b) => {
       const pa = prioritySet.has(a.id) ? 0 : 1;
       const pb = prioritySet.has(b.id) ? 0 : 1;
@@ -1389,6 +1404,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
       const idbDeletedBodyIds = Array.from(new Set([...cleanedBodyIds, ...staleStarterBodyIds]));
 
       // Critical race guard: if user typed/edited while upload was in flight, re-merge instead of clobbering!
+      let skipWarmupPageId = null;
       if (state.localRevision !== syncedFromRev) {
         const postMerge = mergeDatasets(state.dataset, syncedDataset);
         carryOverLoadedBodies(state.dataset, postMerge.dataset);
@@ -1435,13 +1451,37 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
           renderSidebar();
           renderSyncStatus();
           if (activePageChangedRemotely) {
+            skipWarmupPageId = editingPageId;
             if (nextEditingItem.deleted) {
               showToast('云端已删除当前页面，继续编辑将在下次同步时重新保留', { duration: 8000 });
             } else {
+              const remoteSnap = {
+                title: nextEditingItem.title,
+                contentHash: nextEditingItem.contentHash,
+                contentLength: nextEditingItem.contentLength,
+                contentUpdatedAt: nextEditingItem.contentUpdatedAt,
+                bodyFile: nextEditingItem.bodyFile || '',
+                snippet: nextEditingItem.snippet || '',
+                taskStats: nextEditingItem.taskStats ? { ...nextEditingItem.taskStats } : { total: 0, done: 0 },
+              };
               showToast('检测到云端更新了当前页面（继续输入将保留本地版）', {
                 actionLabel: '加载云端版本',
                 duration: 9000,
                 onAction: async () => {
+                  clearTimeout(state.syncTimer);
+                  const cur = getItemById(editingPageId);
+                  if (cur && !cur.deleted) {
+                    cur.title = remoteSnap.title;
+                    cur.content = '';
+                    cur.contentLoaded = false;
+                    cur.contentHash = remoteSnap.contentHash;
+                    cur.contentLength = remoteSnap.contentLength;
+                    cur.contentUpdatedAt = remoteSnap.contentUpdatedAt;
+                    cur.bodyFile = remoteSnap.bodyFile;
+                    cur.snippet = remoteSnap.snippet;
+                    cur.taskStats = { ...remoteSnap.taskStats };
+                    state.dirty = false;
+                  }
                   await ensureItemBodyLoaded(editingPageId, { forceRefetch: true });
                   renderAll();
                   showToast('已加载云端最新版本');
@@ -1452,11 +1492,15 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
         }
       }
 
-      // Warm up any newly synced unloaded bodies in the background (prioritizing active page & tasks)
+      // Warm up any newly synced unloaded bodies in the background (prioritizing active page & tasks,
+      // while skipping a page currently being actively typed into after a remote update).
       const priorityIds = [];
-      if (state.route.type === 'page' && state.route.itemId) priorityIds.push(state.route.itemId);
+      const excludeIds = skipWarmupPageId ? [skipWarmupPageId] : [];
+      if (state.route.type === 'page' && state.route.itemId && state.route.itemId !== skipWarmupPageId) {
+        priorityIds.push(state.route.itemId);
+      }
       if (downloadedBodyIds.length > 0 || getActiveItems().some((it) => it.contentLoaded === false)) {
-        warmUpUnloadedBodies({ priorityIds });
+        warmUpUnloadedBodies({ priorityIds, excludeIds });
       }
 
       if (migratedFromLegacy) {
@@ -1584,7 +1628,10 @@ function requestDeletePage(itemId) {
 function deletePage(itemId) {
   const item = getItemById(itemId);
   if (!item) return;
-  const snap = { ...item };
+  const snap = {
+    ...item,
+    taskStats: item.taskStats ? { ...item.taskStats } : { total: 0, done: 0 },
+  };
   delete item.isStarterSeed;
   item.deleted = true;
   item.updatedAt = nextMonotonicTs(item.updatedAt);
@@ -1600,9 +1647,20 @@ function deletePage(itemId) {
         const nextTs = nextMonotonicTs(target.updatedAt);
         delete target.isStarterSeed;
         target.deleted = false;
+        target.bodyCleaned = false;
         target.updatedAt = nextTs;
-        if (target.contentLoaded !== false || snap.contentLoaded !== false) {
-          refreshItemContentFields(target, target.content || snap.content || '', nextTs);
+        if (snap.contentLoaded !== false) {
+          refreshItemContentFields(target, snap.content || '', nextTs);
+        } else {
+          // Body was not loaded prior to deletion; restore its cloud pointer instead of uploading ''
+          target.content = '';
+          target.contentLoaded = false;
+          target.contentHash = snap.contentHash || '';
+          target.contentLength = snap.contentLength || 0;
+          target.contentUpdatedAt = snap.contentUpdatedAt || snap.updatedAt || nextTs;
+          target.bodyFile = snap.bodyFile || '';
+          target.snippet = snap.snippet || '';
+          target.taskStats = { ...snap.taskStats };
         }
         markLocalChanged({ dirtyBodyIds: target.contentLoaded !== false ? [target.id] : [] });
         navigate({ type: 'page', itemId: target.id });
@@ -3448,7 +3506,7 @@ function buildEditorBlock(item, { livePreviewEl = null } = {}) {
       const start = ta.selectionStart;
       const end = ta.selectionEnd;
       const val = ta.value;
-      const lineStart = val.lastIndexOf('\n', start - 1) + 1;
+      const lineStart = start === 0 ? 0 : val.lastIndexOf('\n', start - 1) + 1;
       if (e.shiftKey) {
         if (val.slice(lineStart, lineStart + 2) === '  ') {
           ta.value = val.slice(0, lineStart) + val.slice(lineStart + 2);
@@ -3468,15 +3526,18 @@ function buildEditorBlock(item, { livePreviewEl = null } = {}) {
       const pos = ta.selectionStart;
       if (pos === ta.selectionEnd) {
         const val = ta.value;
-        const lineStart = val.lastIndexOf('\n', pos - 1) + 1;
+        const lineStart = pos === 0 ? 0 : val.lastIndexOf('\n', pos - 1) + 1;
+        const nextNl = val.indexOf('\n', pos);
+        const lineEnd = nextNl === -1 ? val.length : nextNl;
         const currentLine = val.slice(lineStart, pos);
+        const trailingText = val.slice(pos, lineEnd);
 
         const taskMatch = currentLine.match(/^(\s*[-*+]\s+)\[[ xX]\]\s+(.*)$/);
         if (taskMatch) {
           e.preventDefault();
-          if (!taskMatch[2].trim()) {
+          if (!taskMatch[2].trim() && !trailingText.trim()) {
             // Empty checklist line -> exit list cleanly
-            ta.value = val.slice(0, lineStart) + val.slice(pos);
+            ta.value = val.slice(0, lineStart) + val.slice(lineEnd);
             ta.setSelectionRange(lineStart, lineStart);
           } else {
             const insert = `\n${taskMatch[1]}[ ] `;
@@ -3490,8 +3551,8 @@ function buildEditorBlock(item, { livePreviewEl = null } = {}) {
         const bulletMatch = currentLine.match(/^(\s*[-*+]\s+)(.*)$/);
         if (bulletMatch) {
           e.preventDefault();
-          if (!bulletMatch[2].trim()) {
-            ta.value = val.slice(0, lineStart) + val.slice(pos);
+          if (!bulletMatch[2].trim() && !trailingText.trim()) {
+            ta.value = val.slice(0, lineStart) + val.slice(lineEnd);
             ta.setSelectionRange(lineStart, lineStart);
           } else {
             const insert = `\n${bulletMatch[1]}`;
@@ -3505,8 +3566,8 @@ function buildEditorBlock(item, { livePreviewEl = null } = {}) {
         const numMatch = currentLine.match(/^(\s*)(\d+)\.\s+(.*)$/);
         if (numMatch) {
           e.preventDefault();
-          if (!numMatch[3].trim()) {
-            ta.value = val.slice(0, lineStart) + val.slice(pos);
+          if (!numMatch[3].trim() && !trailingText.trim()) {
+            ta.value = val.slice(0, lineStart) + val.slice(lineEnd);
             ta.setSelectionRange(lineStart, lineStart);
           } else {
             const insert = `\n${numMatch[1]}${Number(numMatch[2]) + 1}. `;
@@ -3534,7 +3595,7 @@ function autoSizeTextarea(ta) {
 function insertLinePrefix(ta, prefix) {
   const pos = ta.selectionStart;
   const val = ta.value;
-  const lineStart = val.lastIndexOf('\n', pos - 1) + 1;
+  const lineStart = pos === 0 ? 0 : val.lastIndexOf('\n', pos - 1) + 1;
   ta.value = val.slice(0, lineStart) + prefix + val.slice(lineStart);
   ta.focus();
   ta.setSelectionRange(pos + prefix.length, pos + prefix.length);
