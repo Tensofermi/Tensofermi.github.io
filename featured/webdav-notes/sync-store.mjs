@@ -285,11 +285,46 @@ export const DEFAULT_WELCOME_CONTENT = [
   '- [x] 试着从左下角打开「导出 MD」或「备份」，导出一个 `.zip` 解压查看目录结构',
 ].join('\n');
 
+const KNOWN_STARTER_IDS = new Set([DEFAULT_GROUP_ID, 'work', 'life', 'welcome_note']);
+
+function parseFiniteTimestamp(raw, fallback) {
+  if (raw === null || raw === undefined || raw === '' || typeof raw === 'boolean') {
+    return fallback;
+  }
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+export function sanitizeBodyFilePath(rawPath) {
+  const s = String(rawPath || '').trim();
+  if (!s || !s.startsWith('notes/') || !s.endsWith('.md')) return '';
+  if (s.includes('\\') || s.includes('..')) return '';
+  const rel = s.slice('notes/'.length);
+  return rel && !rel.includes('/') ? s : '';
+}
+
+export function buildContentBodyFile(noteId, contentHash) {
+  const safeId = String(noteId || '').trim();
+  if (!safeId || safeId.includes('/') || safeId.includes('\\') || safeId.includes('..')) return '';
+  const cleanHash = String(contentHash || '').trim().toLowerCase();
+  if (/^[0-9a-f]{8,}$/.test(cleanHash)) {
+    return `notes/${safeId}.${cleanHash.slice(0, 8)}.md`;
+  }
+  return `notes/${safeId}.md`;
+}
+
 export function isUntouchedStarterRecord(rec) {
   if (!rec || typeof rec !== 'object') return false;
   if (rec.isStarterSeed === true) return true;
-  const ts = Number(rec.updatedAt);
-  return Number.isFinite(ts) && ts <= STARTER_SEED_TS;
+  const ts = parseFiniteTimestamp(rec.updatedAt, NaN);
+  return Number.isFinite(ts) && ts === STARTER_SEED_TS && KNOWN_STARTER_IDS.has(String(rec.id || ''));
+}
+
+function hasRawRemoteRecords(raw) {
+  if (!raw || typeof raw !== 'object') return false;
+  const hasGroups = Array.isArray(raw.groups) && raw.groups.length > 0;
+  const hasItems = Array.isArray(raw.items) && raw.items.length > 0;
+  return hasGroups || hasItems;
 }
 
 const STARTER_GROUP_DEFAULTS = new Map([
@@ -479,8 +514,8 @@ export function createEmptyDataset(now = Date.now()) {
 
 function sanitizeGroup(raw, fallbackTime = Date.now(), index = 0) {
   if (!raw || typeof raw !== 'object' || !raw.id) return null;
-  const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : fallbackTime;
-  const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt;
+  const createdAt = parseFiniteTimestamp(raw.createdAt, fallbackTime);
+  const updatedAt = parseFiniteTimestamp(raw.updatedAt, createdAt);
   const out = {
     id: String(raw.id),
     name: String(raw.name || '未命名项目').slice(0, 60),
@@ -536,11 +571,13 @@ function computeTaskSummaryFromContent(content, isTodo = false, done = false) {
 export function refreshItemContentFields(item, nextContent, ts = null) {
   const content = String(nextContent ?? '');
   const nowTs = ts ?? Date.now();
+  const nextHash = computeContentHash(content);
   item.content = content;
   item.contentLoaded = true;
-  item.contentHash = computeContentHash(content);
+  item.contentHash = nextHash;
   item.contentLength = content.length;
   item.contentUpdatedAt = nowTs;
+  item.bodyFile = buildContentBodyFile(item.id, nextHash);
   item.taskStats = computeTaskSummaryFromContent(content, item.isTodo, item.done);
   item.snippet = computePlainSnippet(content);
   item.bodyCleaned = false;
@@ -549,8 +586,8 @@ export function refreshItemContentFields(item, nextContent, ts = null) {
 
 function sanitizeItem(raw, fallbackTime = Date.now(), { isIndexOnly = false } = {}) {
   if (!raw || typeof raw !== 'object' || !raw.id) return null;
-  const createdAt = Number.isFinite(Number(raw.createdAt)) ? Number(raw.createdAt) : fallbackTime;
-  const updatedAt = Number.isFinite(Number(raw.updatedAt)) ? Number(raw.updatedAt) : createdAt;
+  const createdAt = parseFiniteTimestamp(raw.createdAt, fallbackTime);
+  const updatedAt = parseFiniteTimestamp(raw.updatedAt, createdAt);
   const icon = typeof raw.icon === 'string' && raw.icon.trim() ? raw.icon.trim().slice(0, 8) : '';
   const hasOrder =
     raw.order !== null &&
@@ -560,14 +597,13 @@ function sanitizeItem(raw, fallbackTime = Date.now(), { isIndexOnly = false } = 
   const isTodo = Boolean(raw.isTodo);
   const done = Boolean(raw.done);
   const deleted = Boolean(raw.deleted);
+  const bodyFile = sanitizeBodyFilePath(raw.bodyFile);
   const hasInlineContent = !isIndexOnly && typeof raw.content === 'string' && raw.contentLoaded !== false;
 
   if (hasInlineContent) {
     const content = raw.content;
     const contentHash = computeContentHash(content);
-    const contentUpdatedAt = Number.isFinite(Number(raw.contentUpdatedAt))
-      ? Number(raw.contentUpdatedAt)
-      : updatedAt;
+    const contentUpdatedAt = parseFiniteTimestamp(raw.contentUpdatedAt, updatedAt);
     const out = {
       id: String(raw.id),
       groupId: String(raw.groupId || DEFAULT_GROUP_ID),
@@ -579,6 +615,7 @@ function sanitizeItem(raw, fallbackTime = Date.now(), { isIndexOnly = false } = 
       contentHash: deleted && raw.bodyCleaned ? '' : contentHash,
       contentLength: deleted && raw.bodyCleaned ? 0 : content.length,
       contentUpdatedAt,
+      bodyFile: deleted && raw.bodyCleaned ? '' : bodyFile,
       taskStats: deleted ? { total: 0, done: 0 } : computeTaskSummaryFromContent(content, isTodo, done),
       snippet: deleted ? '' : computePlainSnippet(content),
       bodyCleaned: Boolean(raw.bodyCleaned),
@@ -598,9 +635,7 @@ function sanitizeItem(raw, fallbackTime = Date.now(), { isIndexOnly = false } = 
   const contentLength = Number.isFinite(Number(raw.contentLength))
     ? Math.max(0, Math.floor(Number(raw.contentLength)))
     : 0;
-  const contentUpdatedAt = Number.isFinite(Number(raw.contentUpdatedAt))
-    ? Number(raw.contentUpdatedAt)
-    : updatedAt;
+  const contentUpdatedAt = parseFiniteTimestamp(raw.contentUpdatedAt, updatedAt);
   const isEmptyKnown =
     deleted || (contentLength === 0 && (!contentHash || contentHash === EMPTY_CONTENT_HASH));
 
@@ -612,9 +647,10 @@ function sanitizeItem(raw, fallbackTime = Date.now(), { isIndexOnly = false } = 
     title: String(raw.title ?? '').slice(0, 200),
     content: '',
     contentLoaded: isEmptyKnown,
-    contentHash: deleted && raw.bodyCleaned ? '' : contentHash || EMPTY_CONTENT_HASH,
+    contentHash: deleted && (raw.bodyCleaned || contentLength === 0) ? '' : contentHash || EMPTY_CONTENT_HASH,
     contentLength: deleted && raw.bodyCleaned ? 0 : contentLength,
     contentUpdatedAt,
+    bodyFile: deleted && raw.bodyCleaned ? '' : bodyFile,
     taskStats: deleted ? { total: 0, done: 0 } : sanitizeTaskStats(raw.taskStats, isTodo, done),
     snippet: deleted ? '' : String(raw.snippet ?? '').slice(0, 180),
     bodyCleaned: Boolean(raw.bodyCleaned),
@@ -633,18 +669,19 @@ function sanitizeItem(raw, fallbackTime = Date.now(), { isIndexOnly = false } = 
 export function toIndexItemRecord(item, { preserveStarterSeed = false } = {}) {
   const isLoaded = item.contentLoaded !== false;
   const deleted = Boolean(item.deleted);
-  const contentHash =
-    deleted && item.bodyCleaned
-      ? ''
-      : isLoaded
-        ? computeContentHash(item.content ?? '')
-        : item.contentHash || EMPTY_CONTENT_HASH;
   const contentLength =
     deleted && item.bodyCleaned
       ? 0
       : isLoaded
         ? String(item.content ?? '').length
         : Number(item.contentLength) || 0;
+  const isCompactedTombstone = deleted && (item.bodyCleaned || contentLength === 0);
+  const contentHash = isCompactedTombstone
+    ? ''
+    : isLoaded
+      ? computeContentHash(item.content ?? '')
+      : item.contentHash || EMPTY_CONTENT_HASH;
+  const bodyFile = deleted && item.bodyCleaned ? '' : sanitizeBodyFilePath(item.bodyFile);
   const taskStats = deleted
     ? { total: 0, done: 0 }
     : isLoaded
@@ -664,9 +701,7 @@ export function toIndexItemRecord(item, { preserveStarterSeed = false } = {}) {
     title: String(item.title ?? '').slice(0, 200),
     contentHash,
     contentLength,
-    contentUpdatedAt: Number.isFinite(Number(item.contentUpdatedAt))
-      ? Number(item.contentUpdatedAt)
-      : item.updatedAt,
+    contentUpdatedAt: parseFiniteTimestamp(item.contentUpdatedAt, item.updatedAt),
     taskStats,
     snippet,
     bodyCleaned: Boolean(item.bodyCleaned),
@@ -678,6 +713,9 @@ export function toIndexItemRecord(item, { preserveStarterSeed = false } = {}) {
     updatedAt: item.updatedAt,
     deleted,
   };
+  if (bodyFile) {
+    out.bodyFile = bodyFile;
+  }
   if (preserveStarterSeed && item.isStarterSeed === true) {
     out.isStarterSeed = true;
   }
@@ -910,7 +948,7 @@ function mergeItemRecords(localList, remoteList) {
 
 export function mergeDatasets(localRaw, remoteRaw, now = Date.now(), { stripLegacyStarter = false } = {}) {
   const local = normalizeDataset(localRaw, now);
-  if (!remoteRaw) {
+  if (!hasRawRemoteRecords(remoteRaw)) {
     return {
       dataset: local,
       changedFromLocal: false,
@@ -919,10 +957,7 @@ export function mergeDatasets(localRaw, remoteRaw, now = Date.now(), { stripLega
     };
   }
   const remote = normalizeDataset(remoteRaw, now);
-  const hasRemoteData = remote.groups.length > 0 || remote.items.length > 0;
-  const stripped = hasRemoteData
-    ? stripUntouchedStarterRecords(local, { stripLegacyPristine: stripLegacyStarter })
-    : { groups: local.groups, items: local.items, strippedGroupIds: [], strippedItemIds: [] };
+  const stripped = stripUntouchedStarterRecords(local, { stripLegacyPristine: stripLegacyStarter });
   const strippedAny = stripped.strippedGroupIds.length > 0 || stripped.strippedItemIds.length > 0;
 
   const groupMerge = mergeRecords(stripped.groups, remote.groups);
@@ -959,7 +994,9 @@ export function mergeDatasets(localRaw, remoteRaw, now = Date.now(), { stripLega
 /**
  * Merge local full/partial dataset against remote split-file `index.json`.
  * Commutative tie-breaking operates strictly on canonical index records (without body text),
- * and produces exact incremental lists: `bodiesToUpload`, `bodiesToDownload`, `bodiesToDelete`.
+ * and produces exact incremental lists: `bodiesToUpload`, `bodiesToDownload`, `bodiesToDelete`,
+ * `tombstoneFilesToDelete`, and `obsoleteBodyFiles` (old content-addressed versions superseded
+ * by a new upload, safe to delete AFTER `index.json` commits atomically).
  * Untouched local starter seeds are automatically stripped whenever remote already has data,
  * so logging in on a fresh device NEVER overwrites cloud notes or resurrects default folders.
  */
@@ -970,12 +1007,25 @@ export function mergeSplitDatasets(
   { stripLegacyStarter = false } = {}
 ) {
   const local = normalizeDataset(localRaw, now);
-  if (!remoteIndexRaw) {
+  if (!hasRawRemoteRecords(remoteIndexRaw)) {
     const pruned = pruneOldTombstones(local, now);
-    const bodiesToUpload = pruned.items.filter((it) => !it.deleted && it.contentLoaded !== false);
-    const bodiesToDelete = pruned.items
-      .filter((it) => it.deleted && it.updatedAt < now - 24 * 60 * 60 * 1000 && !it.bodyCleaned)
-      .map((it) => it.id);
+    const bodiesToUpload = pruned.items
+      .filter((it) => !it.deleted && it.contentLoaded !== false)
+      .map((it) => {
+        const hash = computeContentHash(it.content ?? '');
+        it.contentHash = hash;
+        it.bodyFile = buildContentBodyFile(it.id, hash);
+        return it;
+      });
+    const compactCutoff = now - 24 * 60 * 60 * 1000;
+    const tombstoneItems = pruned.items.filter(
+      (it) => it.deleted && it.updatedAt < compactCutoff && !it.bodyCleaned
+    );
+    const bodiesToDelete = tombstoneItems.map((it) => it.id);
+    const tombstoneFilesToDelete = tombstoneItems.map((it) => ({
+      id: it.id,
+      paths: Array.from(new Set([sanitizeBodyFilePath(it.bodyFile), `notes/${it.id}.md`].filter(Boolean))),
+    }));
     return {
       dataset: pruned,
       indexPayload: buildSplitIndex(pruned, now),
@@ -984,15 +1034,14 @@ export function mergeSplitDatasets(
       bodiesToUpload,
       bodiesToDownload: [],
       bodiesToDelete,
+      tombstoneFilesToDelete,
+      obsoleteBodyFiles: [],
       strippedStarterItemIds: [],
     };
   }
 
   const remote = normalizeDataset(remoteIndexRaw, now, { isIndexOnly: true });
-  const hasRemoteData = remote.groups.length > 0 || remote.items.length > 0;
-  const stripped = hasRemoteData
-    ? stripUntouchedStarterRecords(local, { stripLegacyPristine: stripLegacyStarter })
-    : { groups: local.groups, items: local.items, strippedGroupIds: [], strippedItemIds: [] };
+  const stripped = stripUntouchedStarterRecords(local, { stripLegacyPristine: stripLegacyStarter });
   const strippedAny = stripped.strippedGroupIds.length > 0 || stripped.strippedItemIds.length > 0;
 
   const groupMerge = mergeRecords(stripped.groups, remote.groups);
@@ -1004,6 +1053,7 @@ export function mergeSplitDatasets(
   const mergedItems = [];
   const bodiesToUpload = [];
   const bodiesToDownload = [];
+  const obsoleteBodyFiles = [];
   let changedFromLocal = groupMerge.changedFromLocal || strippedAny;
   let changedFromRemote = groupMerge.changedFromRemote;
 
@@ -1012,11 +1062,14 @@ export function mergeSplitDatasets(
     const rem = remoteMap.get(id) || null;
 
     if (loc && !rem) {
-      mergedItems.push(loc);
-      changedFromRemote = true;
       if (!loc.deleted && loc.contentLoaded !== false) {
+        const hash = computeContentHash(loc.content ?? '');
+        loc.contentHash = hash;
+        loc.bodyFile = buildContentBodyFile(loc.id, hash);
         bodiesToUpload.push(loc);
       }
+      mergedItems.push(loc);
+      changedFromRemote = true;
       continue;
     }
 
@@ -1035,17 +1088,28 @@ export function mergeSplitDatasets(
 
     if (cmp > 0) {
       // Local record wins
-      mergedItems.push(loc);
       changedFromRemote = true;
       const bodyDiffers =
         !loc.deleted &&
         loc.contentLoaded !== false &&
         (rem.deleted || locIdx.contentHash !== remIdx.contentHash);
       if (bodyDiffers) {
+        const nextFile = buildContentBodyFile(loc.id, locIdx.contentHash);
+        const prevRemoteFile = sanitizeBodyFilePath(rem.bodyFile) || (!rem.deleted ? `notes/${rem.id}.md` : '');
+        loc.bodyFile = nextFile;
         bodiesToUpload.push(loc);
-      } else if (!loc.deleted && !loc.contentLoaded) {
-        bodiesToDownload.push(loc.id);
+        if (prevRemoteFile && prevRemoteFile !== nextFile) {
+          obsoleteBodyFiles.push(prevRemoteFile);
+        }
+      } else {
+        if (!loc.deleted && !loc.bodyFile && rem.bodyFile && locIdx.contentHash === remIdx.contentHash) {
+          loc.bodyFile = rem.bodyFile;
+        }
+        if (!loc.deleted && !loc.contentLoaded) {
+          bodiesToDownload.push(loc.id);
+        }
       }
+      mergedItems.push(loc);
     } else if (cmp < 0) {
       // Remote record wins
       changedFromLocal = true;
@@ -1066,6 +1130,9 @@ export function mergeSplitDatasets(
       }
     } else {
       // Exact tie on index metadata: preserve local loaded body if present
+      if (!loc.bodyFile && rem.bodyFile) {
+        loc.bodyFile = rem.bodyFile;
+      }
       mergedItems.push(loc);
       if (!loc.deleted && !loc.contentLoaded) {
         bodiesToDownload.push(loc.id);
@@ -1099,9 +1166,14 @@ export function mergeSplitDatasets(
   );
 
   const compactCutoff = now - 24 * 60 * 60 * 1000;
-  const bodiesToDelete = pruned.items
-    .filter((it) => it.deleted && it.updatedAt < compactCutoff && !it.bodyCleaned)
-    .map((it) => it.id);
+  const tombstoneItems = pruned.items.filter(
+    (it) => it.deleted && it.updatedAt < compactCutoff && !it.bodyCleaned
+  );
+  const bodiesToDelete = tombstoneItems.map((it) => it.id);
+  const tombstoneFilesToDelete = tombstoneItems.map((it) => ({
+    id: it.id,
+    paths: Array.from(new Set([sanitizeBodyFilePath(it.bodyFile), `notes/${it.id}.md`].filter(Boolean))),
+  }));
 
   return {
     dataset: pruned,
@@ -1111,6 +1183,8 @@ export function mergeSplitDatasets(
     bodiesToUpload,
     bodiesToDownload,
     bodiesToDelete,
+    tombstoneFilesToDelete,
+    obsoleteBodyFiles: Array.from(new Set(obsoleteBodyFiles)),
     strippedStarterItemIds: stripped.strippedItemIds,
   };
 }

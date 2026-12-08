@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208a';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208b';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -10,12 +10,13 @@ import {
   normalizeBaseUrl,
   normalizeFolder,
   noteFilePath,
-} from './dav-client.mjs?v=20261208a';
+  resolveNoteFilePaths,
+} from './dav-client.mjs?v=20261208b';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261208a';
+} from './idb-store.mjs?v=20261208b';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -45,14 +46,14 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261208a';
+} from './sync-store.mjs?v=20261208b';
 import {
   allocateUniqueZipPath,
   createZipBlob,
   decodeUtf8Bytes,
   parseZipArrayBuffer,
   sanitizePathSegment,
-} from './zip-util.mjs?v=20261208a';
+} from './zip-util.mjs?v=20261208b';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -147,7 +148,7 @@ export default {
   if ($request_method = OPTIONS) {
     add_header Access-Control-Allow-Origin $http_origin always;
     add_header Access-Control-Allow-Methods "GET,HEAD,PUT,DELETE,OPTIONS,PROPFIND,MKCOL" always;
-    add_header Access-Control-Allow-Headers "Authorization,Content-Type,Depth,If-Match" always;
+    add_header Access-Control-Allow-Headers "Authorization,Content-Type,Depth,If-Match,If-None-Match" always;
     add_header Access-Control-Max-Age 86400 always;
     return 204;
   }
@@ -718,8 +719,16 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
   const promise = (async () => {
     const client = new WebDAVClient(state.config);
     const expectedHash = item.contentHash || '';
+    const candidatePaths = resolveNoteFilePaths(item);
     try {
-      const res = await client.readText(noteFilePath(item.id));
+      let res = { exists: false, text: null, etag: null, lastModified: null };
+      for (const filePath of candidatePaths) {
+        const attempt = await client.readText(filePath);
+        if (attempt.exists) {
+          res = attempt;
+          break;
+        }
+      }
       const latest = getItemById(itemId);
       if (!latest || latest.deleted) return latest;
       // Avoid overwriting if user somehow loaded/edited while request was in flight
@@ -846,12 +855,34 @@ async function ensureAllActiveBodiesLoaded() {
   return res.ok;
 }
 
+function carryOverLoadedBodies(currentDataset, nextDataset) {
+  if (!currentDataset || !nextDataset) return;
+  const loadedById = new Map();
+  for (const it of currentDataset.items || []) {
+    if (!it.deleted && it.contentLoaded !== false && typeof it.content === 'string') {
+      loadedById.set(it.id, it);
+    }
+  }
+  for (const target of nextDataset.items || []) {
+    if (target.deleted || target.contentLoaded !== false) continue;
+    const cached = loadedById.get(target.id);
+    if (cached && cached.contentHash && cached.contentHash === target.contentHash) {
+      target.content = cached.content;
+      target.contentLoaded = true;
+      target.contentLength = cached.content.length;
+    }
+  }
+}
+
 /**
  * Race-safe, conflict-resilient v3 split-file sync:
- * - Two-phase write: PUT dirty `notes/<id>.md` FIRST, then PUT `index.json` with `If-Match`.
- * - Tracks `localRevision` so edits typed while an upload is in flight are NEVER overwritten.
- * - Automatically migrates legacy single-file `data.json` into `index.json` + `notes/*.md`
- *   while preserving legacy `data.json` untouched as a read-only safety backup.
+ * - Content-addressed immutable note bodies (`notes/<id>.<hash8>.md`): concurrent writes
+ *   NEVER overwrite a winning peer's body, and mid-flight crashes never tear existing index links.
+ * - Two-phase write: PUT new `notes/<id>.<hash8>.md` FIRST, then PUT `index.json` with `If-Match`
+ *   (or `If-None-Match: *` + pre-write recheck on empty-folder init).
+ * - Phase 3 (post-commit): best-effort cleanup of superseded old body files and failed retry orphans.
+ * - Tracks `localRevision` so edits typed while an upload is in flight are NEVER overwritten,
+ *   and carries over bodies loaded by background warmup during sync to avoid redundant GETs.
  */
 async function syncWithCloud({ silent = false, forcePull = false } = {}) {
   if (!isWebDAVReady()) return false;
@@ -907,6 +938,8 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
       let downloadedBodyIds = [];
       let cleanedBodyIds = [];
       let strippedStarterIds = [];
+      let obsoleteBodyFiles = [];
+      const uploadedPathsThisSync = new Set();
       const isFirstEverCloudSync = !state.syncMeta.lastSyncedAt;
 
       for (let attempt = 0; attempt <= MAX_CONFLICT_RETRIES; attempt += 1) {
@@ -934,13 +967,27 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
           await client.ensureSubfolder(NOTES_DIR);
           const activeBodies = merged.items.filter((it) => !it.deleted && it.contentLoaded !== false);
           await runWithConcurrency(activeBodies, UPLOAD_CONCURRENCY, async (it) => {
-            await client.writeText(noteFilePath(it.id), it.content ?? '');
+            const hash = computeContentHash(it.content ?? '');
+            it.contentHash = hash;
+            const targetPath = noteFilePath(it.id, hash);
+            it.bodyFile = targetPath;
+            await client.writeText(targetPath, it.content ?? '');
+            uploadedPathsThisSync.add(targetPath);
           });
+
+          // Narrow race window for servers (like Jianguoyun) that accept but do not enforce If-None-Match: *
+          const recheckIdx = await client.readJson(INDEX_FILENAME);
+          if (recheckIdx.exists && attempt < MAX_CONFLICT_RETRIES) {
+            continue;
+          }
 
           const indexPayload = buildSplitIndex(merged);
           try {
-            const putRes = await client.writeJson(INDEX_FILENAME, indexPayload);
+            const putRes = await client.writeJson(INDEX_FILENAME, indexPayload, {
+              ifNoneMatch: '*',
+            });
             syncedDataset = merged;
+            obsoleteBodyFiles = [];
             saveSyncMeta({
               layout: SPLIT_LAYOUT_TAG,
               etag: putRes.etag || null,
@@ -971,6 +1018,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
           !state.dirty
         ) {
           syncedDataset = mergeRes.dataset;
+          obsoleteBodyFiles = [];
           saveSyncMeta({
             layout: SPLIT_LAYOUT_TAG,
             etag: remoteIndex.etag || state.syncMeta.etag,
@@ -980,32 +1028,48 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
           break;
         }
 
-        // Phase 1: upload dirty note bodies BEFORE updating index.json
+        // Phase 1: upload new immutable content-addressed bodies BEFORE updating index.json
         if (mergeRes.bodiesToUpload.length > 0) {
           await client.ensureSubfolder(NOTES_DIR);
           await runWithConcurrency(mergeRes.bodiesToUpload, UPLOAD_CONCURRENCY, async (it) => {
-            await client.writeText(noteFilePath(it.id), it.content ?? '');
+            const hash = it.contentHash || computeContentHash(it.content ?? '');
+            const targetPath = it.bodyFile || noteFilePath(it.id, hash);
+            it.bodyFile = targetPath;
+            await client.writeText(targetPath, it.content ?? '');
+            uploadedPathsThisSync.add(targetPath);
           });
         }
 
         // Best-effort cleanup of >24h compacted tombstone body files
         cleanedBodyIds = [];
-        if (mergeRes.bodiesToDelete.length > 0) {
-          await runWithConcurrency(mergeRes.bodiesToDelete, UPLOAD_CONCURRENCY, async (delId) => {
-            try {
-              await client.deleteFile(noteFilePath(delId));
-              cleanedBodyIds.push(delId);
-            } catch {
-              // Non-fatal: will retry on a future sync
+        const tombstoneJobs = mergeRes.tombstoneFilesToDelete || [];
+        if (tombstoneJobs.length > 0) {
+          await runWithConcurrency(tombstoneJobs, UPLOAD_CONCURRENCY, async (job) => {
+            let allDeleted = true;
+            for (const delPath of job.paths || []) {
+              try {
+                await client.deleteFile(delPath);
+              } catch {
+                allDeleted = false;
+              }
+            }
+            if (allDeleted) {
+              cleanedBodyIds.push(job.id);
             }
           });
           if (cleanedBodyIds.length > 0) {
             const cleanedSet = new Set(cleanedBodyIds);
             for (const it of mergeRes.dataset.items) {
-              if (cleanedSet.has(it.id)) it.bodyCleaned = true;
+              if (cleanedSet.has(it.id)) {
+                it.bodyCleaned = true;
+                it.bodyFile = '';
+              }
             }
             for (const it of mergeRes.indexPayload.items) {
-              if (cleanedSet.has(it.id)) it.bodyCleaned = true;
+              if (cleanedSet.has(it.id)) {
+                it.bodyCleaned = true;
+                delete it.bodyFile;
+              }
             }
           }
         }
@@ -1016,6 +1080,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
             ifMatch: remoteIndex.etag || null,
           });
           syncedDataset = mergeRes.dataset;
+          obsoleteBodyFiles = mergeRes.obsoleteBodyFiles || [];
           saveSyncMeta({
             layout: SPLIT_LAYOUT_TAG,
             etag: putRes.etag || null,
@@ -1031,6 +1096,30 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
         }
       }
 
+      // Phase 3 (post-commit): best-effort cleanup of superseded old body files & lost-retry orphans
+      if (syncedDataset && (obsoleteBodyFiles.length > 0 || uploadedPathsThisSync.size > 0)) {
+        const activeReferenced = new Set();
+        for (const it of syncedDataset.items) {
+          if (it.deleted) continue;
+          for (const p of resolveNoteFilePaths(it)) activeReferenced.add(p);
+        }
+        const staleFiles = Array.from(new Set([...obsoleteBodyFiles, ...uploadedPathsThisSync])).filter(
+          (p) => p && !activeReferenced.has(p)
+        );
+        if (staleFiles.length > 0) {
+          await runWithConcurrency(staleFiles, UPLOAD_CONCURRENCY, async (oldPath) => {
+            try {
+              await client.deleteFile(oldPath);
+            } catch {
+              // Non-fatal: superseded immutable file does not affect index integrity
+            }
+          });
+        }
+      }
+
+      // Preserve bodies loaded by background warmup or page opens while sync was in flight
+      carryOverLoadedBodies(state.dataset, syncedDataset);
+
       const staleStarterBodyIds = strippedStarterIds.filter((id) => {
         const cur = syncedDataset.items.find((it) => it.id === id);
         return !cur || cur.deleted || cur.contentLoaded === false;
@@ -1040,6 +1129,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
       // Critical race guard: if user typed/edited while upload was in flight, re-merge instead of clobbering!
       if (state.localRevision !== syncedFromRev) {
         const postMerge = mergeDatasets(state.dataset, syncedDataset);
+        carryOverLoadedBodies(state.dataset, postMerge.dataset);
         state.dataset = postMerge.dataset;
         state.dirty = true;
         state.syncStatus = 'pending';
