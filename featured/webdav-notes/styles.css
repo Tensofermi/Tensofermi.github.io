@@ -1706,6 +1706,9 @@ html[data-theme="dark"] .theme-icon-moon { display: block; }
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
   border-right: 1px solid var(--border);
+  vertical-align: top;
+  word-break: normal;
+  overflow-wrap: break-word;
 }
 
 .md-table th:last-child,
@@ -1721,6 +1724,7 @@ html[data-theme="dark"] .theme-icon-moon { display: block; }
   background: var(--bg-sidebar);
   font-weight: 600;
   color: var(--text);
+  white-space: nowrap;
 }
 
 .md-empty {

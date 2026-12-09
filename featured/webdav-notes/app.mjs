@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261208g';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261209a';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -12,12 +12,12 @@ import {
   normalizeFolder,
   noteFilePath,
   resolveNoteFilePaths,
-} from './dav-client.mjs?v=20261208g';
+} from './dav-client.mjs?v=20261209a';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261208g';
+} from './idb-store.mjs?v=20261209a';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -47,14 +47,14 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261208g';
+} from './sync-store.mjs?v=20261209a';
 import {
   allocateUniqueZipPath,
   createZipBlob,
   decodeUtf8Bytes,
   parseZipArrayBuffer,
   sanitizePathSegment,
-} from './zip-util.mjs?v=20261208g';
+} from './zip-util.mjs?v=20261209a';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
