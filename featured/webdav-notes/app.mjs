@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261209a';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261210a';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -12,12 +12,12 @@ import {
   normalizeFolder,
   noteFilePath,
   resolveNoteFilePaths,
-} from './dav-client.mjs?v=20261209a';
+} from './dav-client.mjs?v=20261210a';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261209a';
+} from './idb-store.mjs?v=20261210a';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -47,14 +47,14 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261209a';
+} from './sync-store.mjs?v=20261210a';
 import {
   allocateUniqueZipPath,
   createZipBlob,
   decodeUtf8Bytes,
   parseZipArrayBuffer,
   sanitizePathSegment,
-} from './zip-util.mjs?v=20261209a';
+} from './zip-util.mjs?v=20261210a';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -3239,20 +3239,26 @@ function ensureMermaidTheme(mermaid, theme) {
     },
     theme,
     fontFamily:
-      '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
+      '-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif',
     sequence: {
       useMaxWidth: false,
       wrap: true,
-      wrapPadding: 14,
-      width: 175,
+      wrapPadding: 16,
+      width: 210,
       height: 50,
-      actorMargin: 44,
+      actorMargin: 48,
       messageMargin: 36,
       mirrorActors: true,
     },
     flowchart: {
       useMaxWidth: true,
       htmlLabels: true,
+      wrappingWidth: 300,
+      padding: 18,
+      subGraphTitleMargin: {
+        top: 8,
+        bottom: 16,
+      },
     },
   });
   mermaidConfiguredTheme = theme;
