@@ -1909,6 +1909,53 @@ html[data-theme="dark"] .theme-icon-moon { display: block; }
   height: auto;
 }
 
+/* Isolate Mermaid SVG & <foreignObject> from .md-article typography rules so
+   rendered text metrics match mermaid.render()'s measurement environment 1:1. */
+.md-mermaid-stage svg,
+.mermaid-lightbox-canvas svg {
+  word-break: normal;
+  overflow-wrap: normal;
+  line-height: normal;
+  letter-spacing: normal;
+}
+
+.md-mermaid-stage svg foreignObject,
+.mermaid-lightbox-canvas svg foreignObject {
+  overflow: visible;
+}
+
+.md-mermaid-stage svg foreignObject h1,
+.md-mermaid-stage svg foreignObject h2,
+.md-mermaid-stage svg foreignObject h3,
+.md-mermaid-stage svg foreignObject h4,
+.md-mermaid-stage svg foreignObject h5,
+.md-mermaid-stage svg foreignObject h6,
+.md-mermaid-stage svg foreignObject p,
+.md-mermaid-stage svg foreignObject blockquote,
+.mermaid-lightbox-canvas svg foreignObject h1,
+.mermaid-lightbox-canvas svg foreignObject h2,
+.mermaid-lightbox-canvas svg foreignObject h3,
+.mermaid-lightbox-canvas svg foreignObject h4,
+.mermaid-lightbox-canvas svg foreignObject h5,
+.mermaid-lightbox-canvas svg foreignObject h6,
+.mermaid-lightbox-canvas svg foreignObject p,
+.mermaid-lightbox-canvas svg foreignObject blockquote {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  letter-spacing: normal;
+  line-height: inherit;
+}
+
+.md-mermaid-stage svg foreignObject code,
+.mermaid-lightbox-canvas svg foreignObject code {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: inherit;
+}
+
 .md-mermaid-hint {
   position: absolute;
   right: 10px;
