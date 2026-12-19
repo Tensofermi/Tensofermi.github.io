@@ -17,7 +17,7 @@
             } catch (e) {}
         })();
     </script>
-    <link rel="stylesheet" href="css/styles.css?v=20261204">
+    <link rel="stylesheet" href="css/styles.css?v=20261219">
 
     
 </head>
@@ -55,67 +55,179 @@
         </ul>
     </nav>
     
-    <main class="page-content">
-        <section class="content-panel">
-            <h2>Physics &amp; Statistical Mechanics</h2>
-            <ul>
-                <li><a href="featured/spin_model_demo/index.html">Monte Carlo Spin Simulations</a></li>
-                <li><a href="featured/misc/saw.html">Self-Avoiding Lévy Flights with PERM</a></li>
-                <li><a href="featured/15-puzzle/15_p.html">Nagaoka Ferromagnetism &amp; 15-Puzzle</a></li>
-                <li><a href="featured/misc/pebble.html">Rigidity Percolation: Pebble Game</a></li>
-                <li><a href="featured/misc/sphere2.html">Sphere in a Unit Cubic Lattice</a></li>
-            </ul>
+    <main class="page-content featured-page">
+        <section class="content-panel fx-intro">
+            <h2>作品</h2>
+            <p>都能直接在浏览器里打开运行：物理模拟、大模型架构图谱、AI 实验、计算机系统，以及一些小工具和小游戏。</p>
+            <nav class="fx-cats" aria-label="分类">
+                <a href="#physics">物理模拟 <span>5</span></a>
+                <a href="#atlas">大模型架构图谱 <span>6</span></a>
+                <a href="#ai">AI 与 Agent <span>3</span></a>
+                <a href="#systems">计算机系统 <span>3</span></a>
+                <a href="#tools">工具与创作 <span>4</span></a>
+                <a href="#games">游戏 <span>3</span></a>
+            </nav>
         </section>
 
-        <section class="content-panel">
-            <h2>AI &amp; Agent Lab</h2>
-            <ul>
-                <li><a href="featured/tools/chat/">Branching Chat Workbench</a></li>
-                <li><a href="featured/trajectory-lab/index.html">Trajectory Lab: Context &amp; Rollout Slate</a></li>
-                <li><a href="featured/tools/mulit/">Multi-Agent Context Orchestrator</a></li>
-                <li><a href="featured/tiny-model/index.html">TinyStories In-Browser Transformer</a></li>
-                <li><a href="featured/gpt3-atlas/">GPT-3 175B Architecture Atlas</a> <span class="atlas-sub">— 中文交互式架构图谱（Pre-LN 经典稠密基准）</span></li>
-                <li><a href="featured/llama31-atlas/">Llama 3.1 8B Architecture Atlas</a> <span class="atlas-sub">— 中文交互式架构图谱（现代稠密标杆：Pre-RMSNorm、128K 平滑 RoPE、32:8 GQA、SwiGLU）</span></li>
-                <li><a href="featured/deepseek-atlas/">DeepSeek V4.1 Flash Architecture Atlas</a> <span class="atlas-sub">— 中文交互式架构图谱（CSA2 稀疏、mHC、Engram、DSpark）</span></li>
-                <li><a href="featured/kimi-k3-atlas/">Kimi K3 Architecture Atlas</a> <span class="atlas-sub">— 中文交互式架构图谱（KDA+MLA 混合、Block AttnRes、LatentMoE）</span></li>
-                <li><a href="featured/qwen4-atlas/">Qwen4-35B-A3B Architecture Atlas</a> <span class="atlas-sub">— 中文交互式架构图谱（3:1 Gated DeltaNet + QSA 压缩块稀疏索引、4 路门控残差、L01 N-gram PLE）</span></li>
-                <li><a href="featured/nemotron3-atlas/">Nemotron 3 Super 120B Architecture Atlas</a> <span class="atlas-sub">— 中文交互式架构图谱（88 层单算子混合：40 Mamba-2 SSM + 8 NoPE GQA + 40 潜空间 ReLU² MoE）</span></li>
-                <li><a href="featured/werewolf/">Night Council: Multi-Agent Werewolf</a></li>
-            </ul>
+        <section class="content-panel" id="physics">
+            <h2>物理模拟</h2>
+            <p class="fx-lead">统计物理与凝聚态里的模型，参数可调，实时演化。</p>
+            <div class="fx-grid">
+                <article class="fx-card fx-wide">
+                    <h3><a href="featured/spin_model_demo/index.html">自旋模型蒙特卡洛</a></h3>
+                    <p>Ising、Potts、XY 和横场 Ising 四个模型的实时模拟，可以看到二阶相变和 KT 相变。</p>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/misc/saw.html">自回避 Lévy 飞行</a></h3>
+                    <p>用类 PERM 的剪枝与克隆采样一维自回避 Lévy 飞行，并统计各次采样的结果。</p>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/15-puzzle/15_p.html">Nagaoka 铁磁与 15 数码</a></h3>
+                    <p>在经典滑块拼图和带自旋标记的 Nagaoka 版本之间切换。</p>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/misc/pebble.html">刚性渗流：Pebble Game</a></h3>
+                    <p>逐条加边，用 pebble game 判断网络的刚性。</p>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/misc/sphere2.html">球与单位立方格点</a></h3>
+                    <p>在三维里旋转查看球面与立方格点的相对位置，可调半径和格点范围。</p>
+                </article>
+            </div>
         </section>
 
-        <section class="content-panel">
-            <h2>Computer Systems &amp; Architecture</h2>
-            <ul>
-                <li><a href="featured/misc/prog.html">Punched-Tape 8-Bit CPU Simulator</a></li>
-                <li><a href="featured/rv32-lab/index.html">RISC-V RV32IM Step Debugger</a></li>
-                <li><a href="featured/browser-vm/index.html">x86 Linux Virtual Machine</a></li>
-            </ul>
+        <section class="content-panel" id="atlas">
+            <h2>大模型架构图谱</h2>
+            <p class="fx-lead">交互式架构图，从整体逐层展开到原子算子。按年代排列，从经典稠密模型到稀疏、混合架构。</p>
+            <div class="fx-grid fx-atlas">
+                <article class="fx-card">
+                    <h3><a href="featured/gpt3-atlas/">GPT-3 175B</a></h3>
+                    <p>2020 年的经典稠密基准。</p>
+                    <ul class="fx-tags"><li>96 层 Pre-LN</li><li>绝对位置嵌入</li><li>带状稀疏注意力</li></ul>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/llama31-atlas/">Llama 3.1 8B</a></h3>
+                    <p>2024 年的现代稠密标杆。</p>
+                    <ul class="fx-tags"><li>Pre-RMSNorm</li><li>128K RoPE</li><li>32:8 GQA</li><li>SwiGLU</li></ul>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/deepseek-atlas/">DeepSeek V4.1 Flash</a></h3>
+                    <p>40 层稀疏注意力，支持 Prefill 与 Decode，附 10 步 Token 导览。</p>
+                    <ul class="fx-tags"><li>CSA2 稀疏</li><li>mHC</li><li>Engram</li></ul>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/kimi-k3-atlas/">Kimi K3</a></h3>
+                    <p>2.8T 总参，104B 激活，93 层。</p>
+                    <ul class="fx-tags"><li>KDA+MLA 3:1</li><li>Block AttnRes</li><li>LatentMoE</li></ul>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/qwen4-atlas/">Qwen4-35B-A3B</a></h3>
+                    <p>35B 主干，3B 激活，40 层。</p>
+                    <ul class="fx-tags"><li>Gated DeltaNet 3:1</li><li>QSA 稀疏索引</li><li>N-gram PLE</li></ul>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/nemotron3-atlas/">Nemotron 3 Super</a></h3>
+                    <p>120B 总参，12B 激活，88 层异构主干。</p>
+                    <ul class="fx-tags"><li>Mamba-2 SSM</li><li>NoPE GQA</li><li>ReLU² LatentMoE</li></ul>
+                </article>
+            </div>
         </section>
 
-        <section class="content-panel">
-            <h2>Creative &amp; Utility Tools</h2>
-            <ul>
-                <li><a href="featured/music-lab/index.html">Web Audio Music Studio</a></li>
-                <li><a href="featured/color/palette_lab.html">Interactive Palette Lab</a></li>
-                <li><a href="featured/color/color.html">RGB Color Mixer</a></li>
-                <!-- <li><a href="featured/tools/bv_static_companion.html">BV Static Companion</a></li> -->
-                <!-- <li><a href="featured/tools/bv_servant_web.html">BV Servant Web</a></li> -->
-                <li><a href="featured/tools/pdf_margin_trimmer.html">PDF Margin Trimmer</a></li>
-                <li><a href="featured/tools/pdf_a4_resizer.html">PDF A4 Page Normalizer</a></li>
-                <li><a href="featured/webdav-notes/index.html">WebDAV Cloud Notes &amp; Todo</a></li>
-            </ul>
+        <section class="content-panel" id="ai">
+            <h2>AI 与 Agent</h2>
+            <p class="fx-lead">观察模型的上下文、编排多个 Agent，或在浏览器本地跑一个小模型。</p>
+            <div class="fx-grid">
+                <article class="fx-card fx-wide">
+                    <h3><a href="featured/trajectory-lab/index.html">Trajectory Lab</a></h3>
+                    <p>观察和编辑模型推理时的上下文，区分真实请求与参考分词。另有对话和多 Agent 两个工作台，需自备 API Key，数据只存在浏览器里。</p>
+                    <ul class="fx-links">
+                        <li><a href="featured/trajectory-lab/index.html">上下文石板</a></li>
+                        <li><a href="featured/tools/chat/">分支对话</a></li>
+                        <li><a href="featured/tools/mulit/">多 Agent 编排</a></li>
+                    </ul>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/werewolf/">夜议 · AI 狼人杀</a></h3>
+                    <p>在 6、9 或 12 人桌上和 AI 玩家打一局，也可以全 AI 对局观战。</p>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/tiny-model/index.html">TinyStories 小模型</a></h3>
+                    <p>26 万参数的 Transformer 在浏览器本地续写英文小故事，模型来自 Karpathy 的 tinyllamas。</p>
+                </article>
+            </div>
         </section>
 
-        <section class="content-panel">
-            <h2>Games &amp; Toybox</h2>
-            <ul>
-                <li><a href="featured/snake/index.html">Topological Snake</a></li>
-                <li><a href="featured/classic-games/?game=2048">2048</a></li>
-                <li><a href="featured/classic-games/?game=mines">Minesweeper</a></li>
-                <li><a href="featured/classic-games/?game=tic-tac-toe">Tic-Tac-Toe</a></li>
-                <li><a href="featured/kuru/index.html">Herta Kuru~ Kuru~</a></li>
-            </ul>
+        <section class="content-panel" id="systems">
+            <h2>计算机系统</h2>
+            <p class="fx-lead">从纸带 CPU 到完整的 x86 Linux，一步步看机器怎么执行程序。</p>
+            <div class="fx-grid">
+                <article class="fx-card fx-wide">
+                    <h3><a href="featured/browser-vm/index.html">浏览器虚拟机</a></h3>
+                    <p>在浏览器里启动 Buildroot Linux、ELKS 或自己的 x86 镜像，基于开源的 v86 模拟器。</p>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/rv32-lab/index.html">RV32IM 单步实验</a></h3>
+                    <p>汇编并单步执行 RISC-V 指令，观察 PC、寄存器和内存。</p>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/misc/prog.html">打孔纸带 8 位 CPU</a></h3>
+                    <p>256 字节内存的玩具 CPU，可以注入一个打错的跳转地址，看程序怎么跑飞。</p>
+                </article>
+            </div>
+        </section>
+
+        <section class="content-panel" id="tools">
+            <h2>工具与创作</h2>
+            <p class="fx-lead">日常用得上的小工具，全部在本地运行，不上传文件。</p>
+            <div class="fx-grid">
+                <article class="fx-card">
+                    <h3><a href="featured/webdav-notes/index.html">WebDAV 笔记与待办</a></h3>
+                    <p>笔记和待办存进自己的 WebDAV 网盘，也可以只在本地用。</p>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/tools/pdf_margin_trimmer.html">PDF 小工具</a></h3>
+                    <p>裁掉 PDF 白边，或把整份 PDF 统一到 A4 页面。</p>
+                    <ul class="fx-links">
+                        <li><a href="featured/tools/pdf_margin_trimmer.html">白边裁切</a></li>
+                        <li><a href="featured/tools/pdf_a4_resizer.html">转 A4</a></li>
+                    </ul>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/music-lab/index.html">音乐工作台</a></h3>
+                    <p>合成音色，编辑四小节循环，或跟着自己的旋律演奏。</p>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/color/palette_lab.html">配色</a></h3>
+                    <p>全屏比较和微调整组配色，或拖动 RGB 三个通道快速试色。</p>
+                    <ul class="fx-links">
+                        <li><a href="featured/color/palette_lab.html">配色实验室</a></li>
+                        <li><a href="featured/color/color.html">RGB 调色器</a></li>
+                    </ul>
+                </article>
+            </div>
+        </section>
+
+        <section class="content-panel" id="games">
+            <h2>游戏</h2>
+            <div class="fx-grid">
+                <article class="fx-card">
+                    <h3><a href="featured/snake/index.html">拓扑贪吃蛇</a></h3>
+                    <p>可选自由、周期和反周期三种边界条件。</p>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/classic-games/?game=2048">经典小游戏</a></h3>
+                    <p>电脑和手机都能玩。</p>
+                    <ul class="fx-links">
+                        <li><a href="featured/classic-games/?game=2048">2048</a></li>
+                        <li><a href="featured/classic-games/?game=mines">扫雷</a></li>
+                        <li><a href="featured/classic-games/?game=tic-tac-toe">井字棋</a></li>
+                    </ul>
+                </article>
+                <article class="fx-card">
+                    <h3><a href="featured/kuru/index.html">Herta Kuru~</a></h3>
+                    <p>转载自开源项目 duiqt/herta_kuru。</p>
+                </article>
+            </div>
         </section>
     </main>
 
