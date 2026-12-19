@@ -677,6 +677,52 @@ html[data-theme="dark"] .featured-page {
     margin: -8px 0 18px;
 }
 
+.fx-sprite {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}
+
+.fx-icon {
+    width: 1.15em;
+    height: 1.15em;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.featured-page .content-panel > h2 {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.featured-page .content-panel > h2 .fx-icon {
+    color: var(--fx-accent);
+}
+
+.fx-sub {
+    margin: 22px 0 10px;
+    color: var(--navy);
+    font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
+    font-size: 0.95rem;
+    font-weight: 600;
+}
+
+.fx-lead + .fx-sub,
+.content-panel > h2 + .fx-sub {
+    margin-top: 0;
+}
+
+.fx-sub span {
+    color: var(--muted);
+    font-weight: 400;
+}
+
 .fx-cats {
     display: flex;
     flex-wrap: wrap;
@@ -714,8 +760,25 @@ html[data-theme="dark"] .featured-page {
 
 .fx-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
+}
+
+.fx-atlas {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 780px) {
+    .fx-atlas {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 560px) {
+    .fx-grid,
+    .fx-atlas {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 
 .fx-card {
@@ -819,4 +882,45 @@ html[data-theme="dark"] .featured-page {
         transition: none;
         transform: none;
     }
+}
+
+/* ---------- Animated GIF cursor (js/script.js) ---------- */
+html.has-gif-cursor,
+html.has-gif-cursor * {
+    cursor: none !important;
+}
+
+html.has-gif-cursor :is(input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], textarea, [contenteditable="true"]) {
+    cursor: text !important;
+}
+
+.gif-cursor {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 2147483647;
+    width: 40px;
+    height: 40px;
+    pointer-events: none;
+    transform-origin: 0 0;
+    will-change: transform;
+    transition: scale 0.16s ease, opacity 0.16s ease;
+}
+
+.gif-cursor.is-link {
+    scale: 1.25;
+    filter: drop-shadow(0 0 5px rgba(17, 118, 186, 0.55));
+}
+
+.gif-cursor.is-down {
+    scale: 0.9;
+}
+
+.gif-cursor.is-link.is-down {
+    scale: 1.1;
+}
+
+.gif-cursor.is-text,
+.gif-cursor.is-out {
+    opacity: 0;
 }

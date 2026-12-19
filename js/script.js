@@ -33,7 +33,7 @@
 
     function syncThemeButtons(theme) {
         const isDark = theme === 'dark';
-        const label = isDark ? '切换至日间模式' : '切换至夜间模式';
+        const label = isDark ? 'Switch to light mode' : 'Switch to dark mode';
         document.querySelectorAll('.theme-toggle').forEach((btn) => {
             btn.setAttribute('aria-pressed', isDark ? 'true' : 'false');
             btn.setAttribute('aria-label', label);
@@ -96,7 +96,7 @@
             const li = document.createElement('li');
             li.className = 'nav-actions';
             li.innerHTML =
-                '<button class="theme-toggle" type="button" aria-label="切换至夜间模式" title="切换至夜间模式" aria-pressed="false">' +
+                '<button class="theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode" aria-pressed="false">' +
                 '<svg class="theme-icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
                 '<circle cx="12" cy="12" r="4.2"></circle>' +
                 '<path d="M12 2.4v2.2M12 19.4v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.4 12h2.2M19.4 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"></path>' +
@@ -218,4 +218,62 @@
     updateBackgroundImage();
     warmCarouselImages();
     window.addEventListener('resize', syncNavOffset);
+})();
+
+(function () {
+    // 浏览器不会播放鼠标指针里的 GIF 动画，只显示第一帧。
+    // 所以在鼠标设备上用一张跟随鼠标的 GIF 图片代替系统指针；触屏和“减少动态效果”下保持原样。
+    const matches = (query) => window.matchMedia && window.matchMedia(query).matches;
+    if (!matches('(hover: hover) and (pointer: fine)') || matches('(prefers-reduced-motion: reduce)')) {
+        return;
+    }
+
+    const scriptTag = document.querySelector('script[src*="js/script.js"]');
+    const cursorSrc = scriptTag
+        ? new URL('../images/cursor/custom-cursor-default.gif', scriptTag.src).href
+        : 'images/cursor/custom-cursor-default.gif';
+    const clickable = 'a[href], button, [role="button"], label, summary, select, input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"], input[type="submit"], input[type="button"]';
+    const textField = 'input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="password"], input[type="number"], textarea, [contenteditable="true"]';
+
+    const cursor = new Image();
+    cursor.className = 'gif-cursor is-out';
+    cursor.alt = '';
+    cursor.setAttribute('aria-hidden', 'true');
+    cursor.decoding = 'async';
+
+    let x = 0;
+    let y = 0;
+    let queued = false;
+
+    function draw() {
+        queued = false;
+        cursor.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    }
+
+    function onMove(event) {
+        if (event.pointerType && event.pointerType !== 'mouse') {
+            return;
+        }
+        x = event.clientX;
+        y = event.clientY;
+        const target = event.target instanceof Element ? event.target : null;
+        cursor.classList.toggle('is-text', Boolean(target && target.closest(textField)));
+        cursor.classList.toggle('is-link', Boolean(target && target.closest(clickable)));
+        cursor.classList.remove('is-out');
+        if (!queued) {
+            queued = true;
+            requestAnimationFrame(draw);
+        }
+    }
+
+    cursor.addEventListener('load', () => {
+        document.body.appendChild(cursor);
+        document.documentElement.classList.add('has-gif-cursor');
+        document.addEventListener('pointermove', onMove, { passive: true });
+        document.addEventListener('pointerdown', () => cursor.classList.add('is-down'));
+        document.addEventListener('pointerup', () => cursor.classList.remove('is-down'));
+        document.documentElement.addEventListener('mouseleave', () => cursor.classList.add('is-out'));
+        window.addEventListener('blur', () => cursor.classList.add('is-out'));
+    }, { once: true });
+    cursor.src = cursorSrc;
 })();
