@@ -1,247 +1,50 @@
-.vm-page {
-    padding-top: 0;
-}
+/* Browser VM on the lab shell. */
+.lab-viewport.vm-stage { display: flex; flex-direction: column; place-items: normal; padding: 0; min-height: 0; color: #dbe6f4; }
+.vm-screenbox { position: relative; height: min(66vh, 600px); min-height: 380px; background: #070c16; }
+.vm-idle { position: absolute; inset: 0; display: grid; align-content: center; gap: 12px; padding: 40px clamp(24px, 6%, 64px); }
+.vm-idle .vm-prompt { margin: 0; color: #4f8a5b; font: 13px/1.6 var(--mono); }
+.vm-idle h2 { margin: 0; color: #f2f6fb; font: 600 26px/1.2 var(--sans); letter-spacing: -0.01em; }
+.vm-idle p { margin: 0; max-width: 60ch; color: #9fb2cc; font-size: 15px; line-height: 1.6; }
+.vm-console { position: absolute; inset: 0; margin: 0; padding: 16px 18px; overflow: auto; color: #d6e2d0; background: #070c16;
+  font: 13px/1.45 var(--mono); white-space: pre-wrap; word-break: break-all; outline: none; }
+.vm-console:focus-visible { box-shadow: inset 0 0 0 2px rgba(106, 168, 255, 0.45); }
+.vm-display { position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; background: #000; outline: none; }
+.vm-display:focus-visible { box-shadow: inset 0 0 0 2px rgba(106, 168, 255, 0.6); }
+.vm-display > div { color: #c0c0c0; font: 14px/14px monospace; white-space: pre; }
+.vm-display canvas { image-rendering: pixelated; max-width: 100%; }
+.vm-cmd { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; padding: 10px 12px; border-top: 1px solid #22324a; background: #0d1626; }
+.vm-cmd label { color: #7f93ad; font: 600 12px/1 var(--sans); }
+.lab .vm-cmd input { min-height: 36px; padding: 0 12px; border: 1px solid #2a3b55; border-radius: 8px; background: #070c16; color: #e3ebf6; font: 13px/1 var(--mono); }
+.lab .vm-cmd input:disabled { opacity: 0.55; }
+.lab .vm-cmd button { min-height: 36px; padding: 0 14px; border: 1px solid #2a3b55; border-radius: 8px; background: #16233a; color: #dbe6f4; font: 600 13px/1 var(--sans); cursor: pointer; }
+.lab .vm-cmd button:disabled { opacity: 0.45; cursor: default; }
+.vm-status { margin: 0; }
+.vm-status.is-error { color: var(--c4); }
 
-.vm-wrap {
-    width: min(calc(100% - 32px), 1120px);
-    margin: 0 auto;
-    padding: clamp(18px, 4vw, 40px) 0 28px;
-}
+.vm-systems { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; }
+.vm-sys { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: pointer; }
+.vm-sys:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.vm-sys:has(input:disabled) { cursor: default; opacity: 0.7; }
+.vm-sys input { margin-top: 3px; accent-color: var(--accent); }
+.vm-sys strong { display: block; color: var(--ink-strong); font-size: 14px; }
+.vm-sys small { display: block; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+.vm-local { display: grid; gap: 8px; margin-top: 10px; }
+.vm-local p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink); }
+.vm-local input[type=file] { font-size: 13px; color: var(--ink); max-width: 100%; }
+.vm-shortcuts { display: flex; flex-wrap: wrap; gap: 6px; }
+.lab .vm-shortcuts button { min-height: 30px; padding: 0 10px; font: 12px/1 var(--mono); }
+.vm-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.vm-table th { text-align: left; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line-strong); }
+.vm-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); color: var(--ink); }
+.vm-table td:nth-child(2) { font-family: var(--mono); white-space: nowrap; }
+.vm-table td:nth-child(3) { color: var(--muted); }
+.vm-empty { color: var(--muted) !important; }
 
-.vm-back {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    margin-bottom: 10px;
-    font-weight: 600;
-}
-
-.vm-panel {
-    padding: clamp(18px, 3vw, 34px);
-    margin-bottom: 14px;
-}
-
-.vm-panel h1 {
-    font-size: clamp(1.65rem, 3vw, 2.4rem);
-    line-height: 1.25;
-}
-
-.vm-intro {
-    margin-top: 11px;
-    color: var(--muted);
-}
-
-.vm-intro code {
-    white-space: nowrap;
-}
-
-.vm-panel fieldset {
-    min-width: 0;
-    margin: 24px 0 0;
-    padding: 0;
-    border: 0;
-}
-
-.vm-panel legend {
-    padding: 0;
-    margin-bottom: 8px;
-    color: var(--navy);
-    font-weight: 600;
-}
-
-.vm-system-list {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
-}
-
-.vm-system {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    padding: 9px 11px;
-    border: 1px solid var(--panel-border);
-    border-radius: var(--radius-sm);
-    line-height: 1.45;
-    cursor: pointer;
-}
-
-.vm-system:has(input:checked) {
-    border-color: var(--link-hover);
-    background: #edf3fa;
-}
-
-.vm-system:has(input:disabled) {
-    cursor: default;
-}
-
-.vm-system input {
-    flex: none;
-    margin: 0;
-    accent-color: var(--navy);
-}
-
-.vm-system small {
-    display: block;
-    color: var(--muted);
-    font-size: 0.85rem;
-}
-
-.vm-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 16px;
-    margin-top: 16px;
-}
-
-.vm-wrap button {
-    min-height: 44px;
-    padding: 8px 14px;
-    border: 1px solid transparent;
-    border-radius: 8px;
-    background: var(--navy);
-    color: #fff;
-    font: 600 0.95rem/1.35 "Segoe UI", "Noto Sans SC", sans-serif;
-    cursor: pointer;
-}
-
-.vm-wrap button:disabled {
-    opacity: 0.55;
-    cursor: default;
-}
-
-.vm-wrap button:enabled:hover {
-    background: var(--link-hover);
-}
-
-.vm-wrap .vm-secondary {
-    border-color: var(--panel-border);
-    background: #fff;
-    color: var(--navy);
-}
-
-.vm-wrap .vm-secondary:enabled:hover {
-    background: #edf3fa;
-}
-
-.vm-footer a,
-.vm-local-options a {
-    text-decoration: underline;
-    text-underline-offset: 0.14em;
-}
-
-.vm-wrap :is(a, button, input, select, .vm-screen):focus-visible {
-    outline: 2px solid var(--link-hover);
-    outline-offset: 3px;
-}
-
-.vm-status, .vm-footer {
-    color: var(--muted);
-    font: 0.88rem/1.6 "Segoe UI", "Noto Sans SC", sans-serif;
-}
-
-.vm-status {
-    margin-top: 12px;
-}
-
-.vm-screen {
-    overflow: auto;
-    margin-top: 14px;
-    border: 1px solid var(--panel-border);
-    border-radius: var(--radius-sm);
-    background: #0b1422;
-    color: #ecf3fd;
-}
-
-.vm-console {
-    height: clamp(220px, 48vh, 500px);
-    height: clamp(220px, 48dvh, 500px);
-    padding: 15px 16px;
-    font: 0.9rem/1.55 Consolas, 'Courier New', monospace;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-}
-
-.vm-display {
-    min-height: 100px;
-    padding: 8px;
-    background: #080d16;
-    touch-action: pan-y;
-}
-
-.vm-display canvas {
-    max-width: 100%;
-    height: auto !important;
-    margin: 0 auto;
-}
-
-.vm-display > div {
-    width: max-content;
-    margin: 0 auto;
-    font: clamp(7px, 1.8vw, 14px)/1.05 Consolas, 'Courier New', monospace;
-    white-space: pre;
-}
-
-.vm-command,
-.vm-local-options,
-.vm-shortcuts:not([hidden]) {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-    margin-top: 12px;
-}
-
-.vm-local-options[hidden] {
-    display: none;
-}
-
-.vm-image-format:not([hidden]) {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-}
-
-.vm-command label {
-    width: 100%;
-}
-
-.vm-command input,
-.vm-local-options select {
-    min-height: 44px;
-    padding: 6px 10px;
-    border: 1px solid #b4c0d1;
-    border-radius: 8px;
-    background: #fff;
-    color: var(--text);
-    font: inherit;
-}
-
-.vm-command input {
-    flex: 1 1 9rem;
-    min-width: 0;
-    font-family: Consolas, 'Courier New', monospace;
-}
-
-.vm-local-options input {
-    max-width: 100%;
-}
-
-.vm-file-label {
-    width: 100%;
-}
-
-@media (max-width: 620px) {
-    .vm-wrap {
-        width: calc(100% - 20px);
-    }
-
-    .vm-system-list {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .vm-screen {
-        margin-inline: -8px;
-    }
+@media (max-width: 680px) {
+  .vm-screenbox { height: 420px; min-height: 0; }
+  .vm-cmd { grid-template-columns: 1fr auto auto; }
+  .vm-cmd label { display: none; }
+  .vm-idle { padding: 24px; }
+  .vm-idle h2 { font-size: 21px; }
+  .vm-idle p { font-size: 14px; }
 }

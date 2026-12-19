@@ -15,6 +15,9 @@ export const runtime = {
 export const profiles = {
     buildroot: {
         name: 'Buildroot Linux',
+        medium: 'bzImage + initramfs',
+        mode: '32-bit protected',
+        prompt: /(^|\n)[^\n]*[#$%] $/,
         serial: true,
         startupFile: 'https://static.simonwillison.net/static/cors-allow/2026/buildroot-bzimage68.bin',
         options: {
@@ -24,13 +27,17 @@ export const profiles = {
     },
     elks: {
         name: 'ELKS',
+        medium: '1.44 MB floppy',
+        mode: '16-bit real mode',
         localMedia: 'fda',
         options: {
             memory_size: 16 * MiB,
         },
     },
     local: {
-        name: '本地镜像',
+        name: 'Your own image',
+        medium: 'Local image',
+        mode: 'Set by the image',
         localMedia: 'select',
         options: { memory_size: 128 * MiB },
     },

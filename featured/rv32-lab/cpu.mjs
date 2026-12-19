@@ -29,26 +29,26 @@ const EBREAK = 0x00100073;
 
 export function parseInteger(value) {
     const match = /^([+-]?)(0x[\da-f]+|0b[01]+|\d+)$/i.exec(value ?? "");
-    if (!match) throw new Error("无效整数「" + (value ?? "") + "」。");
+    if (!match) throw new Error("Invalid integer \"" + (value ?? "") + "\".");
     const number = Number(match[2]) * (match[1] === "-" ? -1 : 1);
-    if (!Number.isSafeInteger(number)) throw new Error("整数超出范围。");
+    if (!Number.isSafeInteger(number)) throw new Error("Integer out of range.");
     return number;
 }
 
 function bounded(number, min, max, what) {
-    if (number < min || number > max) throw new Error(what + "范围为 " + min + " 至 " + max + "。");
+    if (number < min || number > max) throw new Error(what + " must be between " + min + " and " + max + ".");
     return number;
 }
 
 function reg(token) {
     const index = registerNames.get(token?.toLowerCase());
-    if (index === undefined) throw new Error("无效寄存器「" + (token ?? "") + "」。");
+    if (index === undefined) throw new Error("Invalid register \"" + (token ?? "") + "\".");
     return index;
 }
 
 function requireArgs(name, args, count) {
     if (args.length !== count || args.some((arg) => !arg)) {
-        throw new Error(name + " 需要 " + count + " 个操作数，操作数用逗号分隔。");
+        throw new Error(name + " takes " + count + " operand" + (count === 1 ? "" : "s") + ", separated by commas.");
     }
 }
 
@@ -58,21 +58,21 @@ function iWord(op, funct, rd, rs1, imm) {
 
 function offset(token, pc, labels, min, max) {
     const value = labels.has(token) ? labels.get(token) - pc : parseInteger(token);
-    if (value % 4 !== 0) throw new Error("跳转目标必须按 4 字节对齐。");
-    return bounded(value, min, max, "跳转偏移");
+    if (value % 4 !== 0) throw new Error("Jump targets must be 4-byte aligned.");
+    return bounded(value, min, max, "Jump offset");
 }
 
 function address(arg) {
     const match = /^([^()]*)\(\s*([a-z0-9]+)\s*\)$/i.exec(arg);
-    if (!match) throw new Error("地址格式示例：4(sp)。");
+    if (!match) throw new Error("Addresses look like 4(sp).");
     return {
         base: reg(match[2]),
-        imm: bounded(parseInteger(match[1].trim() || "0"), -2048, 2047, "访存偏移"),
+        imm: bounded(parseInteger(match[1].trim() || "0"), -2048, 2047, "Memory offset"),
     };
 }
 
 function literal(token) {
-    return bounded(parseInteger(token), -0x80000000, 0xffffffff, "32 位整数") | 0;
+    return bounded(parseInteger(token), -0x80000000, 0xffffffff, "A 32-bit integer") | 0;
 }
 
 function encode(name, args, pc, labels) {
@@ -105,17 +105,17 @@ function encode(name, args, pc, labels) {
         let value = parseInteger(args[2]);
         let funct;
         if (shift) {
-            value = bounded(value, 0, 31, "移位量") | (shifts[name][1] << 5);
+            value = bounded(value, 0, 31, "Shift amount") | (shifts[name][1] << 5);
             funct = shifts[name][0];
         } else {
-            value = bounded(value, -2048, 2047, "立即数");
+            value = bounded(value, -2048, 2047, "Immediate");
             funct = immediates[name];
         }
         return [iWord(0x13, funct, reg(args[0]), reg(args[1]), value)];
     }
     if (Object.hasOwn(upper, name)) {
         requireArgs(name, args, 2);
-        const value = bounded(parseInteger(args[1]), -0x80000, 0xfffff, "高位立即数");
+        const value = bounded(parseInteger(args[1]), -0x80000, 0xfffff, "Upper immediate");
         return [(value << 12) | (reg(args[0]) << 7) | upper[name]];
     }
     if (Object.hasOwn(branches, name)) {
@@ -134,7 +134,7 @@ function encode(name, args, pc, labels) {
     }
     if (name === "jalr" && args.length === 3) {
         requireArgs(name, args, 3);
-        return [iWord(0x67, 0, reg(args[0]), reg(args[1]), bounded(parseInteger(args[2]), -2048, 2047, "立即数"))];
+        return [iWord(0x67, 0, reg(args[0]), reg(args[1]), bounded(parseInteger(args[2]), -2048, 2047, "Immediate"))];
     }
     if (name === "jalr" || Object.hasOwn(loads, name)) {
         requireArgs(name, args, 2);
@@ -147,16 +147,16 @@ function encode(name, args, pc, labels) {
         return [((imm & 0xfe0) << 20) | (reg(args[0]) << 20) | (base << 15) |
             (stores[name] << 12) | ((imm & 0x1f) << 7) | 0x23];
     }
-    throw new Error("暂不支持指令「" + name + "」。");
+    throw new Error("Unsupported instruction \"" + name + "\".");
 }
 
 export function assemble(source) {
-    if (source.length > 24000) throw new Error("源码最多 24,000 字符。");
+    if (source.length > 24000) throw new Error("Source is limited to 24,000 characters.");
     const labels = new Map();
     const lines = [];
     let pc = 0;
     function lineError(index, error) {
-        const problem = new Error("第 " + (index + 1) + " 行：" + error.message);
+        const problem = new Error("Line " + (index + 1) + ": " + error.message);
         problem.line = index;
         return problem;
     }
@@ -164,7 +164,7 @@ export function assemble(source) {
         let statement = raw.split("#", 1)[0].trim();
         try {
             for (let match; (match = /^([A-Za-z_.][\w.]*)\s*:\s*/.exec(statement)); ) {
-                if (labels.has(match[1])) throw new Error("标签「" + match[1] + "」重复定义。");
+                if (labels.has(match[1])) throw new Error("Label \"" + match[1] + "\" is defined twice.");
                 labels.set(match[1], pc);
                 statement = statement.slice(match[0].length);
             }
@@ -180,12 +180,12 @@ export function assemble(source) {
             }
             lines.push({ mnemonic, args, pc, index, source: statement });
             pc += size;
-            if (pc > MAX_WORDS * 4) throw new Error("最多汇编 " + MAX_WORDS + " 条机器指令。");
+            if (pc > MAX_WORDS * 4) throw new Error("At most " + MAX_WORDS + " machine instructions.");
         } catch (error) {
             throw lineError(index, error);
         }
     });
-    if (!lines.length) throw new Error("请先输入一条指令。");
+    if (!lines.length) throw new Error("Write at least one instruction first.");
     const words = new Uint32Array(pc / 4);
     const instructions = [];
     for (const line of lines) {
@@ -219,7 +219,7 @@ function branchTaken(funct, a, b) {
         case 5: return a >= b;
         case 6: return (a >>> 0) < (b >>> 0);
         case 7: return (a >>> 0) >= (b >>> 0);
-        default: throw new Error("未知条件分支。");
+        default: throw new Error("Unknown branch condition.");
     }
 }
 
@@ -233,7 +233,7 @@ function multiplyDivide(funct, a, b) {
         case 5: return b === 0 ? -1 : Math.trunc((a >>> 0) / (b >>> 0));
         case 6: return b === 0 ? a : a % b;
         case 7: return b === 0 ? a : (a >>> 0) % (b >>> 0);
-        default: throw new Error("未知乘除法指令。");
+        default: throw new Error("Unknown multiply/divide instruction.");
     }
 }
 
@@ -247,15 +247,15 @@ function alu(funct, a, b, alternate) {
         case 5: return alternate ? a >> (b & 31) : a >>> (b & 31);
         case 6: return a | b;
         case 7: return a & b;
-        default: throw new Error("未知运算指令。");
+        default: throw new Error("Unknown ALU instruction.");
     }
 }
 
 function dataOffset(address, width) {
     if (address < MEMORY_BASE || address + width > MEMORY_BASE + MEMORY_SIZE) {
-        throw new Error("地址 " + toHex(address) + " 超出数据内存。");
+        throw new Error("Address " + toHex(address) + " is outside data memory (0x1000–0x1fff).");
     }
-    if (address % width) throw new Error("地址 " + toHex(address) + " 没有按 " + width + " 字节对齐。");
+    if (address % width) throw new Error("Address " + toHex(address) + " is not " + width + "-byte aligned.");
     return address - MEMORY_BASE;
 }
 
@@ -267,11 +267,13 @@ export class Cpu {
     constructor(program) {
         this.program = program;
         this.registers = new Int32Array(32);
+        this.registers[2] = MEMORY_BASE + MEMORY_SIZE; // sp starts at the top of data memory
         this.memory = new DataView(new ArrayBuffer(MEMORY_SIZE));
         this.pc = 0;
         this.count = 0;
         this.halted = false;
         this.lastWrite = null;
+        this.last = null;
     }
 
     current() {
@@ -281,7 +283,7 @@ export class Cpu {
     step() {
         if (this.halted) return;
         if (this.pc % 4 || this.pc >= this.program.words.length * 4) {
-            throw new Error("PC " + toHex(this.pc) + " 不在已汇编的指令区内。使用 ebreak 结束程序。");
+            throw new Error("PC " + toHex(this.pc) + " is outside the assembled program. End programs with ebreak.");
         }
         const word = this.program.words[this.pc / 4];
         const op = word & 0x7f;
@@ -297,6 +299,8 @@ export class Cpu {
         let next = (this.pc + 4) >>> 0;
         this.lastWrite = null;
 
+        const pc = this.pc;
+        this.last = { pc, word, rd: 0, value: undefined, taken: false, next: pc + 4, write: null };
         if (word === EBREAK) {
             this.count++;
             this.halted = true;
@@ -355,10 +359,18 @@ export class Cpu {
                 break;
             }
             default:
-                throw new Error("无法执行机器码 " + toHex(word) + "。");
+                throw new Error("Cannot execute machine word " + toHex(word) + ".");
         }
-        if (next % 4) throw new Error("跳转目标 " + toHex(next) + " 没有按 4 字节对齐。");
+        if (next % 4) throw new Error("Jump target " + toHex(next) + " is not 4-byte aligned.");
         if (rd && destValue !== undefined) this.registers[rd] = destValue;
+        this.last.rd = rd && destValue !== undefined ? rd : 0;
+        this.last.value = this.registers[rd];
+        this.last.next = next;
+        this.last.taken = next !== ((pc + 4) >>> 0);
+        if (this.lastWrite) {
+            const { address, width } = this.lastWrite;
+            this.last.write = { address, width, value: width === 1 ? this.memory.getUint8(address - MEMORY_BASE) : width === 2 ? this.memory.getUint16(address - MEMORY_BASE, true) : this.memory.getUint32(address - MEMORY_BASE, true) };
+        }
         this.pc = next;
         this.count++;
     }

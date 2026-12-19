@@ -1,80 +1,178 @@
-<!doctype html>
-<html lang="zh-CN">
+<!DOCTYPE html>
+<html lang="en">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>浏览器虚拟机 · Tensofermi</title>
-    <meta name="description" content="在浏览器里启动 Buildroot Linux、ELKS 或自己的 x86 镜像。">
-    <link rel="icon" href="../../images/main.png">
-    <link rel="stylesheet" href="../../css/styles.css">
-    <link rel="stylesheet" href="vm.css">
-    <script type="module" src="vm.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Browser Virtual Machine · Tensofermi</title>
+  <meta name="description" content="Boot a real x86 PC inside this page. The processor, chipset, disks and serial port are emulated by v86, which translates x86 machine code to WebAssembly as it runs. Try a small Linux, a 16-bit Unix for the 8086, or an image of your own.">
+  <link rel="icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219d">
+  <link rel="stylesheet" href="vm.css?v=20261219d">
+  <script src="../../js/lab-plot.js?v=20261219d"></script>
 </head>
-<body class="vm-page">
-    <main class="vm-wrap">
-        <a class="vm-back" href="../../featured.html">返回 Featured</a>
-        <section class="content-panel vm-panel" aria-labelledby="vm-title">
-            <h1 id="vm-title">浏览器虚拟机</h1>
-            <p class="vm-intro">在本站启动一台 x86 电脑。Buildroot 的命令行适合试用 Linux，ELKS 则能让你体验面向 8086 的系统。</p>
-            <form id="vm-config">
-                <fieldset id="vm-systems" disabled>
-                    <legend>启动介质</legend>
-                    <div class="vm-system-list">
-                        <label class="vm-system">
-                            <input type="radio" name="system" value="buildroot" checked>
-                            <span><strong>Buildroot Linux</strong><small>32 位命令行，首次下载约 10 MB 镜像</small></span>
-                        </label>
-                        <label class="vm-system">
-                            <input type="radio" name="system" value="elks">
-                            <span><strong>ELKS</strong><small>官方软盘镜像，登录名 root</small></span>
-                        </label>
-                        <label class="vm-system">
-                            <input type="radio" name="system" value="local">
-                            <span><strong>本地镜像</strong><small>选择自己的 .img 或 .iso</small></span>
-                        </label>
-                    </div>
-                    <div id="vm-local-options" class="vm-local-options" hidden>
-                        <p id="vm-elks-help" class="vm-file-label" hidden>先<a href="https://github.com/ghaerr/elks/releases/download/v0.9.2/fd1440-minix.img" download>下载 ELKS 软盘镜像（1.44 MB）</a>，再选择它。开机后用 <code>root</code> 登录。</p>
-                        <div id="vm-image-format" class="vm-image-format">
-                            <label for="vm-image-type">镜像类型</label>
-                            <select id="vm-image-type">
-                                <option value="hda">硬盘</option>
-                                <option value="fda">软盘</option>
-                                <option value="cdrom">光盘</option>
-                            </select>
-                        </div>
-                        <label for="vm-image" class="vm-file-label" id="vm-image-label">镜像文件（最多 512 MiB）</label>
-                        <input type="file" id="vm-image" accept=".img,.ima,.iso,.bin,application/octet-stream">
-                    </div>
-                </fieldset>
-                <div class="vm-actions">
-                    <button id="vm-start" type="submit" disabled>启动虚拟机</button>
-                    <button id="vm-pause" type="button" class="vm-secondary" hidden>暂停</button>
-                    <button id="vm-stop" type="button" class="vm-secondary" hidden>结束会话</button>
-                </div>
-            </form>
-            <p id="vm-status" class="vm-status" role="status" hidden></p>
-            <div id="vm-workspace" hidden>
-                <pre id="vm-console" class="vm-screen vm-console" aria-label="串口终端输出" tabindex="0" hidden></pre>
-                <div class="vm-screen vm-display" id="vm-display" aria-label="虚拟机显示器" tabindex="0" hidden></div>
-                <form class="vm-command" id="vm-command">
-                    <label for="vm-line" id="vm-line-label">终端命令</label>
-                    <input id="vm-line" name="line" type="text" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" disabled>
-                    <button id="vm-send" type="submit" disabled>发送</button>
-                    <button id="vm-interrupt" class="vm-secondary" type="button" disabled>Ctrl+C</button>
-                </form>
-                <div id="vm-shortcuts" class="vm-shortcuts" hidden>
-                    <button class="vm-secondary" type="button" data-command="uname -a">uname -a</button>
-                    <button class="vm-secondary" type="button" data-command="ls">ls</button>
-                    <button class="vm-secondary" type="button" data-command="pwd">pwd</button>
-                </div>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#cs">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Browser Virtual Machine</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+  </header>
+
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="../../featured.html#cs">Computer Science</a></p>
+      <h1>Browser Virtual Machine</h1>
+      <p class="lab-lede">Boot a real x86 PC inside this page. The processor, chipset, disks and serial port are emulated by v86, which translates x86 machine code to WebAssembly as it runs. Try a small Linux, a 16-bit Unix for the 8086, or an image of your own.</p>
+      <ul class="lab-tags"><li>x86 emulation</li><li>WebAssembly JIT</li><li>Linux</li><li>Serial console</li></ul>
+    </header>
+    <div class="lab-grid">
+      <section class="lab-stage is-sticky" aria-label="Virtual machine">
+        <div class="lab-viewport vm-stage">
+          <div class="vm-screenbox">
+            <div class="vm-idle" id="idle">
+              <p class="vm-prompt">$ power on</p>
+              <h2>Buildroot Linux</h2>
+              <p></p>
             </div>
-            <noscript><p class="vm-status">虚拟机需要 JavaScript 和 WebAssembly。</p></noscript>
+            <pre class="vm-console" id="console" aria-label="Serial console output" tabindex="0" hidden></pre>
+            <div class="vm-display" id="display" aria-label="Virtual machine screen" tabindex="0" hidden></div>
+          </div>
+          <form class="vm-cmd" id="command">
+            <label for="line" id="line-label">Command</label>
+            <input id="line" type="text" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false" disabled>
+            <button id="send" type="submit" disabled>Send</button>
+            <button id="interrupt" type="button" disabled>Ctrl+C</button>
+          </form>
+        </div>
+        <div class="lab-caption"><span class="vm-status" id="status" role="status" aria-live="polite"></span></div>
+      </section>
+
+      <aside class="lab-panel" aria-label="Controls">
+        <form id="config" class="lab-group">
+          <h2>System</h2>
+          <fieldset class="vm-systems">
+            <legend class="lab-hint" style="padding:0;margin-bottom:4px">Boot medium</legend>
+            <label class="vm-sys"><input type="radio" name="system" value="buildroot" checked>
+              <span><strong>Buildroot Linux</strong><small>32-bit Linux with BusyBox, serial console. Downloads 9.6 MiB.</small></span></label>
+            <label class="vm-sys"><input type="radio" name="system" value="elks">
+              <span><strong>ELKS</strong><small>Unix-like system for the 8086, from a 1.44 MB floppy.</small></span></label>
+            <label class="vm-sys"><input type="radio" name="system" value="local">
+              <span><strong>Your own image</strong><small>.img or .iso from your computer, read locally.</small></span></label>
+          </fieldset>
+          <div class="vm-local" id="localOptions" hidden>
+            <p id="elksHelp" hidden>First <a href="https://github.com/ghaerr/elks/releases/download/v0.9.2/fd1440-minix.img" download>download the ELKS 0.9.2 floppy (1.44 MB)</a>, then choose it below. Log in as <code>root</code>.</p>
+            <div class="lab-field" id="imageFormat">
+              <label for="image-type">Image type</label>
+              <select id="image-type">
+                <option value="hda">Hard disk</option>
+                <option value="fda">Floppy</option>
+                <option value="cdrom">CD-ROM</option>
+              </select>
+            </div>
+            <label for="image" class="lab-hint" id="image-label">Image file</label>
+            <input type="file" id="image" accept=".img,.ima,.iso,.bin,application/octet-stream">
+          </div>
+          <div class="lab-buttons" style="margin-top:12px">
+            <button id="start" type="submit" class="is-primary">Start</button>
+            <button id="pause" type="button" disabled>Pause</button>
+            <button id="stop" type="button" disabled>Power off</button>
+          </div>
+        </form>
+        <section class="lab-group">
+          <h2>Machine <span class="lab-badge" id="phase">Off</span></h2>
+          <dl class="lab-readout">
+            <dt>Guest</dt><dd id="rGuest"></dd>
+            <dt>CPU mode</dt><dd id="rMode"></dd>
+            <dt>Memory</dt><dd id="rMem"></dd>
+            <dt>Boot medium</dt><dd id="rMedium"></dd>
+            <dt>Uptime</dt><dd id="rUptime">—</dd>
+            <dt>Instructions run</dt><dd id="rInstr">—</dd>
+            <dt>Speed</dt><dd id="rMips">—</dd>
+          </dl>
         </section>
-        <footer class="vm-footer">
-            <p>处理器由 <a href="https://github.com/copy/v86">v86</a> 模拟。Buildroot 镜像使用 <a href="https://tools.simonwillison.net/v86">Simon Willison 提供的镜像</a>。本地镜像只在浏览器中读取。</p>
-            <p><a href="https://copy.sh/v86/?profile=windows98">在原站体验 Windows 98</a></p>
-        </footer>
-    </main>
+        <section class="lab-group">
+          <h2>Try a command</h2>
+          <div class="vm-shortcuts" id="shortcuts">
+              <button type="button" data-command="uname -a">uname -a</button>
+              <button type="button" data-command="cat /proc/cpuinfo">cat /proc/cpuinfo</button>
+              <button type="button" data-command="free">free</button>
+              <button type="button" data-command="uptime">uptime</button>
+              <button type="button" data-command="ls /">ls /</button>
+              <button type="button" data-command="dmesg | tail">dmesg | tail</button>
+              <button type="button" data-command="ps">ps</button>
+              <button type="button" data-command="cat /proc/interrupts">cat /proc/interrupts</button>
+              <button type="button" data-command="echo $((6*7))">echo $((6*7))</button>
+              <button type="button" data-command="top -b -n 1">top -b -n 1</button>
+          </div>
+          <p class="lab-hint" style="margin-top:8px">For the Linux console. Each button types the command and presses Enter.</p>
+        </section>
+      </aside>
+    </div>
+
+    <section class="lab-plots" aria-label="Measurements" style="grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr))">
+      <section class="lab-plot">
+        <h2>Emulation speed</h2>
+        <canvas id="speedPlot"></canvas>
+        <p>Guest x86 instructions executed per second, read from the emulator's instruction counter every half second. Boot is
+          busy; an idle shell drops to almost nothing because the kernel halts the CPU until the next interrupt.</p>
+      </section>
+      <section class="lab-plot">
+        <h2>Boot timeline</h2>
+        <table class="vm-table">
+          <thead><tr><th>Stage</th><th>Since Start</th><th>Detail</th></tr></thead>
+          <tbody id="timeline"></tbody>
+        </table>
+        <p>Measured in your browser on this run. A second start skips the emulator download.</p>
+      </section>
+    </section>
+
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>A PC made of JavaScript and WebAssembly</h2>
+      <p><a href="https://github.com/copy/v86">v86</a> emulates a 32-bit x86 PC: a CPU that identifies itself as a Pentium III but implements the instruction set up to SSE3, with the x87 FPU,
+        the interrupt controllers, timer and real-time clock of the PC chipset, a VGA card, IDE and floppy controllers, a PS/2 keyboard
+        and mouse, and 16550 serial ports. It does not interpret every instruction one by one. Code that runs often is grouped into basic
+        blocks and compiled into WebAssembly modules on the fly, which the browser then compiles again to native code. That two-step JIT
+        is why the speed graph can reach hundreds of millions of guest instructions per second.</p>
+      <h3>What happens when you press Start</h3>
+      <p>The page downloads the emulator (about 2 MiB of WebAssembly), the SeaBIOS firmware and the VGA BIOS. For Buildroot it also
+        downloads a 9.6 MiB <code>bzImage</code>: a Linux 6.8 kernel with a compressed root file system built in. v86 loads the kernel
+        directly, so it skips the bootloader, and passes it the command line <code>console=ttyS0</code>. The kernel then decompresses
+        itself, probes the emulated hardware, unpacks BusyBox into RAM and starts a shell. Try <code>cat /proc/cpuinfo</code> to see the emulated processor as Linux sees it. Everything it prints goes to the first serial
+        port, I/O address <code>0x3F8</code>; v86 hands each byte to this page, which strips terminal escape codes and shows the text.
+        What you type goes the other way, into the port's receive buffer.</p>
+      <h3>ELKS and your own images</h3>
+      <p><a href="https://github.com/ghaerr/elks">ELKS</a>, the Embeddable Linux Kernel Subset, is a Unix-like system for 16-bit Intel
+        processors such as the 8086 and the 286. It runs in real mode with at most 640 KiB of memory, and boots here from a standard 1.44 MB
+        floppy image. It uses the emulated VGA text screen rather than the serial port: click the screen to give it the keyboard. The last
+        option boots any x86 image from your computer; it is read with the File API and stays in your browser.</p>
+      </div>
+      <aside class="lab-aside">
+        <h3>Credits</h3>
+        <ul>
+          <li><a href="https://github.com/copy/v86">v86</a> by Fabian Hemmer and contributors, version 0.5.473</li>
+          <li>Buildroot kernel image from <a href="https://tools.simonwillison.net/v86">Simon Willison's v86 tool</a></li>
+          <li><a href="https://github.com/ghaerr/elks/releases/tag/v0.9.2">ELKS 0.9.2</a> floppy image</li>
+          <li><a href="https://www.seabios.org/">SeaBIOS</a> firmware</li>
+        </ul>
+        <p>Want a graphical desktop? <a href="https://copy.sh/v86/?profile=windows98">Windows 98 on the v86 site</a>.</p>
+      </aside>
+    </article>
+  </main>
+
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
+  </footer>
+
+  <script src="../../js/lab.js?v=20261219d"></script>
+  <script type="module" src="vm.js?v=20261219d"></script>
 </body>
 </html>
