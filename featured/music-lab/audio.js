@@ -1,28 +1,64 @@
+// Small Web Audio synth: three pitched voices, three drum voices, a per-track mixer,
+// a master bus with a limiter, and an analyser for the scope and spectrum.
 export class Synth {
     context;
     output;
+    analyser;
     noise;
     voices = new Set();
+    trackGains = [];
+    levels = [1, 1, 1, 1, 1, 1];
+    muted = [false, false, false, false, false, false];
+    master = 0.8;
 
     async unlock() {
         if (!this.context) {
             const Audio = window.AudioContext ?? window.webkitAudioContext;
-            if (!Audio) throw new Error('此浏览器无法使用 Web Audio。');
+            if (!Audio) throw new Error('This browser does not support Web Audio.');
             const context = this.context = new Audio({ latencyHint: 'interactive' });
             const output = this.output = context.createGain();
             const limiter = context.createDynamicsCompressor();
-            output.gain.value = .72;
+            const analyser = this.analyser = context.createAnalyser();
+            analyser.fftSize = 4096;
+            analyser.smoothingTimeConstant = 0.78;
+            output.gain.value = 0.9 * this.master;
             limiter.threshold.value = -14;
             limiter.ratio.value = 5;
-            output.connect(limiter).connect(context.destination);
-            const length = Math.ceil(context.sampleRate * .25);
+            output.connect(limiter).connect(analyser).connect(context.destination);
+            this.trackGains = this.levels.map((level, i) => {
+                const g = context.createGain();
+                g.gain.value = this.muted[i] ? 0 : level;
+                g.connect(output);
+                return g;
+            });
+            const length = Math.ceil(context.sampleRate * 0.25);
             this.noise = context.createBuffer(1, length, context.sampleRate);
             const samples = this.noise.getChannelData(0);
             for (let i = 0; i < length; i++) samples[i] = Math.random() * 2 - 1;
         }
         if (this.context.state !== 'running') await this.context.resume();
-        if (this.context.state !== 'running') throw new Error('音频还未启动，请再点一次播放。');
+        if (this.context.state !== 'running') throw new Error('Audio has not started yet. Press play again.');
         return this.context;
+    }
+
+    setLevel(track, value) {
+        this.levels[track] = value;
+        this.applyGain(track);
+    }
+
+    setMuted(track, value) {
+        this.muted[track] = value;
+        this.applyGain(track);
+    }
+
+    setMaster(value) {
+        this.master = value;
+        if (this.output) this.output.gain.setTargetAtTime(0.9 * value, this.context.currentTime, 0.02);
+    }
+
+    applyGain(track) {
+        const g = this.trackGains[track];
+        if (g) g.gain.setTargetAtTime(this.muted[track] ? 0 : this.levels[track], this.context.currentTime, 0.015);
     }
 
     heardTime() {
@@ -40,8 +76,8 @@ export class Synth {
         if (track === 3) {
             const oscillator = context.createOscillator();
             oscillator.frequency.setValueAtTime(135, at);
-            oscillator.frequency.exponentialRampToValueAtTime(44, at + .125);
-            this.voice(oscillator, oscillator, at, .22, .32 * strength, .004);
+            oscillator.frequency.exponentialRampToValueAtTime(44, at + 0.125);
+            this.voice(track, oscillator, oscillator, at, 0.22, 0.32 * strength, 0.004);
         } else if (track > 3) {
             const noise = context.createBufferSource();
             noise.buffer = this.noise;
@@ -49,26 +85,26 @@ export class Synth {
             filter.type = track === 4 ? 'bandpass' : 'highpass';
             filter.frequency.value = track === 4 ? 1300 : 7500;
             noise.connect(filter);
-            this.voice(noise, filter, at, track === 4 ? .145 : .055, (track === 4 ? .22 : .095) * strength, .003);
+            this.voice(track, noise, filter, at, track === 4 ? 0.145 : 0.055, (track === 4 ? 0.22 : 0.095) * strength, 0.003);
         } else {
             for (const pitch of pitches) {
                 const oscillator = context.createOscillator();
                 oscillator.type = ['triangle', 'sine', 'triangle'][track];
                 oscillator.frequency.value = 440 * 2 ** ((pitch - 69) / 12);
                 const length = stepTime * [1.55, 6.5, 2.8][track];
-                const level = [.165, .13, .22][track] * strength / Math.sqrt(pitches.length);
-                this.voice(oscillator, oscillator, at, length, level, track === 1 ? .036 : .008);
+                const level = [0.165, 0.13, 0.22][track] * strength / Math.sqrt(pitches.length);
+                this.voice(track, oscillator, oscillator, at, length, level, track === 1 ? 0.036 : 0.008);
             }
         }
     }
 
-    voice(source, node, at, duration, level, attack) {
+    voice(track, source, node, at, duration, level, attack) {
         const gain = this.context.createGain();
         const end = at + duration;
-        gain.gain.setValueAtTime(.0001, at);
+        gain.gain.setValueAtTime(0.0001, at);
         gain.gain.exponentialRampToValueAtTime(level, at + attack);
-        gain.gain.exponentialRampToValueAtTime(.0001, end);
-        node.connect(gain).connect(this.output);
+        gain.gain.exponentialRampToValueAtTime(0.0001, end);
+        node.connect(gain).connect(this.trackGains[track] ?? this.output);
         const voice = { source, node, gain };
         this.voices.add(voice);
         source.onended = () => {
@@ -78,7 +114,7 @@ export class Synth {
             gain.disconnect();
         };
         source.start(at);
-        source.stop(end + .015);
+        source.stop(end + 0.015);
     }
 
     silence() {
@@ -86,8 +122,8 @@ export class Synth {
         const now = this.context.currentTime;
         for (const { source, gain } of this.voices) {
             gain.gain.cancelScheduledValues(now);
-            gain.gain.setTargetAtTime(.0001, now, .005);
-            source.stop(now + .02);
+            gain.gain.setTargetAtTime(0.0001, now, 0.005);
+            source.stop(now + 0.02);
         }
     }
 }

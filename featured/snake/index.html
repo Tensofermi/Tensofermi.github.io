@@ -1,311 +1,193 @@
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>&#36138;&#21507;&#34503;&#23567;&#28216;&#25103; - Little Fluctuating Cat _(:&#1079;&#12293;&#8736;)_~</title>
-    <link rel="shortcut icon" href="../../images/main.png">
-    <script>
-        (function () {
-            try {
-                var t = localStorage.getItem('site-theme');
-                var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-                if (d) document.documentElement.dataset.theme = 'dark';
-            } catch (e) {}
-        })();
-    </script>
-    <link rel="stylesheet" href="../../css/styles.css?v=20261219d">
-    <style>
-        .snake-page .page-content {
-            max-width: 760px;
-        }
-
-        .snake-panel {
-            text-align: center;
-        }
-
-        #gameCanvas {
-            display: block;
-            width: min(100%, 400px);
-            height: auto;
-            margin: 0 auto;
-            border: 1px solid rgba(15, 23, 42, 0.14);
-            border-radius: 16px;
-            background: #ffffff;
-            box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
-        }
-
-        .game-controls {
-            display: flex;
-            flex-wrap: wrap;
-            justify-content: center;
-            gap: 12px;
-            margin-top: 20px;
-        }
-
-        .game-controls button,
-        .game-controls select {
-            min-height: 42px;
-            padding: 0 16px;
-            border: 1px solid rgba(18, 69, 127, 0.14);
-            border-radius: 999px;
-            background: rgba(255, 255, 255, 0.92);
-            color: #172033;
-            font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
-            font-size: 0.94rem;
-            font-weight: 600;
-        }
-
-        .game-controls button {
-            cursor: pointer;
-            transition: transform 0.22s ease, box-shadow 0.22s ease, background-color 0.22s ease;
-        }
-
-        .game-controls button:hover {
-            transform: translateY(-1px);
-            box-shadow: 0 12px 22px rgba(17, 56, 100, 0.12);
-            background: #f7faff;
-        }
-
-        .game-note {
-            margin-top: 16px;
-            color: var(--muted);
-            font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
-            font-size: 0.92rem;
-        }
-
-        html[data-theme="dark"] #gameCanvas {
-            background: #0f1b2e;
-            border-color: rgba(148, 179, 224, 0.18);
-            box-shadow: none;
-        }
-
-        html[data-theme="dark"] .game-controls button,
-        html[data-theme="dark"] .game-controls select {
-            background: rgba(24, 39, 66, 0.9);
-            border-color: rgba(148, 179, 224, 0.24);
-            color: #e3ebf6;
-        }
-
-        html[data-theme="dark"] .game-controls button:hover {
-            background: rgba(36, 57, 94, 0.95);
-        }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Topological Snake · Tensofermi</title>
+  <meta name="description" content="Snake played on six surfaces made by gluing the edges of a square. Leave through one edge and you come back through its partner, possibly mirrored. On the Möbius strip, the Klein bottle and the projective plane the snake can return to its starting point as its own mirror image.">
+  <link rel="icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219c">
+  <style>
+.snake-stage { padding: 0; height: min(84vh, 760px); min-height: 420px; }
+    @media (max-width: 960px) { .snake-stage { height: auto; aspect-ratio: 1; min-height: 0; } }
+    .snake-stage > canvas { width: 100%; height: 100%; touch-action: none; }
+    .snake-plots .lab-plot canvas.unfold { width: min(100%, 360px); height: auto; aspect-ratio: 1; display: block; margin: 0 auto; border-radius: var(--radius-sm); background: var(--stage); }
+    .glue-rules dd { font-family: var(--mono); }
+    @media (max-width: 680px) { .surf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .surf-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 18px 0 6px; }
+    .surf-grid figure { margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); text-align: center; }
+    .surf-grid svg { width: 96px; height: 96px; }
+    .surf-grid figcaption { margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--ink-strong); }
+    .surf-grid figcaption span { display: block; font-weight: 400; color: var(--muted); font-family: var(--mono); font-size: 12px; }
+  </style>
+  <link rel="stylesheet" href="../classic-games/games.css?v=20261219c">
+  <script src="../../js/lab-plot.js?v=20261219c"></script>
 </head>
-<body class="site-page snake-page">
-    <header class="hero header-bg" style="background-image: url('../../images/header-bg2.webp');">
-        <script>
-            var page_index = 2;
-        </script>
-        <script defer src="../../js/script.js?v=20261219c"></script>
-        <button class="carousel-button btn-left" id="prev-btn" aria-label="Previous image">&#10094;</button>
-        <button class="carousel-button btn-right" id="next-btn" aria-label="Next image">&#10095;</button>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#games">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Topological Snake</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+  </header>
+
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="../../featured.html#games">Games &amp; Creative</a></p>
+      <h1>Topological Snake</h1>
+      <p class="lab-lede">Snake played on six surfaces made by gluing the edges of a square. Leave through one edge and you come back through its partner, possibly mirrored. On the Möbius strip, the Klein bottle and the projective plane the snake can return to its starting point as its own mirror image.</p>
+      <ul class="lab-tags"><li>Game</li><li>Topology</li><li>Non-orientable surfaces</li><li>Fundamental polygon</li></ul>
     </header>
+    <div class="lab-grid">
+      <section class="lab-stage" aria-label="Game">
+        <div class="lab-viewport snake-stage">
+          <canvas id="board" aria-label="Snake board"></canvas>
+          <div class="game-overlay" id="overlay" hidden>
+            <h2 id="ovTitle"></h2>
+            <p id="ovText"></p>
+            <div class="lab-buttons"><button id="ovStart" type="button" class="is-primary">Start</button></div>
+          </div>
+        </div>
+        <div class="lab-caption">
+          <span>Edges with matching arrows are glued so that the arrows agree. Red dashed edges are walls.</span>
+          <span><kbd>Space</kbd> start / pause</span>
+        </div>
+      </section>
 
-    <nav class="navbar">
-        <ul class="nav-list">
-            <li class="logo"><img src="../../images/main_full.jpg" alt="Logo" /><span>Tensofermi</span></li>
-            <li class="nav-links">
-                <a class="nav_item" href="../../index.html">Home</a>
-                <a class="nav_item" href="../../notes.html">Notes</a>
-                <a class="nav_item" href="../../featured.html">Featured</a>
-                <a class="nav_item" href="../../contact.html">Contact</a>
-            </li>
-            <li class="nav-actions">
-                <button class="theme-toggle" type="button" aria-label="切换至夜间模式" title="切换至夜间模式" aria-pressed="false">
-                    <svg class="theme-icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"></circle><path d="M12 2.4v2.2M12 19.4v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.4 12h2.2M19.4 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"></path></svg>
-                    <svg class="theme-icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a8.5 8.5 0 1 0 11 11Z"></path></svg>
-                </button>
-            </li>
-        </ul>
-    </nav>
-
-    <main class="page-content">
-        <section class="content-panel snake-panel">
-            <h2>&#36138;&#21507;&#34503;&#23567;&#28216;&#25103;</h2>
-            <canvas id="gameCanvas" width="400" height="400"></canvas>
-            <div class="game-controls">
-                <button id="startBtn" type="button">&#24320;&#22987;&#28216;&#25103;</button>
-                <button id="pauseBtn" type="button">&#26242;&#20572;</button>
-                <select id="boundaryType">
-                    <option value="free">&#33258;&#30001;&#36793;&#30028;</option>
-                    <option value="periodic">&#21608;&#26399;&#24615;&#36793;&#30028;</option>
-                    <option value="antiperiodic">&#21453;&#21608;&#26399;&#24615;&#36793;&#30028;</option>
-                </select>
-            </div>
-            <p class="game-note">&#20351;&#29992; W A S D &#25511;&#21046;&#26041;&#21521;&#12290;</p>
+      <aside class="lab-panel" aria-label="Controls">
+        <section class="lab-group">
+          <div class="stat-tiles">
+            <div class="stat-tile"><span>Score</span><div class="big-number" id="score">0</div></div>
+            <div class="stat-tile"><span>Best here</span><div class="big-number" id="best">0</div></div>
+          </div>
         </section>
-    </main>
+        <section class="lab-group">
+          <h2>Surface</h2>
+          <div class="lab-fields">
+            <div class="lab-field">
+              <label for="surface">Gluing</label>
+              <select id="surface">
+                <option value="plane">Square</option>
+                <option value="cylinder">Cylinder</option>
+                <option value="mobius">Möbius strip</option>
+                <option value="torus" selected>Torus</option>
+                <option value="klein">Klein bottle</option>
+                <option value="rp2">Projective plane</option>
+              </select>
+            </div>
+            <div class="lab-row2">
+              <div class="lab-field">
+                <label for="size">Grid</label>
+                <select id="size"><option value="14">14 × 14</option><option value="20" selected>20 × 20</option><option value="28">28 × 28</option></select>
+              </div>
+              <div class="lab-field">
+                <label for="speed">Speed</label>
+                <select id="speed"><option value="relaxed">Relaxed</option><option value="normal" selected>Normal</option><option value="fast">Fast</option></select>
+              </div>
+            </div>
+            <div class="lab-buttons">
+              <button id="start" type="button" class="is-primary">Start</button>
+              <button id="pause" type="button" disabled>Pause</button>
+            </div>
+            <div class="dpad" aria-label="Steer">
+              <button type="button" data-dir="up" aria-label="Up">↑</button>
+              <button type="button" data-dir="left" aria-label="Left">←</button>
+              <button type="button" data-dir="down" aria-label="Down">↓</button>
+              <button type="button" data-dir="right" aria-label="Right">→</button>
+            </div>
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Topology</h2>
+          <dl class="lab-readout">
+            <dt>Surface</dt><dd id="sName">Torus</dd>
+            <dt>Edge word</dt><dd id="sWord">a b a⁻¹ b⁻¹</dd>
+            <dt>Euler characteristic</dt><dd id="sChi">0</dd>
+            <dt>Orientable</dt><dd id="sOrient">yes</dd>
+            <dt>Boundary</dt><dd id="sBdry">none</dd>
+          </dl>
+        </section>
+        <section class="lab-group">
+          <h2>This run</h2>
+          <dl class="lab-readout">
+            <dt>Length</dt><dd id="length">3</dd>
+            <dt>Edge crossings</dt><dd id="crossings">0</dd>
+            <dt>Handedness</dt><dd><span class="lab-badge" id="hand">original</span></dd>
+          </dl>
+          <p class="lab-hint" id="event" style="margin-top:10px"></p>
+        </section>
+      </aside>
+    </div>
 
-    <footer class="site-footer">
-        <p>&copy; 2024 Little Fluctuating Cat _(:&#1079;&#12293;&#8736;)_~. All rights reserved.</p>
-    </footer>
+    <section class="lab-plots snake-plots" aria-label="Gluing">
+      <section class="lab-plot">
+        <h2>Neighbouring copies</h2>
+        <canvas class="unfold" id="unfold" aria-label="The board surrounded by the copies glued to its edges"></canvas>
+        <p>The board in the middle, surrounded by the copies of itself that are glued to its four edges.</p>
+      </section>
+      <section class="lab-plot">
+        <h2>Gluing rules</h2>
+        <p>Where a step off the board lands, in grid coordinates (x to the right, y downwards).</p>
+        <dl class="lab-readout glue-rules" id="rules"></dl>
+        <p>Across a twisted edge the copy is mirrored, so a snake moving through it comes back with
+          its left and right exchanged. The faint copies in the left card show exactly that: the same snake, reflected.</p>
+      </section>
+    </section>
 
-    <script>
-        const canvas = document.getElementById('gameCanvas');
-        const ctx = canvas.getContext('2d');
-        const startBtn = document.getElementById('startBtn');
-        const pauseBtn = document.getElementById('pauseBtn');
-        const boundaryType = document.getElementById('boundaryType');
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>Surfaces from a square</h2>
+      <p>Every closed surface can be built from a polygon by gluing its edges in pairs. For a square there are two pairs of
+        opposite edges, and each pair can be left open (a wall), glued straight (the arrows point the same way), or glued with a
+        twist (the arrows point opposite ways). The six combinations below give six different surfaces. The <em>edge word</em>
+        reads the edge labels once around the boundary; an inverse means that edge is traversed against its arrow.</p>
+      <div class="surf-grid">
+        <figure><svg viewBox="0 0 96 96" aria-hidden="true"><rect x="20" y="20" width="56" height="56" fill="var(--surface-2)"/><line x1="20" y1="20" x2="20" y2="76" stroke="#c8406e" stroke-width="3" stroke-dasharray="4 3"/><line x1="76" y1="20" x2="76" y2="76" stroke="#c8406e" stroke-width="3" stroke-dasharray="4 3"/><line x1="20" y1="20" x2="76" y2="20" stroke="#c8406e" stroke-width="3" stroke-dasharray="4 3"/><line x1="20" y1="76" x2="76" y2="76" stroke="#c8406e" stroke-width="3" stroke-dasharray="4 3"/></svg><figcaption>Square<span>χ = 1 · walls</span></figcaption></figure>
+        <figure><svg viewBox="0 0 96 96" aria-hidden="true"><rect x="20" y="20" width="56" height="56" fill="var(--surface-2)"/><line x1="20" y1="76" x2="20" y2="20" stroke="#1167b1" stroke-width="3"/><polygon fill="#1167b1" points="20.0,43.0 23.6,52.8 16.4,52.8"/><line x1="76" y1="76" x2="76" y2="20" stroke="#1167b1" stroke-width="3"/><polygon fill="#1167b1" points="76.0,43.0 79.6,52.8 72.4,52.8"/><line x1="20" y1="20" x2="76" y2="20" stroke="#c8406e" stroke-width="3" stroke-dasharray="4 3"/><line x1="20" y1="76" x2="76" y2="76" stroke="#c8406e" stroke-width="3" stroke-dasharray="4 3"/></svg><figcaption>Cylinder<span>χ = 0 · orientable</span></figcaption></figure>
+        <figure><svg viewBox="0 0 96 96" aria-hidden="true"><rect x="20" y="20" width="56" height="56" fill="var(--surface-2)"/><line x1="20" y1="76" x2="20" y2="20" stroke="#1167b1" stroke-width="3"/><polygon fill="#1167b1" points="20.0,43.0 23.6,52.8 16.4,52.8"/><line x1="76" y1="20" x2="76" y2="76" stroke="#1167b1" stroke-width="3"/><polygon fill="#1167b1" points="76.0,53.0 72.4,43.2 79.6,43.2"/><line x1="20" y1="20" x2="76" y2="20" stroke="#c8406e" stroke-width="3" stroke-dasharray="4 3"/><line x1="20" y1="76" x2="76" y2="76" stroke="#c8406e" stroke-width="3" stroke-dasharray="4 3"/></svg><figcaption>Möbius strip<span>χ = 0 · non-orientable</span></figcaption></figure>
+        <figure><svg viewBox="0 0 96 96" aria-hidden="true"><rect x="20" y="20" width="56" height="56" fill="var(--surface-2)"/><line x1="20" y1="76" x2="20" y2="20" stroke="#1167b1" stroke-width="3"/><polygon fill="#1167b1" points="20.0,43.0 23.6,52.8 16.4,52.8"/><line x1="76" y1="76" x2="76" y2="20" stroke="#1167b1" stroke-width="3"/><polygon fill="#1167b1" points="76.0,43.0 79.6,52.8 72.4,52.8"/><line x1="20" y1="76" x2="76" y2="76" stroke="#d9731f" stroke-width="3"/><polygon fill="#d9731f" points="48.5,76.0 38.7,79.6 38.7,72.4"/><polygon fill="#d9731f" points="57.5,76.0 47.7,79.6 47.7,72.4"/><line x1="20" y1="20" x2="76" y2="20" stroke="#d9731f" stroke-width="3"/><polygon fill="#d9731f" points="48.5,20.0 38.7,23.6 38.7,16.4"/><polygon fill="#d9731f" points="57.5,20.0 47.7,23.6 47.7,16.4"/></svg><figcaption>Torus<span>χ = 0 · orientable</span></figcaption></figure>
+        <figure><svg viewBox="0 0 96 96" aria-hidden="true"><rect x="20" y="20" width="56" height="56" fill="var(--surface-2)"/><line x1="20" y1="76" x2="20" y2="20" stroke="#1167b1" stroke-width="3"/><polygon fill="#1167b1" points="20.0,43.0 23.6,52.8 16.4,52.8"/><line x1="76" y1="76" x2="76" y2="20" stroke="#1167b1" stroke-width="3"/><polygon fill="#1167b1" points="76.0,43.0 79.6,52.8 72.4,52.8"/><line x1="20" y1="76" x2="76" y2="76" stroke="#d9731f" stroke-width="3"/><polygon fill="#d9731f" points="48.5,76.0 38.7,79.6 38.7,72.4"/><polygon fill="#d9731f" points="57.5,76.0 47.7,79.6 47.7,72.4"/><line x1="76" y1="20" x2="20" y2="20" stroke="#d9731f" stroke-width="3"/><polygon fill="#d9731f" points="47.5,20.0 57.3,16.4 57.3,23.6"/><polygon fill="#d9731f" points="38.5,20.0 48.3,16.4 48.3,23.6"/></svg><figcaption>Klein bottle<span>χ = 0 · non-orientable</span></figcaption></figure>
+        <figure><svg viewBox="0 0 96 96" aria-hidden="true"><rect x="20" y="20" width="56" height="56" fill="var(--surface-2)"/><line x1="20" y1="76" x2="20" y2="20" stroke="#1167b1" stroke-width="3"/><polygon fill="#1167b1" points="20.0,43.0 23.6,52.8 16.4,52.8"/><line x1="76" y1="20" x2="76" y2="76" stroke="#1167b1" stroke-width="3"/><polygon fill="#1167b1" points="76.0,53.0 72.4,43.2 79.6,43.2"/><line x1="20" y1="76" x2="76" y2="76" stroke="#d9731f" stroke-width="3"/><polygon fill="#d9731f" points="48.5,76.0 38.7,79.6 38.7,72.4"/><polygon fill="#d9731f" points="57.5,76.0 47.7,79.6 47.7,72.4"/><line x1="76" y1="20" x2="20" y2="20" stroke="#d9731f" stroke-width="3"/><polygon fill="#d9731f" points="47.5,20.0 57.3,16.4 57.3,23.6"/><polygon fill="#d9731f" points="38.5,20.0 48.3,16.4 48.3,23.6"/></svg><figcaption>Projective plane<span>χ = 1 · non-orientable</span></figcaption></figure>
+      </div>
+      <h3>What the snake experiences</h3>
+      <p>On the <strong>cylinder</strong> and the <strong>torus</strong> leaving through an edge simply returns you on the opposite
+        side, like a classic wrap-around game. Across a <strong>twisted</strong> edge you come back on the opposite side but at
+        the mirrored position: leave near the top of the right edge of a Möbius strip and you return near the bottom of the left edge.
+        The snake's left and right are swapped by each such crossing, so the panel tracks its handedness: on a non-orientable surface a
+        loop through an odd number of twisted crossings brings the snake home as its own mirror image. That property, the existence of
+        an orientation-reversing loop, is exactly what <em>non-orientable</em> means.</p>
+      <p>The <strong>Klein bottle</strong> (a b a⁻¹ b) cannot be embedded in three-dimensional space without crossing itself, and the
+        <strong>real projective plane</strong> (a b a b), the space of lines through the origin in ℝ³, is the sphere with antipodal
+        points identified. Here each one is just a square with a rule for its edges, which is all a snake needs.</p>
+      <h3>Invariants</h3>
+      <p>Surfaces are classified by orientability, Euler characteristic χ = V − E + F and the number of boundary circles. For the
+        square with glued edges the vertices of the square are identified to one or two points, so χ can be read directly from the
+        gluing: the torus and Klein bottle both have χ = 0 and are told apart only by orientability.</p>
+      </div>
+      <aside class="lab-aside">
+        <h3>Controls</h3>
+        <ul>
+          <li>Arrow keys or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> steer; turns are buffered</li>
+          <li>Swipe on the board or use the arrow pad on touch screens</li>
+          <li>Best scores are kept per surface and grid size</li>
+        </ul>
+      </aside>
+    </article>
+  </main>
 
-        const gridSize = 20;
-        const tileCount = canvas.width / gridSize;
-        let snake = [{ x: 10, y: 10 }];
-        let food = { x: 5, y: 5 };
-        let dx = 0;
-        let dy = 0;
-        let score = 0;
-        let gameInterval = null;
-        let isPaused = false;
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
+  </footer>
 
-        function drawGame() {
-            const dark = document.documentElement.dataset.theme === 'dark';
-            ctx.fillStyle = dark ? '#0f1b2e' : 'white';
-            ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-            ctx.fillStyle = dark ? '#40c057' : '#2b8a3e';
-            snake.forEach((segment) => {
-                ctx.fillRect(segment.x * gridSize, segment.y * gridSize, gridSize - 2, gridSize - 2);
-            });
-
-            ctx.fillStyle = dark ? '#ff6b6b' : '#c92a2a';
-            ctx.fillRect(food.x * gridSize, food.y * gridSize, gridSize - 2, gridSize - 2);
-
-            ctx.fillStyle = dark ? '#e3ebf6' : '#172033';
-            ctx.font = '18px Segoe UI';
-            ctx.fillText(`\u5f97\u5206: ${score}`, 12, 28);
-        }
-        window.addEventListener('site-theme-change', drawGame);
-
-        function moveSnake() {
-            const head = { x: snake[0].x + dx, y: snake[0].y + dy };
-            snake.unshift(head);
-
-            if (head.x === food.x && head.y === food.y) {
-                score += 10;
-                generateFood();
-            } else {
-                snake.pop();
-            }
-        }
-
-        function generateFood() {
-            food.x = Math.floor(Math.random() * tileCount);
-            food.y = Math.floor(Math.random() * tileCount);
-        }
-
-        function checkCollision() {
-            const head = snake[0];
-            const boundary = boundaryType.value;
-
-            if (boundary === 'free') {
-                if (head.x < 0 || head.x >= tileCount || head.y < 0 || head.y >= tileCount) {
-                    return true;
-                }
-            } else if (boundary === 'periodic') {
-                if (head.x < 0) head.x = tileCount - 1;
-                if (head.x >= tileCount) head.x = 0;
-                if (head.y < 0) head.y = tileCount - 1;
-                if (head.y >= tileCount) head.y = 0;
-            } else if (boundary === 'antiperiodic') {
-                if (head.x < 0) {
-                    head.x = tileCount - 1;
-                    head.y = tileCount - 1 - head.y;
-                }
-                if (head.x >= tileCount) {
-                    head.x = 0;
-                    head.y = tileCount - 1 - head.y;
-                }
-                if (head.y < 0) {
-                    head.y = tileCount - 1;
-                    head.x = tileCount - 1 - head.x;
-                }
-                if (head.y >= tileCount) {
-                    head.y = 0;
-                    head.x = tileCount - 1 - head.x;
-                }
-            }
-
-            for (let index = 1; index < snake.length; index += 1) {
-                if (head.x === snake[index].x && head.y === snake[index].y) {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        function gameLoop() {
-            if (isPaused) {
-                return;
-            }
-            moveSnake();
-            if (checkCollision()) {
-                clearInterval(gameInterval);
-                gameInterval = null;
-                alert(`\u6e38\u620f\u7ed3\u675f\uff0c\u5f97\u5206\uff1a${score}`);
-                return;
-            }
-            drawGame();
-        }
-
-        startBtn.addEventListener('click', () => {
-            if (gameInterval) {
-                clearInterval(gameInterval);
-            }
-            snake = [{ x: 10, y: 10 }];
-            dx = 1;
-            dy = 0;
-            score = 0;
-            isPaused = false;
-            pauseBtn.textContent = '\u6682\u505c';
-            generateFood();
-            drawGame();
-            gameInterval = setInterval(gameLoop, 100);
-        });
-
-        pauseBtn.addEventListener('click', () => {
-            if (!gameInterval) {
-                return;
-            }
-            isPaused = !isPaused;
-            pauseBtn.textContent = isPaused ? '\u7ee7\u7eed' : '\u6682\u505c';
-        });
-
-        document.addEventListener('keydown', (event) => {
-            switch (event.key.toLowerCase()) {
-                case 'w':
-                case 'arrowup':
-                    if (dy !== 1) {
-                        dx = 0;
-                        dy = -1;
-                    }
-                    break;
-                case 's':
-                case 'arrowdown':
-                    if (dy !== -1) {
-                        dx = 0;
-                        dy = 1;
-                    }
-                    break;
-                case 'a':
-                case 'arrowleft':
-                    if (dx !== 1) {
-                        dx = -1;
-                        dy = 0;
-                    }
-                    break;
-                case 'd':
-                case 'arrowright':
-                    if (dx !== -1) {
-                        dx = 1;
-                        dy = 0;
-                    }
-                    break;
-            }
-        });
-
-        drawGame();
-    </script>
+  <script src="../../js/lab.js?v=20261219c"></script>
+  <script src="snake.js?v=20261219c"></script>
 </body>
 </html>

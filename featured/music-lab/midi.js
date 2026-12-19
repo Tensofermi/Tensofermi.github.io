@@ -1,4 +1,4 @@
-import { emptyRows, STEPS, TRACKS } from './score.js';
+import { emptyRows, STEPS, TRACKS } from './score.js?v=20261219c';
 
 export const MAX_MIDI_BYTES = 512 * 1024;
 const EXPORT_PPQ = 480;
@@ -13,7 +13,7 @@ class Reader {
 
     take(length) {
         const end = this.position + length;
-        if (end > this.bytes.length) throw new Error('MIDI 文件不完整。');
+        if (end > this.bytes.length) throw new Error('The MIDI file is truncated.');
         const part = this.bytes.subarray(this.position, end);
         this.position = end;
         return part;
@@ -32,7 +32,7 @@ class Reader {
             value = value * 128 + (byte & 127);
             if (byte < 128) return value;
         }
-        throw new Error('MIDI 文件含有无效的时间或事件长度。');
+        throw new Error('The MIDI file contains an invalid delta time or event length.');
     }
 
     chunk() {
@@ -71,12 +71,12 @@ function readTrack(track) {
             continue;
         }
         if (first >= 0x80) status = first;
-        if (status === undefined || status >= 0xf0) throw new Error('MIDI 文件含有无效的通道事件。');
+        if (status === undefined || status >= 0xf0) throw new Error('The MIDI file contains an invalid channel event.');
         const channel = status & 15;
         const kind = status >> 4;
         const pitch = first < 128 ? first : track.number(1);
         const value = kind === 0xc || kind === 0xd ? 0 : track.number(1);
-        if (pitch > 127 || value > 127) throw new Error('MIDI 事件的数据字节无效。');
+        if (pitch > 127 || value > 127) throw new Error('A MIDI event has an invalid data byte.');
 
         if (kind === 0xc) programs[channel] = pitch;
         if (kind !== 9 || value === 0) continue;
@@ -93,15 +93,15 @@ function readTrack(track) {
 }
 
 function parseFile(buffer) {
-    if (buffer.byteLength > MAX_MIDI_BYTES) throw new Error('请选择小于 512 KB 的 MIDI 文件。');
+    if (buffer.byteLength > MAX_MIDI_BYTES) throw new Error('Please choose a MIDI file smaller than 512 KB.');
     const file = new Reader(new Uint8Array(buffer));
     const { name, reader: header } = file.chunk();
-    if (name !== 'MThd') throw new Error('请选择标准 MIDI 文件（.mid 或 .midi）。');
+    if (name !== 'MThd') throw new Error('Please choose a standard MIDI file (.mid or .midi).');
     const format = header.number(2);
     const trackCount = header.number(2);
     const ppq = header.number(2);
     if (![0, 1].includes(format) || !trackCount || (format === 0 && trackCount !== 1) || !ppq || ppq >= 0x8000) {
-        throw new Error('支持使用拍点计时的 0 型或 1 型 MIDI 文件。');
+        throw new Error('Only type 0 or type 1 MIDI files with ticks-per-beat timing are supported.');
     }
     const parts = [];
     let tempo;
@@ -141,7 +141,7 @@ export function midiToSong(buffer) {
         }
         if (role === 0 && part.channel !== 9 && rows[0].some(Boolean)) foundLead = true;
     }
-    if (!rows.some(row => row.some(Boolean))) throw new Error('前四小节里没有可导入的音符。');
+    if (!rows.some(row => row.some(Boolean))) throw new Error('There are no notes to import in the first four bars.');
     return { version: 1, rows, bpm: Math.min(180, Math.max(60, bpm)), style: 'day', seed: 0, muted: TRACKS.map(() => false) };
 }
 

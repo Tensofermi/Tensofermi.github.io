@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Minesweeper · Tensofermi</title>
+  <meta name="description" content="Clear every safe square without touching a mine. The standard three levels, a safe first click, chording, 3BV efficiency statistics, and a hint that only ever points at squares logic can prove safe.">
+  <link rel="icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219c">
+  <link rel="stylesheet" href="games.css?v=20261219c">
+</head>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#games">Featured</a><span aria-hidden="true">/</span><a href="../../featured/classic-games/2048.html">Classic Games</a><span aria-hidden="true">/</span><span aria-current="page">Minesweeper</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+  </header>
+
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="../../featured.html#games">Games &amp; Creative</a></p>
+      <h1>Minesweeper</h1>
+      <p class="lab-lede">Clear every safe square without touching a mine. The standard three levels, a safe first click, chording, 3BV efficiency statistics, and a hint that only ever points at squares logic can prove safe.</p>
+      <ul class="lab-tags"><li>Logic puzzle</li><li>Three levels</li><li>Chording</li><li>3BV statistics</li></ul>
+      <nav class="game-switch" aria-label="Classic games"><a href="2048.html">2048</a><a href="minesweeper.html" aria-current="page">Minesweeper</a><a href="tic-tac-toe.html">Tic-Tac-Toe</a></nav>
+    </header>
+    <div class="lab-grid">
+      <section class="lab-stage" aria-label="Board">
+        <div class="lab-viewport game-stage">
+          <div class="ms-wrap"><div class="ms-board" id="board"></div></div>
+          <div class="game-overlay" id="overlay" hidden>
+            <h2 id="ovTitle"></h2>
+            <p id="ovText"></p>
+            <div class="lab-buttons"><button id="ovNew" type="button" class="is-primary">New game</button></div>
+          </div>
+        </div>
+        <div class="lab-caption">
+          <span>Click to open · right-click or long-press to flag · click a number to chord</span>
+          <span><kbd>N</kbd> new game</span>
+        </div>
+      </section>
+
+      <aside class="lab-panel" aria-label="Controls">
+        <section class="lab-group">
+          <div class="stat-tiles">
+            <div class="stat-tile"><span>Mines left</span><div class="big-number" id="minesLeft">10</div></div>
+            <div class="stat-tile"><span>Time (s)</span><div class="big-number" id="time">0.0</div></div>
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Game</h2>
+          <div class="lab-fields">
+            <div class="lab-field">
+              <label for="level">Level</label>
+              <select id="level">
+                <option value="beginner">Beginner · 9 × 9 · 10 mines</option>
+                <option value="intermediate">Intermediate · 16 × 16 · 40 mines</option>
+                <option value="expert">Expert · 30 × 16 · 99 mines</option>
+              </select>
+            </div>
+            <div class="lab-buttons">
+              <button id="newGame" type="button" class="is-primary">New game</button>
+              <button id="flagMode" type="button" aria-pressed="false">Flag mode</button>
+            </div>
+            <p class="lab-hint">Flag mode makes a tap place a flag, for touch screens.</p>
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Hint</h2>
+          <div class="lab-buttons"><button id="hint" type="button">Show safe squares</button></div>
+          <p class="lab-hint" id="hintText" style="margin-top:10px">Outlines cells that logic proves to be safe.</p>
+        </section>
+        <section class="lab-group">
+          <h2>Statistics</h2>
+          <dl class="lab-readout">
+            <dt>Opened</dt><dd id="progress">0</dd>
+            <dt>3BV of this board</dt><dd id="bbbv">—</dd>
+            <dt>Clicks</dt><dd id="clicks">0</dd>
+            <dt>Efficiency</dt><dd id="eff">—</dd>
+            <dt>Best time (level)</dt><dd id="bestTime">—</dd>
+          </dl>
+        </section>
+      </aside>
+    </div>
+
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>Rules and technique</h2>
+      <p>Each opened square shows how many of its eight neighbours hide a mine. Opening a square with no neighbouring mines opens its
+        neighbours automatically, which is why a single click can clear a large area. The first click is always safe here, and so are
+        its neighbours, so every game starts with an opening.</p>
+      <p><strong>Chording</strong> saves clicks: when a number already has that many flags around it, clicking the number opens
+        all of its other neighbours at once. If a flag is wrong, the chord detonates a mine, so it rewards accurate flagging.</p>
+      <h3>3BV and efficiency</h3>
+      <p>The <em>3BV</em> (Bechtel's Board Benchmark Value) of a board is the smallest number of left clicks that clears it without
+        flags: one per opening (connected region of zeros together with its border) plus one per remaining numbered square. Speed
+        players compare boards by 3BV per second, and their technique by efficiency, the 3BV divided by the clicks actually used.
+        Above 100% is possible thanks to chording.</p>
+      <h3>The hint</h3>
+      <p>The hint never guesses. It reads the visible numbers and applies two rules repeatedly: a number whose mines are all
+        accounted for makes its other neighbours safe, and when one number's unknown neighbours are a subset of another's, the
+        difference must contain exactly the difference of their mine counts. Squares proven safe this way are outlined. When nothing
+        can be proven, the position genuinely requires a guess. Minesweeper is NP-complete in general (Kaye, 2000). Times are not
+        recorded for games where a hint was used.</p>
+      </div>
+      <aside class="lab-aside">
+        <h3>Levels</h3>
+        <dl class="lab-readout">
+          <dt>Beginner</dt><dd>9×9 · 10 · 12.3%</dd>
+          <dt>Intermediate</dt><dd>16×16 · 40 · 15.6%</dd>
+          <dt>Expert</dt><dd>30×16 · 99 · 20.6%</dd>
+        </dl>
+      </aside>
+    </article>
+  </main>
+
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
+  </footer>
+
+  <script src="../../js/lab.js?v=20261219c"></script>
+  <script src="mines.js?v=20261219c"></script>
+</body>
+</html>

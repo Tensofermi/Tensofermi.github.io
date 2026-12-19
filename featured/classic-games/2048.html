@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>2048 · Tensofermi</title>
+  <meta name="description" content="Slide the tiles; equal numbers merge into their sum. Reach the 2048 tile and keep going. An expectimax advisor can suggest moves or play the game for you.">
+  <link rel="icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219c">
+  <link rel="stylesheet" href="games.css?v=20261219c">
+</head>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#games">Featured</a><span aria-hidden="true">/</span><a href="../../featured/classic-games/2048.html">Classic Games</a><span aria-hidden="true">/</span><span aria-current="page">2048</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+  </header>
+
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="../../featured.html#games">Games &amp; Creative</a></p>
+      <h1>2048</h1>
+      <p class="lab-lede">Slide the tiles; equal numbers merge into their sum. Reach the 2048 tile and keep going. An expectimax advisor can suggest moves or play the game for you.</p>
+      <ul class="lab-tags"><li>Puzzle</li><li>Keyboard &amp; swipe</li><li>Undo</li><li>Expectimax AI</li></ul>
+      <nav class="game-switch" aria-label="Classic games"><a href="2048.html" aria-current="page">2048</a><a href="minesweeper.html">Minesweeper</a><a href="tic-tac-toe.html">Tic-Tac-Toe</a></nav>
+    </header>
+    <div class="lab-grid">
+      <section class="lab-stage" aria-label="Board">
+        <div class="lab-viewport game-stage">
+          <div class="m-board" id="board" style="--n:4"></div>
+          <div class="game-overlay" id="overlay" hidden>
+            <h2 id="ovTitle"></h2>
+            <p id="ovText"></p>
+            <div class="lab-buttons"><button id="ovContinue" type="button">Keep going</button><button id="ovNew" type="button" class="is-primary">New game</button></div>
+          </div>
+        </div>
+        <div class="lab-caption">
+          <span>Arrow keys, <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or swipe to move</span>
+          <span><kbd>U</kbd> undo</span>
+        </div>
+      </section>
+
+      <aside class="lab-panel" aria-label="Controls">
+        <section class="lab-group">
+          <div class="stat-tiles">
+            <div class="stat-tile"><span>Score</span><div class="big-number" id="score">0</div></div>
+            <div class="stat-tile"><span>Best</span><div class="big-number" id="best">0</div></div>
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Game</h2>
+          <div class="lab-fields">
+            <div class="lab-row2">
+              <div class="lab-field">
+                <label for="size">Board</label>
+                <select id="size">
+                  <option value="3">3 × 3</option>
+                  <option value="4" selected>4 × 4</option>
+                  <option value="5">5 × 5</option>
+                  <option value="6">6 × 6</option>
+                </select>
+              </div>
+              <div class="lab-field">
+                <span class="lab-label">&nbsp;</span>
+                <button id="newGame" type="button">New game</button>
+              </div>
+            </div>
+            <div class="lab-buttons"><button id="undo" type="button">Undo move</button></div>
+            <div class="dpad" aria-label="Move">
+              <button type="button" data-dir="up" aria-label="Up">↑</button>
+              <button type="button" data-dir="left" aria-label="Left">←</button>
+              <button type="button" data-dir="down" aria-label="Down">↓</button>
+              <button type="button" data-dir="right" aria-label="Right">→</button>
+            </div>
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Advisor</h2>
+          <div class="lab-buttons">
+            <button id="hint" type="button">Suggest a move</button>
+            <button id="auto" type="button" aria-pressed="false">Auto-play</button>
+          </div>
+          <p class="lab-hint" id="hintText" style="margin-top:10px">Ask the advisor for a move.</p>
+        </section>
+        <section class="lab-group">
+          <h2>This game</h2>
+          <dl class="lab-readout">
+            <dt>Moves</dt><dd id="moves">0</dd>
+            <dt>Highest tile</dt><dd id="maxTile">0</dd>
+            <dt>Undos used</dt><dd id="undoCount">0</dd>
+          </dl>
+        </section>
+      </aside>
+    </div>
+
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>How it works</h2>
+      <p>Every move slides all tiles as far as they go in one direction. Two tiles of the same value that collide merge into one
+        tile with their sum, and the merged value is added to the score. A tile can merge only once per move. After each move a
+        new tile appears in a random empty square: a 2 with probability 0.9, otherwise a 4. The game ends when no move changes the
+        board.</p>
+      <h3>Strategy</h3>
+      <p>Most strong play follows one idea: keep the largest tile in a corner and the row next to it ordered, so that tiles cascade
+        into it. Moves that break the ordering, such as pushing away from the corner, are rarely worth it.</p>
+      <h3>The advisor</h3>
+      <p>The suggestions come from an <em>expectimax</em> search. Your moves are maximising nodes, and the random tile is a chance
+        node averaged over the empty squares and the 2/4 probabilities. Positions at the search horizon are scored by a heuristic
+        that rewards empty squares, monotone rows and columns, smooth neighbouring values and the largest tile in a corner. The
+        search looks two or three moves ahead on 4 × 4 and one move ahead on larger boards, so auto-play reaches 2048 most of the
+        time but not always.</p>
+      </div>
+      <aside class="lab-aside">
+        <h3>Numbers</h3>
+        <dl class="lab-readout">
+          <dt>New tile</dt><dd>2 (90%) · 4 (10%)</dd>
+          <dt>Score per merge</dt><dd>merged value</dd>
+          <dt>Largest possible on 4 × 4</dt><dd>131072</dd>
+          <dt>Undo history</dt><dd>100 moves</dd>
+        </dl>
+      </aside>
+    </article>
+  </main>
+
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
+  </footer>
+
+  <script src="../../js/lab.js?v=20261219c"></script>
+  <script src="g2048.js?v=20261219c"></script>
+</body>
+</html>

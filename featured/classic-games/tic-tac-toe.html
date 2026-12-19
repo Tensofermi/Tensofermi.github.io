@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tic-Tac-Toe · Tensofermi</title>
+  <meta name="description" content="A solved game. Play a perfect computer opponent or a friend, and turn on analysis to see the exact value of every move: win, draw or loss, and how fast.">
+  <link rel="icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219c">
+  <link rel="stylesheet" href="games.css?v=20261219c">
+</head>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#games">Featured</a><span aria-hidden="true">/</span><a href="../../featured/classic-games/2048.html">Classic Games</a><span aria-hidden="true">/</span><span aria-current="page">Tic-Tac-Toe</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+  </header>
+
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="../../featured.html#games">Games &amp; Creative</a></p>
+      <h1>Tic-Tac-Toe</h1>
+      <p class="lab-lede">A solved game. Play a perfect computer opponent or a friend, and turn on analysis to see the exact value of every move: win, draw or loss, and how fast.</p>
+      <ul class="lab-tags"><li>Solved game</li><li>Minimax</li><li>Game theory</li><li>Two players</li></ul>
+      <nav class="game-switch" aria-label="Classic games"><a href="2048.html">2048</a><a href="minesweeper.html">Minesweeper</a><a href="tic-tac-toe.html" aria-current="page">Tic-Tac-Toe</a></nav>
+    </header>
+    <div class="lab-grid">
+      <section class="lab-stage" aria-label="Board">
+        <div class="lab-viewport game-stage">
+          <div class="t-board" id="board">
+            <button class="t-cell" type="button"></button>
+            <button class="t-cell" type="button"></button>
+            <button class="t-cell" type="button"></button>
+            <button class="t-cell" type="button"></button>
+            <button class="t-cell" type="button"></button>
+            <button class="t-cell" type="button"></button>
+            <button class="t-cell" type="button"></button>
+            <button class="t-cell" type="button"></button>
+            <button class="t-cell" type="button"></button>
+          </div>
+        </div>
+        <div class="lab-caption">
+          <span id="status">X to move.</span>
+          <span>Keys <kbd>1</kbd>–<kbd>9</kbd> play the squares in reading order</span>
+        </div>
+      </section>
+
+      <aside class="lab-panel" aria-label="Controls">
+        <section class="lab-group">
+          <div class="t-score">
+            <div><span>X</span><strong id="tX">0</strong></div>
+            <div><span>Draws</span><strong id="tD">0</strong></div>
+            <div><span>O</span><strong id="tO">0</strong></div>
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Game</h2>
+          <div class="lab-fields">
+            <div class="lab-field">
+              <label for="mode">Opponent</label>
+              <select id="mode">
+                <option value="ai" selected>Computer</option>
+                <option value="two">Two players</option>
+              </select>
+            </div>
+            <div class="lab-row2">
+              <div class="lab-field" id="sideField">
+                <label for="side">You play</label>
+                <select id="side">
+                  <option value="X" selected>X (first)</option>
+                  <option value="O">O (second)</option>
+                </select>
+              </div>
+              <div class="lab-field" id="levelField">
+                <label for="level">Strength</label>
+                <select id="level">
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="perfect" selected>Perfect</option>
+                </select>
+              </div>
+            </div>
+            <div class="lab-buttons">
+              <button id="newGame" type="button" class="is-primary">New game</button>
+              <button id="resetScore" type="button">Reset score</button>
+            </div>
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Analysis</h2>
+          <div class="lab-buttons"><button id="analysis" type="button" aria-pressed="false">Show move values</button></div>
+          <dl class="lab-readout" style="margin-top:12px">
+            <dt>Position</dt><dd id="posValue">—</dd>
+            <dt>Moves played</dt><dd id="moveNo">0</dd>
+          </dl>
+        </section>
+      </aside>
+    </div>
+
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>A solved game</h2>
+      <p>Tic-tac-toe is small enough to search completely. Starting from the empty board there are 255,168 possible games, but only
+        <span id="posCount">5,478</span> distinct positions can arise, 765 of them up to rotation and reflection. This page evaluates
+        every one of them with <em>minimax</em>: a position is a win for the player to move if some move leads to a position that is
+        a loss for the opponent, a loss if every move leads to a win for the opponent, and a draw otherwise. Results are memoised, so
+        the whole game tree is solved in a few milliseconds.</p>
+      <p>The value of the empty board is a draw. Every opening move (corner, edge or centre) keeps the draw. Against imperfect play the
+        corner opening sets the most traps: the only reply that holds the draw is the centre.</p>
+      <h3>Reading the analysis</h3>
+      <p>With analysis on, each empty square shows what happens if the player to move plays there and both sides then play
+        perfectly: <em>Win in n</em> means a forced win on that player's n-th move from now, <em>Loss in n</em> means the opponent
+        can force a win, and <em>Draw</em> means neither side can. The perfect opponent always picks among the best moves, preferring
+        faster wins and slower losses, so it never loses.</p>
+      </div>
+      <aside class="lab-aside">
+        <h3>Opponents</h3>
+        <ul>
+          <li><strong>Easy</strong>: mostly random</li>
+          <li><strong>Medium</strong>: wins when it can, blocks your immediate threats</li>
+          <li><strong>Perfect</strong>: full minimax, never loses</li>
+        </ul>
+      </aside>
+    </article>
+  </main>
+
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
+  </footer>
+
+  <script src="../../js/lab.js?v=20261219c"></script>
+  <script src="ttt.js?v=20261219c"></script>
+</body>
+</html>

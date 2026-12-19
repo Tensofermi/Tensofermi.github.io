@@ -1,14 +1,14 @@
 export const STEPS = 64;
 export const TRACKS = [
-    { id: 'lead', label: '旋律', color: '#e17b61', pitch: 72, program: 80 },
-    { id: 'chord', label: '和弦', color: '#9d8ad4', pitch: 60, program: 89 },
-    { id: 'bass', label: '贝斯', color: '#4db9aa', pitch: 36, program: 38 },
-    { id: 'kick', label: '底鼓', color: '#ecb55f', pitch: 36 },
-    { id: 'snare', label: '军鼓', color: '#e28da9', pitch: 38 },
-    { id: 'hat', label: '踩镲', color: '#79a9ee', pitch: 42 },
+    { id: 'lead', label: 'Lead', color: '#e17b61', pitch: 72, program: 80 },
+    { id: 'chord', label: 'Chords', color: '#9d8ad4', pitch: 60, program: 89 },
+    { id: 'bass', label: 'Bass', color: '#4db9aa', pitch: 36, program: 38 },
+    { id: 'kick', label: 'Kick', color: '#ecb55f', pitch: 36 },
+    { id: 'snare', label: 'Snare', color: '#e28da9', pitch: 38 },
+    { id: 'hat', label: 'Hi-hat', color: '#79a9ee', pitch: 42 },
 ];
 
-export const STYLE_NAMES = { day: '轻快', dusk: '慢拍', night: '夜航' };
+export const STYLE_NAMES = { day: 'Daylight', dusk: 'Dusk', night: 'Night drive' };
 const SCALES = {
     day: [0, 2, 4, 7, 9, 12],
     dusk: [0, 2, 3, 7, 10, 12],

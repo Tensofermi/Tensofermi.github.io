@@ -202,6 +202,9 @@ html[data-theme="dark"] .lab-theme .moon { display: block; }
     align-items: start;
 }
 
+/* keeps a short stage in view next to a long control panel */
+.lab-stage.is-sticky { position: sticky; top: 72px; }
+
 .lab-stage,
 .lab-panel,
 .lab-about,
@@ -345,7 +348,7 @@ html[data-theme="dark"] .lab-theme .moon { display: block; }
 .lab-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .lab-buttons > button { flex: 1 1 auto; white-space: nowrap; }
 
-.lab button:not(.lab-theme) {
+:where(.lab) button:where(:not(.lab-theme)) {
     min-height: 40px;
     padding: 0 14px;
     border: 1px solid var(--line-strong);
@@ -357,7 +360,7 @@ html[data-theme="dark"] .lab-theme .moon { display: block; }
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.lab button:not(.lab-theme):hover { border-color: var(--accent); }
+:where(.lab) button:where(:not(.lab-theme)):hover { border-color: var(--accent); }
 
 .lab button.is-primary,
 .lab button.is-active,
@@ -541,6 +544,7 @@ html[data-theme="dark"] .lab-theme .moon { display: block; }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 960px) {
+    .lab-stage.is-sticky { position: static; }
     .lab-grid { grid-template-columns: minmax(0, 1fr); }
     .lab-about { grid-template-columns: minmax(0, 1fr); }
 }

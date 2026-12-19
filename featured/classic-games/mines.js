@@ -1,186 +1,344 @@
-const LEVELS = {
-    beginner: { size: 9, mines: 10, label: "初级 · 9 × 9" },
-    intermediate: { size: 16, mines: 40, label: "中级 · 16 × 16" },
-};
+// Minesweeper: standard levels, safe first click (zero opening), chording, timer, 3BV and
+// efficiency statistics, best times, and a hint that only ever points at provably safe cells.
+(() => {
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const LEVELS = {
+        beginner: { w: 9, h: 9, m: 10, name: 'Beginner' },
+        intermediate: { w: 16, h: 16, m: 40, name: 'Intermediate' },
+        expert: { w: 30, h: 16, m: 99, name: 'Expert' },
+    };
+    const boardEl = $('board');
 
-export function neighbors(size, index) {
-    const result = [];
-    const row = Math.floor(index / size);
-    const col = index % size;
+    let L;
+    let W;
+    let H;
+    let cells = [];
+    let nbr = [];
+    let btns = [];
+    let started = false;
+    let dead = false;
+    let won = false;
+    let openCount = 0;
+    let t0 = 0;
+    let elapsed = 0;
+    let timer = 0;
+    let clicks = 0;
+    let flagMode = false;
+    let bbbv = 0;
+    let usedHint = false;
 
-    for (let y = Math.max(0, row - 1); y <= Math.min(size - 1, row + 1); y++) {
-        for (let x = Math.max(0, col - 1); x <= Math.min(size - 1, col + 1); x++) {
-            const neighbor = y * size + x;
-            if (neighbor !== index) result.push(neighbor);
+    const bestKey = () => `featured-mines-best-${$('level').value}`;
+    const getBest = () => { try { return Number(localStorage.getItem(bestKey())) || 0; } catch { return 0; } };
+
+    function neighbours(i) {
+        const r = Math.floor(i / W);
+        const c = i % W;
+        const out = [];
+        for (let dr = -1; dr <= 1; dr += 1) {
+            for (let dc = -1; dc <= 1; dc += 1) {
+                if (!dr && !dc) continue;
+                const rr = r + dr;
+                const cc = c + dc;
+                if (rr >= 0 && rr < H && cc >= 0 && cc < W) out.push(rr * W + cc);
+            }
+        }
+        return out;
+    }
+
+    function layMines(first) {
+        const safe = new Set([first, ...nbr[first]]);
+        const pool = [];
+        for (let i = 0; i < W * H; i += 1) if (!safe.has(i)) pool.push(i);
+        for (let k = 0; k < L.m; k += 1) {
+            const j = k + Math.floor(Math.random() * (pool.length - k));
+            [pool[k], pool[j]] = [pool[j], pool[k]];
+            cells[pool[k]].mine = true;
+        }
+        for (let i = 0; i < W * H; i += 1) cells[i].n = nbr[i].filter((j) => cells[j].mine).length;
+        bbbv = compute3BV();
+    }
+
+    // 3BV: the minimum number of left clicks needed to clear the board without flags
+    function compute3BV() {
+        const seen = new Uint8Array(W * H);
+        let count = 0;
+        for (let i = 0; i < W * H; i += 1) {
+            if (cells[i].mine || cells[i].n || seen[i]) continue;
+            count += 1;
+            const stack = [i];
+            seen[i] = 1;
+            while (stack.length) {
+                const x = stack.pop();
+                for (const y of nbr[x]) {
+                    if (seen[y] || cells[y].mine) continue;
+                    seen[y] = 1;
+                    if (!cells[y].n) stack.push(y);
+                }
+            }
+        }
+        for (let i = 0; i < W * H; i += 1) if (!cells[i].mine && !seen[i]) count += 1;
+        return count;
+    }
+
+    function open(i) {
+        const stack = [i];
+        while (stack.length) {
+            const x = stack.pop();
+            const c = cells[x];
+            if (c.open || c.flag) continue;
+            c.open = true;
+            openCount += 1;
+            if (!c.n && !c.mine) for (const y of nbr[x]) if (!cells[y].open) stack.push(y);
         }
     }
-    return result;
-}
 
-export function placeMines(cells, around, first, count, random = Math.random) {
-    const safe = new Set([first, ...around[first]]);
-    const candidates = cells.flatMap((_, index) => safe.has(index) ? [] : [index]);
-    for (let i = 0; i < count; i++) {
-        const choice = i + Math.floor(random() * (candidates.length - i));
-        [candidates[i], candidates[choice]] = [candidates[choice], candidates[i]];
-        const mine = candidates[i];
-        cells[mine].mine = true;
-        for (const neighbor of around[mine]) cells[neighbor].count++;
+    function reveal(i) {
+        if (dead || won) return;
+        const c = cells[i];
+        if (c.flag) return;
+        if (c.open) { chord(i); return; }
+        clicks += 1;
+        if (!started) {
+            layMines(i);
+            started = true;
+            t0 = performance.now();
+            timer = setInterval(tick, 100);
+        }
+        if (c.mine) { lose(i); return; }
+        open(i);
+        check();
+        render();
     }
-}
 
-export function uncover(cells, around, index) {
-    const queue = [index];
-    let opened = 0;
-    for (let cursor = 0; cursor < queue.length; cursor++) {
-        const position = queue[cursor];
-        const cell = cells[position];
-        if (cell.open || cell.flag || cell.mine) continue;
-        cell.open = true;
-        opened++;
-        if (cell.count === 0) queue.push(...around[position]);
+    function chord(i) {
+        const c = cells[i];
+        if (!c.open || !c.n) return;
+        const flags = nbr[i].filter((j) => cells[j].flag).length;
+        if (flags !== c.n) { press(i); return; }
+        clicks += 1;
+        for (const j of nbr[i]) {
+            if (cells[j].flag || cells[j].open) continue;
+            if (cells[j].mine) { lose(j); return; }
+            open(j);
+        }
+        check();
+        render();
     }
-    return opened;
-}
 
-export function start(ui) {
-    const level = document.createElement("select");
-    for (const [key, { label }] of Object.entries(LEVELS)) level.add(new Option(label, key));
-    const label = document.createElement("label");
-    label.append("难度 ", level);
+    function press(i) {
+        const ids = nbr[i].filter((j) => !cells[j].open && !cells[j].flag);
+        ids.forEach((j) => btns[j].classList.add('is-press'));
+        setTimeout(() => ids.forEach((j) => btns[j].classList.remove('is-press')), 140);
+    }
 
-    const flagMode = document.createElement("button");
-    flagMode.type = "button";
-    flagMode.textContent = "插旗模式";
-    flagMode.setAttribute("aria-pressed", "false");
-    flagMode.addEventListener("click", () => {
-        flagMode.setAttribute("aria-pressed", flagMode.getAttribute("aria-pressed") === "false" ? "true" : "false");
-    });
-    ui.options.append(label, flagMode);
-    ui.board.className = "mine-board";
-    ui.board.setAttribute("role", "group");
-    ui.board.setAttribute("aria-label", "扫雷棋盘");
+    function toggleFlag(i) {
+        if (dead || won) return;
+        const c = cells[i];
+        if (c.open) { chord(i); return; }
+        c.flag = !c.flag;
+        clicks += 1;
+        render();
+    }
 
-    let size, mineCount, remaining, exploded, focused;
-    let cells, around, buttons;
-    let begun;
+    function lose(i) {
+        dead = true;
+        cells[i].boom = true;
+        stopTimer();
+        render();
+        showOverlay('Boom', `You hit a mine after ${elapsed.toFixed(1)} s. ${openCount} of ${W * H - L.m} safe cells were open.`);
+    }
 
-    function ended() {
-        return exploded !== null || remaining === 0;
+    function check() {
+        if (openCount !== W * H - L.m) return;
+        won = true;
+        stopTimer();
+        cells.forEach((c) => { if (c.mine) c.flag = true; });
+        const best = getBest();
+        let note = '';
+        if (!usedHint && (!best || elapsed < best)) {
+            try { localStorage.setItem(bestKey(), elapsed.toFixed(2)); } catch { /* storage unavailable */ }
+            note = best ? ' New best time.' : ' First recorded time.';
+        } else if (usedHint) {
+            note = ' Hints were used, so the time is not recorded.';
+        }
+        showOverlay('Cleared', `${L.name} in ${elapsed.toFixed(2)} s · 3BV ${bbbv} · ${(bbbv / elapsed).toFixed(2)} 3BV/s.${note}`);
+    }
+
+    function showOverlay(title, text) {
+        $('ovTitle').textContent = title;
+        $('ovText').textContent = text;
+        $('overlay').hidden = false;
+    }
+
+    function tick() {
+        elapsed = (performance.now() - t0) / 1000;
+        $('time').textContent = elapsed.toFixed(1);
+    }
+
+    function stopTimer() {
+        if (started) tick();
+        clearInterval(timer);
+        timer = 0;
     }
 
     function render() {
-        const flags = cells.filter((cell) => cell.flag).length;
-        ui.stats.textContent = "地雷 " + mineCount + "　已插旗 " + flags;
-        ui.status.textContent = exploded !== null ? "踩到雷了。可以重新开始。"
-            : remaining === 0 ? "通关！所有安全格都已翻开。"
-                : begun ? "还有 " + remaining + " 个安全格" : "翻开第一格开始";
-
-        cells.forEach((cell, index) => {
-            const button = buttons[index];
-            const row = Math.floor(index / size) + 1;
-            const col = index % size + 1;
-            let state = "closed";
-            let text = "";
-            let description = "未翻开";
-
-            if (exploded === index) {
-                [state, text, description] = ["exploded", "✹", "踩中的雷"];
-            } else if (exploded !== null && !cell.mine && cell.flag) {
-                [state, text, description] = ["wrong", "×", "插旗错误"];
-            } else if (cell.flag) {
-                [state, text, description] = ["flag", "⚑", "已插旗"];
-            } else if (exploded !== null && cell.mine) {
-                [state, text, description] = ["mine", "✹", "地雷"];
-            } else if (cell.open) {
-                [state, text, description] = ["open", cell.count || "", "周围 " + cell.count + " 个雷"];
+        let flags = 0;
+        for (let i = 0; i < W * H; i += 1) {
+            const c = cells[i];
+            const b = btns[i];
+            if (c.flag) flags += 1;
+            let cls = 'ms-cell';
+            let txt = '';
+            if (c.open) {
+                cls += ' is-open';
+                if (c.n) txt = c.n;
+            } else if (dead && c.mine && !c.flag) {
+                cls += c.boom ? ' is-mine is-boom' : ' is-mine';
+            } else if (dead && c.flag && !c.mine) {
+                cls += ' is-wrong';
+            } else if (c.flag) {
+                cls += ' is-flag';
             }
-
-            button.textContent = text;
-            button.dataset.state = state;
-            button.dataset.count = state === "open" ? cell.count : "";
-            button.setAttribute("aria-label", "第 " + row + " 行，第 " + col + " 列，" + description);
-            button.setAttribute("aria-disabled", String(ended() || cell.open));
-        });
-    }
-
-    function flag(index) {
-        const cell = cells[index];
-        if (cell.open || ended()) return;
-        cell.flag = !cell.flag;
-        render();
-    }
-
-    function reveal(index) {
-        const cell = cells[index];
-        if (cell.open || cell.flag || ended()) return;
-        if (!begun) {
-            placeMines(cells, around, index, mineCount);
-            begun = true;
+            if (b.className !== cls) b.className = cls;
+            if (b.textContent !== String(txt)) b.textContent = txt;
+            b.dataset.n = c.open ? c.n : '';
         }
-        if (cell.mine) exploded = index;
-        else {
-            remaining -= uncover(cells, around, index);
-            if (remaining === 0) {
-                for (const cell of cells) cell.flag = cell.mine;
+        $('minesLeft').textContent = L.m - flags;
+        $('bbbv').textContent = started ? bbbv : '—';
+        $('clicks').textContent = clicks;
+        $('eff').textContent = won && clicks ? `${Math.round((100 * bbbv) / clicks)}%` : '—';
+        $('progress').textContent = `${openCount} / ${W * H - L.m}`;
+        const best = getBest();
+        $('bestTime').textContent = best ? `${best.toFixed(2)} s` : '—';
+    }
+
+    // Hint: deduce provably safe cells from the visible numbers (single-cell and subset rules).
+    function deduce() {
+        const mine = new Uint8Array(W * H);
+        const safe = new Uint8Array(W * H);
+        let changed = true;
+        let guard = 0;
+        while (changed && guard < 50) {
+            changed = false;
+            guard += 1;
+            const cons = [];
+            for (let i = 0; i < W * H; i += 1) {
+                const c = cells[i];
+                if (!c.open || !c.n) continue;
+                const unknown = [];
+                let k = c.n;
+                for (const j of nbr[i]) {
+                    if (cells[j].open || safe[j]) continue;
+                    if (mine[j]) k -= 1; else unknown.push(j);
+                }
+                if (!unknown.length) continue;
+                if (k === 0) { unknown.forEach((j) => { if (!safe[j]) { safe[j] = 1; changed = true; } }); continue; }
+                if (k === unknown.length) { unknown.forEach((j) => { if (!mine[j]) { mine[j] = 1; changed = true; } }); continue; }
+                cons.push({ set: new Set(unknown), k });
+            }
+            if (changed) continue;
+            for (const a of cons) {
+                for (const b of cons) {
+                    if (a === b || a.set.size >= b.set.size) continue;
+                    let sub = true;
+                    for (const x of a.set) if (!b.set.has(x)) { sub = false; break; }
+                    if (!sub) continue;
+                    const rest = [...b.set].filter((x) => !a.set.has(x));
+                    const k = b.k - a.k;
+                    if (k === 0) rest.forEach((j) => { if (!safe[j]) { safe[j] = 1; changed = true; } });
+                    else if (k === rest.length) rest.forEach((j) => { if (!mine[j]) { mine[j] = 1; changed = true; } });
+                }
             }
         }
-        render();
+        const out = [];
+        for (let i = 0; i < W * H; i += 1) if (safe[i] && !cells[i].open && !cells[i].mine) out.push(i);
+        return out;
     }
 
-    function moveFocus(index, event) {
-        const row = Math.floor(index / size);
-        const col = index % size;
-        let next = index;
-        switch (event.key) {
-            case "ArrowLeft": if (col > 0) next--; break;
-            case "ArrowRight": if (col + 1 < size) next++; break;
-            case "ArrowUp": if (row > 0) next -= size; break;
-            case "ArrowDown": if (row + 1 < size) next += size; break;
-            case "f": case "F": event.preventDefault(); flag(index); return;
-            default: return;
-        }
-        event.preventDefault();
-        buttons[next].focus();
+    function hint() {
+        if (dead || won) return;
+        btns.forEach((b) => b.classList.remove('is-hint'));
+        if (!started) { $('hintText').textContent = 'Any first click is safe, and it always opens an empty area.'; return; }
+        const safe = deduce();
+        if (!safe.length) { $('hintText').textContent = 'No cell can be proven safe from the visible numbers. A guess is needed.'; return; }
+        usedHint = true;
+        safe.forEach((i) => btns[i].classList.add('is-hint'));
+        $('hintText').textContent = `${safe.length} cell${safe.length > 1 ? 's are' : ' is'} provably safe (outlined).`;
     }
 
-    function reset() {
-        ({ size, mines: mineCount } = LEVELS[level.value]);
-        remaining = size * size - mineCount;
-        exploded = null;
-        focused = 0;
-        begun = false;
-        flagMode.setAttribute("aria-pressed", "false");
-        cells = Array.from({ length: size * size }, () => ({ count: 0, mine: false, open: false, flag: false }));
-        around = cells.map((_, index) => neighbors(size, index));
-        buttons = cells.map((_, index) => {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = "mine-cell";
-            button.tabIndex = index === 0 ? 0 : -1;
-            button.addEventListener("click", () => {
-                if (flagMode.getAttribute("aria-pressed") === "true") flag(index);
-                else reveal(index);
-            });
-            button.addEventListener("contextmenu", (event) => {
-                event.preventDefault();
-                flag(index);
-            });
-            button.addEventListener("keydown", (event) => moveFocus(index, event));
-            button.addEventListener("focus", () => {
-                buttons[focused].tabIndex = -1;
-                button.tabIndex = 0;
-                focused = index;
-            });
-            return button;
+    function build() {
+        L = LEVELS[$('level').value];
+        W = L.w;
+        H = L.h;
+        clearInterval(timer);
+        cells = Array.from({ length: W * H }, () => ({ mine: false, n: 0, open: false, flag: false, boom: false }));
+        nbr = cells.map((_, i) => neighbours(i));
+        started = false; dead = false; won = false; openCount = 0; elapsed = 0; clicks = 0; bbbv = 0; usedHint = false;
+        $('time').textContent = '0.0';
+        $('overlay').hidden = true;
+        $('hintText').textContent = 'Outlines cells that logic proves to be safe.';
+        boardEl.innerHTML = '';
+        boardEl.style.setProperty('--w', W);
+        const stage = boardEl.closest('.lab-viewport');
+        const avail = Math.min(stage.clientWidth - 48, 900);
+        const cell = Math.max(22, Math.min(34, Math.floor((avail - 16) / W - 2)));
+        boardEl.style.setProperty('--cell', `${cell}px`);
+        btns = cells.map((_, i) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'ms-cell';
+            b.setAttribute('aria-label', `Row ${Math.floor(i / W) + 1}, column ${(i % W) + 1}`);
+            boardEl.appendChild(b);
+            return b;
         });
-        ui.board.dataset.size = size;
-        ui.board.style.setProperty("--size", size);
-        ui.board.replaceChildren(...buttons);
         render();
     }
 
-    level.addEventListener("change", reset);
-    ui.restart.addEventListener("click", reset);
-    reset();
-}
+    // ---------------- input ----------------
+    let longPress = 0;
+    let longFired = false;
+    boardEl.addEventListener('contextmenu', (e) => e.preventDefault());
+    boardEl.addEventListener('pointerdown', (e) => {
+        const i = btns.indexOf(e.target.closest('.ms-cell'));
+        if (i < 0) return;
+        longFired = false;
+        if (e.pointerType !== 'mouse') {
+            longPress = setTimeout(() => { longFired = true; toggleFlag(i); }, 380);
+        }
+        if (e.button === 2) { toggleFlag(i); longFired = true; }
+        if (e.button === 1) { e.preventDefault(); chord(i); longFired = true; }
+    });
+    boardEl.addEventListener('pointerup', (e) => {
+        clearTimeout(longPress);
+        const i = btns.indexOf(e.target.closest('.ms-cell'));
+        if (i < 0 || longFired || e.button !== 0) return;
+        if (flagMode && !cells[i].open) toggleFlag(i); else reveal(i);
+    });
+    boardEl.addEventListener('pointerleave', () => clearTimeout(longPress));
+    boardEl.addEventListener('keydown', (e) => {
+        const i = btns.indexOf(document.activeElement);
+        if (i < 0) return;
+        const r = Math.floor(i / W);
+        const c = i % W;
+        let j = -1;
+        if (e.key === 'ArrowLeft' && c > 0) j = i - 1;
+        if (e.key === 'ArrowRight' && c < W - 1) j = i + 1;
+        if (e.key === 'ArrowUp' && r > 0) j = i - W;
+        if (e.key === 'ArrowDown' && r < H - 1) j = i + W;
+        if (j >= 0) { e.preventDefault(); btns[j].focus(); }
+        if (e.key === 'f' || e.key === 'F') { e.preventDefault(); toggleFlag(i); }
+        if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); reveal(i); }
+    });
+    $('level').addEventListener('change', build);
+    $('newGame').addEventListener('click', build);
+    $('ovNew').addEventListener('click', build);
+    $('hint').addEventListener('click', hint);
+    $('flagMode').addEventListener('click', () => {
+        flagMode = !flagMode;
+        $('flagMode').setAttribute('aria-pressed', String(flagMode));
+    });
+    window.addEventListener('keydown', (e) => { if ((e.key === 'n' || e.key === 'N') && !e.target.closest('input, select')) build(); });
+
+    build();
+})();

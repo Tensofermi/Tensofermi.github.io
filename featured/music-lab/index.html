@@ -1,73 +1,205 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>音乐工作台 | Tensofermi</title>
-    <meta name="description" content="用浏览器合成音色，编辑四小节循环，或者跟着自己的旋律演奏。">
-    <link rel="icon" href="../../images/main.png">
-    <link rel="stylesheet" href="../../css/styles.css">
-    <link rel="stylesheet" href="music-lab.css">
-    <script type="module" src="music-lab.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Music Studio · Tensofermi</title>
+  <meta name="description" content="A four-bar, six-track step sequencer with a synth written in Web Audio. Compose a loop, mix it, watch its spectrum, exchange it as MIDI, or switch to perform mode and play the melody yourself in time with the band.">
+  <link rel="icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219c">
+  <link rel="stylesheet" href="music-lab.css?v=20261219c">
+  <script src="../../js/lab-plot.js?v=20261219c"></script>
 </head>
-<body class="music-page">
-    <main class="music-shell">
-        <a class="music-back" href="../../featured.html">‹ 返回 Featured</a>
-        <header class="music-heading">
-            <h1>音乐工作台</h1>
-            <p>编一段四小节循环，或者跟着自己写的旋律演奏。</p>
-        </header>
-        <section class="mixing-desk" aria-labelledby="desk-title">
-            <div class="desk-top">
-                <h2 id="desk-title" class="screen-reader">工作台</h2>
-                <div class="mode-buttons" aria-label="工作台模式">
-                    <button id="compose" aria-pressed="true" type="button">编曲</button>
-                    <button id="perform" aria-pressed="false" type="button">跟弹</button>
-                </div>
-                <div class="transport">
-                    <button id="play" type="button" class="primary" disabled>播放循环</button>
-                    <button id="stop" type="button" disabled>停止</button>
-                    <label for="tempo" class="tempo">速度 <input id="tempo" type="number" inputmode="numeric" min="60" max="180" value="116"> BPM</label>
-                </div>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#games">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Music Studio</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+  </header>
+
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="../../featured.html#games">Games &amp; Creative</a></p>
+      <h1>Music Studio</h1>
+      <p class="lab-lede">A four-bar, six-track step sequencer with a synth written in Web Audio. Compose a loop, mix it, watch its spectrum, exchange it as MIDI, or switch to perform mode and play the melody yourself in time with the band.</p>
+      <ul class="lab-tags"><li>Step sequencer</li><li>Web Audio synth</li><li>MIDI import / export</li><li>Rhythm game</li></ul>
+    </header>
+    <div class="lab-grid">
+      <section class="lab-stage is-sticky" aria-label="Sequencer">
+        <div class="lab-viewport ms-stage" id="compose-panel">
+          <div class="ms-toolbar">
+            <div class="ms-bars" id="bars" role="group" aria-label="Bar"></div>
+            <div class="ms-tools">
+              <button id="copyBar" type="button" title="Copy this bar into the next one">Copy to next bar</button>
+              <button id="clearBar" type="button">Clear bar</button>
             </div>
-            <section class="desk-body" id="compose-panel" aria-labelledby="sequencer-title">
-                <div class="desk-row">
-                    <div class="editor-heading"><h3 id="sequencer-title">步进音序器</h3><p>每小节 16 步。鼓点点击开关，音符点击后可以修改音高。</p></div>
-                    <div class="bar-buttons" id="bars" aria-label="小节"></div>
-                </div>
-                <div class="sequence-scroll" tabindex="0" aria-label="六轨音符网格，可横向滚动">
-                    <div class="sequence" id="sequence"></div>
-                </div>
-                <div class="note-editor" id="note-editor" hidden>
-                    <span id="selection"></span>
-                    <label for="pitch" id="pitch-label">音高</label>
-                    <select id="pitch" aria-labelledby="pitch-label"></select>
-                    <button id="preview" type="button">试听</button>
-                    <button id="remove" type="button">删除音符</button>
-                </div>
-                <div class="song-tools">
-                    <label for="style">风格</label>
-                    <select id="style"><option value="day">轻快</option><option value="dusk">慢拍</option><option value="night">夜航</option></select>
-                    <button id="generate" type="button">生成新循环</button>
-                    <button id="import" type="button">导入 MIDI</button>
-                    <button id="export" type="button">导出 MIDI</button>
-                    <input id="midi-file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden>
-                </div>
-                <p class="midi-hint">MIDI 导入取前四小节，按 4/4 拍的十六分音符网格编排。</p>
-            </section>
-            <section class="desk-body" id="perform-panel" aria-labelledby="perform-title" hidden>
-                <div class="desk-row">
-                    <div class="editor-heading"><h3 id="perform-title">旋律跟弹</h3><p>落点抵达亮线时，按对应键或轻触轨道。其余声部继续伴奏。</p></div>
-                    <p class="score-tally"><span id="hits">0</span> 命中 <span aria-hidden="true">/</span> <span id="missed">0</span> 漏拍</p>
-                </div>
-                <div class="falling-board">
-                    <canvas id="notes" aria-hidden="true"></canvas>
-                    <div class="playing-keys" id="playing-keys" aria-label="演奏键"></div>
-                </div>
-            </section>
-            <p id="music-status" class="status" role="status">修改会保存在此浏览器。</p>
+          </div>
+          <div class="sequence-scroll" tabindex="0" aria-label="Six-track step grid; scrolls sideways on small screens">
+            <div class="sequence" id="sequence"></div>
+          </div>
+          <div class="ms-overview">
+            <canvas id="overview" aria-label="The whole loop as a piano roll; click a bar to edit it"></canvas>
+            <p>Whole loop: melody, chords and bass by pitch, drums along the bottom. Click to jump to a bar.</p>
+          </div>
+        </div>
+        <div class="lab-viewport ms-stage" id="perform-panel" hidden>
+          <div class="ms-perform-head"><span>Hit the key as each note reaches the yellow line. The band keeps playing.</span></div>
+          <div class="falling-board">
+            <canvas id="notes" aria-hidden="true"></canvas>
+            <div class="playing-keys" id="playing-keys" aria-label="Play keys"></div>
+          </div>
+        </div>
+        <div class="lab-caption">
+          <span>Click a drum step to toggle it; click a note step to add it and choose its pitch. Click a track name to mute it.</span>
+          <span><kbd>Space</kbd> play / stop</span>
+        </div>
+      </section>
+
+      <aside class="lab-panel" aria-label="Controls">
+        <section class="lab-group">
+          <h2>Transport</h2>
+          <div class="lab-fields">
+            <div class="lab-buttons" role="group" aria-label="Mode">
+              <button id="compose" type="button" aria-pressed="true">Compose</button>
+              <button id="perform" type="button" aria-pressed="false">Perform</button>
+            </div>
+            <div class="lab-buttons">
+              <button id="play" type="button" class="is-primary">Play loop</button>
+              <button id="stop" type="button" disabled>Stop</button>
+            </div>
+            <div class="lab-row2">
+              <div class="lab-field">
+                <label for="tempo">Tempo (BPM)</label>
+                <input id="tempo" type="number" inputmode="numeric" min="60" max="180" value="116">
+              </div>
+              <div class="lab-field">
+                <label for="style">Style</label>
+                <select id="style"><option value="day">Daylight</option><option value="dusk">Dusk</option><option value="night">Night drive</option></select>
+              </div>
+            </div>
+            <div class="lab-field">
+              <label for="swing"><span>Swing</span><span class="lab-val" id="swingV">50%</span></label>
+              <input type="range" id="swing" min="0" max="0.66" step="0.02" value="0">
+            </div>
+            <p class="ms-status" id="music-status" role="status">Changes are saved in this browser.</p>
+          </div>
         </section>
-        <noscript><p>浏览器需要启用 JavaScript 才能运行音序器。</p></noscript>
-    </main>
+        <section class="lab-group" id="perform-stats" hidden>
+          <h2>Performance</h2>
+          <dl class="lab-readout">
+            <dt>Hits</dt><dd id="hits">0</dd>
+            <dt>Misses</dt><dd id="missed">0</dd>
+            <dt>Accuracy</dt><dd id="accuracy">—</dd>
+            <dt>Average timing</dt><dd id="timing">—</dd>
+          </dl>
+          <p class="lab-hint" style="margin-top:10px">Keys <kbd>S</kbd> <kbd>D</kbd> <kbd>F</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd>, or tap the lanes. A hit counts within ±150 ms.</p>
+        </section>
+        <section class="lab-group" id="edit-group">
+          <h2>Note</h2>
+          <p class="lab-hint" id="note-empty">Select a melody, chord or bass step to edit its pitch.</p>
+          <div class="lab-fields" id="note-editor" hidden>
+            <p class="lab-hint" id="selection" style="margin:0"></p>
+            <div class="lab-field">
+              <label for="pitch" id="pitch-label">Pitch</label>
+              <select id="pitch" aria-labelledby="pitch-label"></select>
+              <span class="ms-chord" id="chord-notes"></span>
+            </div>
+            <div class="lab-buttons">
+              <button id="preview" type="button">Listen</button>
+              <button id="remove" type="button">Delete note</button>
+            </div>
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Mixer</h2>
+          <div id="mixer"></div>
+          <div class="lab-field" style="margin-top:10px">
+            <label for="master">Master</label>
+            <input type="range" id="master" min="0" max="1" step="0.01" value="0.8">
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Song</h2>
+          <div class="lab-buttons">
+            <button id="generate" type="button">Generate new loop</button>
+            <button id="import" type="button">Import MIDI</button>
+            <button id="export" type="button">Export MIDI</button>
+          </div>
+          <input id="midi-file" type="file" accept=".mid,.midi,audio/midi,audio/x-midi" hidden>
+          <dl class="lab-readout" style="margin-top:12px">
+            <dt>Style</dt><dd id="iStyle"></dd>
+            <dt>Tempo</dt><dd id="iTempo"></dd>
+            <dt>Loop length</dt><dd id="iLength"></dd>
+            <dt>Notes and hits</dt><dd id="iNotes"></dd>
+            <dt>Melody range</dt><dd id="iRange"></dd>
+          </dl>
+        </section>
+      </aside>
+    </div>
+
+    <section class="lab-plots" aria-label="Analyser">
+      <section class="lab-plot">
+        <h2>Spectrum</h2>
+        <canvas id="spectrum"></canvas>
+        <div class="ms-meter"><span>dB against frequency (Hz, log scale)</span><span>peak <span id="peak">—</span></span></div>
+      </section>
+      <section class="lab-plot">
+        <h2>Waveform</h2>
+        <canvas id="waveform"></canvas>
+        <div class="ms-meter"><span>Master output, auto-scaled, triggered on a rising zero crossing</span><span>RMS <span id="rms">—</span></span></div>
+      </section>
+    </section>
+
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>How it works</h2>
+      <p>A song is a grid: six tracks by 64 sixteenth-note steps (four bars of 4/4). Each cell is empty or holds one to four MIDI pitches,
+        so a single data structure drives the editor, playback, the play-along game and MIDI files. <em>Generate</em> writes a new loop
+        from a seed: a four-chord progression for the style, bass on the beats, a short melodic motif varied from bar to bar, and a drum
+        pattern.</p>
+      <h3>Sound</h3>
+      <p>Every note is synthesised on the fly with the Web Audio API. The melody and bass are triangle oscillators and the chords sine
+        pads with a slow attack. The kick is a sine wave swept from 135 Hz down to 44 Hz, and the snare and hi-hat are white noise through
+        a band-pass and a high-pass filter. Each voice has an exponential envelope, each track its own gain on the mixer, and the master
+        bus runs through a compressor before the analyser that feeds the spectrum and waveform plots.</p>
+      <h3>Timing</h3>
+      <p>Browsers cannot run JavaScript at audio precision, so notes are scheduled ahead of time on the audio clock: every 25 ms a timer
+        queues the notes of the next 120 ms. Swing delays every second sixteenth by up to a third of a step, from straight (50%) to a
+        hard shuffle (about 67%). In perform mode the falling notes and the hit judgement both read the time the listener actually hears,
+        corrected for output latency, so a hit is judged against the sound, not the screen.</p>
+      <h3>MIDI</h3>
+      <p>Export writes a standard type-1 MIDI file with one track per instrument (drums on channel 10). Import reads type 0 or 1 files,
+        takes the first four bars, quantises notes to the sixteenth-note grid and assigns parts to melody, chords, bass or drums by their
+        channel, program and track names.</p>
+      </div>
+      <aside class="lab-aside">
+        <h3>Tracks</h3>
+        <dl class="lab-readout">
+          <dt>Lead</dt><dd>triangle</dd>
+          <dt>Chords</dt><dd>sine pad</dd>
+          <dt>Bass</dt><dd>triangle</dd>
+          <dt>Kick</dt><dd>sine sweep</dd>
+          <dt>Snare</dt><dd>band-passed noise</dd>
+          <dt>Hi-hat</dt><dd>high-passed noise</dd>
+        </dl>
+      </aside>
+    </article>
+  </main>
+
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
+  </footer>
+
+  <script src="../../js/lab.js?v=20261219c"></script>
+  <script type="module" src="music-lab.js?v=20261219c"></script>
 </body>
 </html>

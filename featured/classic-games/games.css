@@ -1,0 +1,215 @@
+/* Classic games: boards drawn on the dark lab stage. Works with css/lab.css. */
+
+.game-switch {
+    display: inline-flex;
+    gap: 4px;
+    margin: 18px 0 0;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+}
+
+.game-switch a {
+    padding: 6px 14px;
+    border-radius: 8px;
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.game-switch a:hover { color: var(--ink); text-decoration: none; background: var(--surface-2); }
+.game-switch a[aria-current="page"] { background: var(--accent); color: var(--accent-ink); }
+
+.game-stage { min-height: 520px; padding: clamp(16px, 3vw, 36px); touch-action: none; user-select: none; -webkit-user-select: none; }
+
+.game-overlay {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    gap: 14px;
+    text-align: center;
+    background: rgba(7, 13, 24, 0.72);
+    color: #f1f6fd;
+    backdrop-filter: blur(2px);
+    z-index: 5;
+}
+
+.game-overlay h2 { margin: 0; font: 700 30px/1.2 var(--sans); }
+.game-overlay p { margin: 0; color: #c9d6e8; }
+.game-overlay .lab-buttons { justify-content: center; }
+.game-overlay button:not(.is-primary) { background: rgba(255, 255, 255, 0.08) !important; color: #f1f6fd !important; border-color: rgba(255, 255, 255, 0.25) !important; }
+
+.big-number { font: 600 26px/1.1 var(--mono); color: var(--ink-strong); font-variant-numeric: tabular-nums; }
+.stat-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.stat-tile { padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--line); }
+.stat-tile span { display: block; color: var(--muted); font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+
+/* ---------------- 2048 ---------------- */
+.m-board {
+    --gap: 2.4%;
+    position: relative;
+    width: min(100%, 480px);
+    aspect-ratio: 1;
+    border-radius: 14px;
+    background: #1b2a43;
+    box-shadow: inset 0 0 0 1px rgba(148, 179, 224, 0.12), 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+
+.m-slot, .m-tile {
+    position: absolute;
+    width: calc((100% - (var(--n) + 1) * var(--gap)) / var(--n));
+    height: calc((100% - (var(--n) + 1) * var(--gap)) / var(--n));
+    left: calc(var(--gap) + var(--c) * ((100% - (var(--n) + 1) * var(--gap)) / var(--n) + var(--gap)));
+    top: calc(var(--gap) + var(--r) * ((100% - (var(--n) + 1) * var(--gap)) / var(--n) + var(--gap)));
+    border-radius: 9px;
+}
+
+.m-slot { background: rgba(148, 179, 224, 0.08); }
+
+.m-tile {
+    display: grid;
+    place-items: center;
+    font: 700 calc(var(--fs, 1) * min(7.2vw, 40px) * 4 / var(--n)) / 1 var(--sans);
+    color: #fff;
+    transition: left 110ms ease-out, top 110ms ease-out;
+    z-index: 2;
+    box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.16);
+}
+
+.m-tile.is-new { animation: m-appear 160ms ease-out 90ms backwards; }
+.m-tile.is-merged { animation: m-pop 170ms ease-out 100ms; z-index: 3; }
+.m-tile.is-gone { z-index: 1; }
+
+@keyframes m-appear { from { transform: scale(0.2); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes m-pop { 0% { transform: scale(1); } 50% { transform: scale(1.14); } 100% { transform: scale(1); } }
+
+.m-tile[data-v="2"] { background: #34507a; color: #e6eefb; }
+.m-tile[data-v="4"] { background: #3d6195; color: #eef4fd; }
+.m-tile[data-v="8"] { background: #2f7fbf; }
+.m-tile[data-v="16"] { background: #1f96b8; }
+.m-tile[data-v="32"] { background: #19a38f; }
+.m-tile[data-v="64"] { background: #3fae5e; }
+.m-tile[data-v="128"] { background: #8fb33a; --fs: .9; }
+.m-tile[data-v="256"] { background: #c9a92a; --fs: .9; }
+.m-tile[data-v="512"] { background: #e08f2a; --fs: .9; }
+.m-tile[data-v="1024"] { background: #e46a2e; --fs: .75; }
+.m-tile[data-v="2048"] { background: #e0453a; --fs: .75; box-shadow: 0 0 22px rgba(255, 120, 80, 0.55); }
+.m-tile[data-big="1"] { background: #b8327a; --fs: .62; box-shadow: 0 0 22px rgba(230, 80, 160, 0.45); }
+
+.m-tile.is-hint { outline: 3px solid #ffcf5c; outline-offset: 2px; }
+
+.dpad { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(2, 40px); gap: 6px; justify-content: center; }
+@media (hover: hover) and (pointer: fine) { .dpad { display: none; } }
+.dpad button { min-height: 0 !important; padding: 0 !important; font-size: 18px !important; }
+.dpad [data-dir="up"] { grid-column: 2; }
+.dpad [data-dir="left"] { grid-column: 1; grid-row: 2; }
+.dpad [data-dir="down"] { grid-column: 2; grid-row: 2; }
+.dpad [data-dir="right"] { grid-column: 3; grid-row: 2; }
+
+/* ---------------- Minesweeper ---------------- */
+.ms-wrap { max-width: 100%; overflow: auto; }
+
+.ms-board {
+    display: grid;
+    grid-template-columns: repeat(var(--w), var(--cell));
+    gap: 2px;
+    padding: 8px;
+    border-radius: 12px;
+    background: #16233a;
+    box-shadow: inset 0 0 0 1px rgba(148, 179, 224, 0.12), 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+
+.ms-cell {
+    width: var(--cell);
+    height: var(--cell);
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+    background: linear-gradient(#3a5175, #31476a);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 -2px 0 rgba(0, 0, 0, 0.22);
+    color: #fff;
+    font: 700 calc(var(--cell) * 0.58) / 1 var(--sans);
+    cursor: pointer;
+}
+
+.ms-cell:hover { background: linear-gradient(#46608a, #3b547c); }
+.ms-cell.is-open { background: #0f192a; box-shadow: none; cursor: default; }
+.ms-cell.is-flag::after { content: ""; width: 46%; height: 52%; background: #ff6b6b; clip-path: polygon(18% 0, 100% 30%, 18% 60%, 18% 100%, 6% 100%, 6% 0); }
+.ms-cell.is-mine { background: #0f192a; }
+.ms-cell.is-mine::after { content: ""; width: 48%; height: 48%; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #9aa8bd, #1b2433 60%); box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.3); }
+.ms-cell.is-boom { background: #c0392b; }
+.ms-cell.is-wrong { background: #0f192a; }
+.ms-cell.is-wrong::after { content: "×"; color: #ff6b6b; font-size: calc(var(--cell) * 0.8); }
+.ms-cell.is-hint { box-shadow: inset 0 0 0 2px #5ee0c1; }
+.ms-cell.is-press { background: #0f192a; box-shadow: none; }
+.ms-cell[data-n="1"] { color: #6aa8ff; }
+.ms-cell[data-n="2"] { color: #5cc79a; }
+.ms-cell[data-n="3"] { color: #ff6b6b; }
+.ms-cell[data-n="4"] { color: #b197fc; }
+.ms-cell[data-n="5"] { color: #f0a05a; }
+.ms-cell[data-n="6"] { color: #4fd1c5; }
+.ms-cell[data-n="7"] { color: #e3ebf6; }
+.ms-cell[data-n="8"] { color: #93a4bd; }
+
+/* ---------------- Tic-tac-toe ---------------- */
+.t-board {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    width: min(100%, 420px);
+    aspect-ratio: 1;
+    padding: 10px;
+    border-radius: 16px;
+    background: #16233a;
+    box-shadow: inset 0 0 0 1px rgba(148, 179, 224, 0.12), 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+
+.t-cell {
+    position: relative;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 10px;
+    background: #22334f;
+    cursor: pointer;
+    padding: 0;
+}
+
+.t-cell:hover:not([data-mark]) { background: #2a3e5e; }
+.t-cell[data-mark] { cursor: default; }
+.t-cell svg { width: 62%; height: 62%; }
+.t-cell .t-x { stroke: #6aa8ff; }
+.t-cell .t-o { stroke: #ffcf5c; }
+.t-cell.is-win { background: #2d4a3f; }
+.t-cell.is-last { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.18); }
+
+.t-eval {
+    position: absolute;
+    inset: auto 6px 6px auto;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font: 600 12px/1.4 var(--mono);
+}
+.t-eval[data-v="win"] { background: rgba(92, 199, 154, 0.2); color: #5cc79a; }
+.t-eval[data-v="draw"] { background: rgba(201, 214, 232, 0.12); color: #c9d6e8; }
+.t-eval[data-v="loss"] { background: rgba(255, 107, 107, 0.18); color: #ff8a8a; }
+
+.t-score { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
+.t-score div { padding: 10px 6px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--line); }
+.t-score span { display: block; color: var(--muted); font-size: 12px; font-weight: 600; }
+.t-score strong { font: 600 22px/1.3 var(--mono); color: var(--ink-strong); }
+.t-turn { margin: 0; font-weight: 600; color: var(--ink-strong); }
+
+@media (max-width: 680px) {
+    .game-stage { min-height: 0; padding: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .m-tile { transition: none; }
+    .m-tile.is-new, .m-tile.is-merged { animation: none; }
+}

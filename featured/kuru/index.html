@@ -1,89 +1,152 @@
+<!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="utf-8" />
-    <title id="doc-title">Kuru Kuru~</title>
-    <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
-    <link rel="stylesheet" href="static/css/style.css" type="text/css" />
-    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/ionicons/4.6.1/css/ionicons.min.css">
-    <link rel="stylesheet" href="https://cdn.bootcdn.net/ajax/libs/mdui/1.0.2/css/mdui.min.css" />
-    <link href="static/img/favicon.ico" rel="shortcut icon">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kuru Kuru · Tensofermi</title>
+  <meta name="description" content="A tribute to Herta from Honkai: Star Rail and the fan site herta_kuru. Press the button: she says kuru~ in one of four languages and spins across the stage. Every press is counted.">
+  <link rel="icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219c">
+  <style>
+.lab-viewport.kuru-stage { position: relative; display: grid; place-items: start center; height: min(66vh, 560px); min-height: 440px; padding: 34px 24px; overflow: hidden;
+      background: radial-gradient(ellipse at 50% 115%, #22345a 0%, #101b2e 55%, #0b1424 100%); }
+    .kuru-stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 34px; height: 1px; background: rgba(148, 179, 224, 0.18); }
+    .kuru-runner { position: absolute; left: 0; z-index: 1; pointer-events: none; image-rendering: auto; will-change: transform; }
+    .kuru-center { position: relative; z-index: 2; display: grid; justify-items: center; gap: 6px; text-align: center; color: #e7eef7; }
+    .kuru-center small { color: #9fb2cc; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; }
+    .kuru-count { font: 700 clamp(48px, 8vw, 88px)/1 var(--mono); font-variant-numeric: tabular-nums; text-shadow: 0 4px 24px rgba(0, 0, 0, 0.5); }
+    .lab .kuru-btn { position: relative; overflow: hidden; margin-top: 16px; min-height: 56px; padding: 0 38px; border: 0; border-radius: 999px;
+      background: linear-gradient(180deg, #a78bfa, #7c5cd6); color: #fff; font: 700 18px/1 var(--sans); letter-spacing: 0.02em;
+      box-shadow: 0 10px 30px rgba(124, 92, 214, 0.45); cursor: pointer; }
+    .lab .kuru-btn:hover { filter: brightness(1.06); }
+    .lab .kuru-btn:active { transform: translateY(1px); }
+    .kuru-ripple { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: rgba(255, 255, 255, 0.55);
+      animation: kuru-ripple 450ms ease-out forwards; pointer-events: none; }
+    @keyframes kuru-ripple { to { transform: scale(18); opacity: 0; } }
+    .kuru-voices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+    .kuru-credits { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin: 14px 0 4px; }
+    .kuru-credit { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); }
+    a.kuru-credit:hover { border-color: var(--accent); text-decoration: none; }
+    .kuru-credit img, .kuru-initial { width: 36px; height: 36px; flex: none; border-radius: 50%; object-fit: cover; }
+    .kuru-initial { display: grid; place-items: center; background: var(--surface-2); font-weight: 700; color: var(--muted); }
+    .kuru-credit strong { display: block; font-size: 13px; color: var(--ink-strong); }
+    .kuru-credit small { color: var(--muted); font-size: 12px; }
+    .kuru-card { width: 100%; border-radius: var(--radius-sm); border: 1px solid var(--line); display: block; }
+    @media (prefers-reduced-motion: reduce) { .kuru-ripple { display: none; } }
+  </style>
+  <script src="../../js/lab-plot.js?v=20261219c"></script>
 </head>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#games">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Kuru Kuru</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+  </header>
 
-<body class="mdui-theme-primary-purple mdui-theme-accent-blue">
-    <div class="mdui-container-fluid">
-        <main class="wrapper">
-            <div id="wrapper-background-filter"></div>
-            <div id="wrapper-background"></div>
-            <div id="content">
-                <div id="title-container">
-                    <h1 id="page-title">Welcome to herta kuru</h1>
-                    <img id="title-img" alt="img of herta" src="static/img/favicon.png">
-                </div>
-
-                <h2 id="page-descriptions">
-                    The website for Herta, the <del>annoying</del> cutest genius Honkai:
-                    Star Rail character out there.
-                </h2>
-                <div id="counter-container">
-                    <h3 id="counter-descriptions">The kuru~ has been squished</h3>
-                    <br />
-                    <br />
-                    <p id="local-counter">0</p>
-                    <br />
-                    <br />
-                    <p id="counter-unit">times</p>
-                    <button id="counter-button">
-                        0%
-                    </button>
-                    <div id="loading"></div>
-                </div>
-                <div id="grid">
-                    <noscript>Your browser does not support JavaScript or JavaScript has been
-                        disabled.<br />This website relies on JavaScript, so please enable it
-                        or use another browser.</noscript>
-                </div>
-            </div>
-        </main>
-        <div id="footer">
-            <img id="herta-card" loading="lazy" src="static/img/card_en.jpg" class="img-autocdn" alt="" />
-            <div id="footer-text">
-                <div class="mdui-list"><a href="javascript:void(0);" class="mdui-list-item mdui-ripple"
-                        id="show-credits-opt">
-                        <i class="mdui-icon mdui-list-item-icon ion-md-people mdui-text-color-black-icon"></i>
-                        <div class="mdui-list-item-content footer-icon-text about-link" id="show-credits-text">
-                            Show Credits
-                        </div>
-                    </a>
-                    <a href="javascript:void(0);" class="mdui-list-item mdui-ripple" id="show-options-opt">
-                        <i class="mdui-icon mdui-list-item-icon material-icons mdui-text-color-black-icon">settings</i>
-                        <div class="mdui-list-item-content footer-icon-text about-link" id="show-options-text">
-                            Options
-                        </div>
-                    </a>
-                    <a href="https://github.com/duiqt/herta.kuru" target="_blank" class="mdui-list-item mdui-ripple">
-                        <i class="mdui-icon mdui-list-item-icon ion-logo-github mdui-text-color-black-icon"></i>
-                        <div class="mdui-list-item-content footer-icon-text about-link"><span
-                                id="repository-desc">GitHub Repo</span> - duiqt/herta_kuru
-                        </div>
-                    </a>
-                </div>
-                <div class="mdui-typo">
-                    <div id="access-via-tip-parent"></div>
-                </div>
-            </div>
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="../../featured.html#games">Games &amp; Creative</a></p>
+      <h1>Kuru Kuru</h1>
+      <p class="lab-lede">A tribute to Herta from Honkai: Star Rail and the fan site herta_kuru. Press the button: she says kuru~ in one of four languages and spins across the stage. Every press is counted.</p>
+      <ul class="lab-tags"><li>Fan project</li><li>Counter</li><li>Four voice languages</li><li>Animation</li></ul>
+    </header>
+    <div class="lab-grid">
+      <section class="lab-stage" aria-label="Stage">
+        <div class="lab-viewport kuru-stage" id="stage">
+          <div class="kuru-center">
+            <small>Herta has been kuru~ed</small>
+            <div class="kuru-count" id="total" aria-live="polite">0</div>
+            <small>times in this browser</small>
+            <button class="kuru-btn" id="kuru" type="button">Kuru kuru~!</button>
+          </div>
         </div>
-    </div>
-    <script src="https://cdn.bootcdn.net/ajax/libs/mdui/1.0.2/js/mdui.min.js"></script>
-    <script src="static/js/script.js" async></script>
-    <!-- Google tag (gtag.js) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-T303QPC9L9"></script>
-    <script>
-        window.dataLayer = window.dataLayer || [];
-        function gtag() { dataLayer.push(arguments); }
-        gtag('js', new Date());
-        gtag('config', 'G-T303QPC9L9');
-    </script>
-</body>
+        <div class="lab-caption">
+          <span>Press the button, <kbd>Space</kbd> or <kbd>Enter</kbd>. Each press plays a voice line and sends Herta across the stage.</span>
+        </div>
+      </section>
 
+      <aside class="lab-panel" aria-label="Controls">
+        <section class="lab-group">
+          <h2>Voice</h2>
+          <div class="kuru-voices" role="group" aria-label="Voice language">
+            <button type="button" data-voice="ja">Japanese</button>
+            <button type="button" data-voice="en">English</button>
+            <button type="button" data-voice="cn">Chinese</button>
+            <button type="button" data-voice="kr">Korean</button>
+          </div>
+          <div class="lab-field" style="margin-top:14px">
+            <label for="volume">Volume</label>
+            <input type="range" id="volume" min="0" max="1" step="0.01">
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Motion</h2>
+          <div class="lab-fields">
+            <div class="lab-field">
+              <label for="speed"><span>Speed</span><span class="lab-val" id="speedV">20</span></label>
+              <input type="range" id="speed" min="0" max="90" step="1">
+            </div>
+            <div class="lab-buttons"><button id="randomSpeed" type="button" aria-pressed="false">Random speed</button></div>
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Counter</h2>
+          <dl class="lab-readout">
+            <dt>This visit</dt><dd id="session">0</dd>
+            <dt>Rate</dt><dd id="rate">0 / s</dd>
+            <dt>Combo</dt><dd id="combo">0</dd>
+            <dt>Best combo</dt><dd id="bestCombo">0</dd>
+            <dt>On stage</dt><dd id="onStage">0</dd>
+          </dl>
+          <p class="lab-hint" style="margin-top:10px">A combo counts presses less than one second apart.</p>
+          <div class="lab-buttons" style="margin-top:10px"><button id="reset" type="button">Reset count</button></div>
+        </section>
+      </aside>
+    </div>
+
+    <section class="lab-plots" aria-label="Activity">
+      <section class="lab-plot">
+        <h2>Activity</h2>
+        <canvas id="ratePlot"></canvas>
+        <p>Presses per second over the last minute.</p>
+      </section>
+    </section>
+
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>About</h2>
+      <p>Herta is the genius puppet-maker of the Herta Space Station in <em>Honkai: Star Rail</em>, and her line “kuru kuru~”
+        (“spin spin”) became a meme in 2023. The fan site <a href="https://github.com/duiqt/herta_kuru">herta_kuru</a> turned it into a
+        button with a counter, voice lines in several languages and a running Herta drawn by
+        <a href="https://x.com/Seseren_kr">@Seseren_kr</a>. This page is a rebuild of that idea in this site's style. It uses the original
+        animations, voice clips and credits, and keeps your count in this browser only: no tracking and no shared server counter.</p>
+      <h3>Credits</h3>
+      <div class="kuru-credits" id="credits"></div>
+      <p>Character and voice lines © miHoYo / HoYoverse. The original project was in turn inspired by KawaiiShadowii's
+        <a href="https://tannhauser.moe">tannhauser.moe</a>.</p>
+      </div>
+      <aside class="lab-aside">
+        <h3>Card</h3>
+        <img class="kuru-card" id="card" src="static/img/card_ja.jpg" alt="" loading="lazy">
+      </aside>
+    </article>
+  </main>
+
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
+    <p>Herta animation by <a href="https://x.com/Seseren_kr">@Seseren_kr</a>. Based on <a href="https://github.com/duiqt/herta_kuru">duiqt/herta_kuru</a>. Honkai: Star Rail © miHoYo / HoYoverse.</p>
+  </footer>
+
+  <script src="../../js/lab.js?v=20261219c"></script>
+  <script src="kuru.js?v=20261219c"></script>
+</body>
 </html>
