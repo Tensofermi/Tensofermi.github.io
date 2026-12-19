@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Rigidity Percolation: Pebble Game · Tensofermi</title>
-  <meta name="description" content="Add bars to a network of four joints one at a time. Each joint carries two pebbles, one for each degree of freedom in the plane, and every independent bar uses one up.">
+  <title>Rigidity Percolation · Tensofermi</title>
+  <meta name="description" content="Bonds are added at random to a triangular lattice. The pebble game decides exactly which bonds constrain the network and which are redundant, finds every rigid cluster and stressed region, and counts the floppy modes that remain.">
   <link rel="icon" href="../../images/main.png">
   <script>
     (function () {
@@ -15,12 +15,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="../../css/lab.css?v=20261219a">
-  <style>
-.lab-viewport--paper { background: var(--surface-2); }
-    .lab-viewport--paper > canvas { width: min(100%, 700px); box-shadow: none; }
-    .pebble-status { margin: 0; font: 500 13px/1.6 var(--mono); color: var(--ink); }
-  </style>
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219b">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.css"
     integrity="sha384-zB1R0rpPzHqg7Kpt0Aljp8JPLqbXI3bhnPWROx27a9N0Ll6ZP/+DiW/UqRcLbRjq" crossorigin="anonymous">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.js"
@@ -28,73 +23,151 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/contrib/auto-render.min.js"
     integrity="sha384-kWPLUVMOks5AQFrykwIup5lo0m3iMkkHrD0uJ4H5cjeGihAutqP0yW0J6dpFiVkI" crossorigin="anonymous"
     onload="renderMathInElement(document.body);"></script>
+  <script src="../../js/lab-plot.js?v=20261219b"></script>
 </head>
 <body class="lab">
   <header class="lab-bar">
     <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
-    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#physics">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Rigidity Percolation: Pebble Game</span></nav>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#physics">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Rigidity Percolation</span></nav>
     <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
   </header>
 
   <main class="lab-main">
     <header class="lab-head">
       <p class="lab-kicker"><a href="../../featured.html#physics">Physics Simulations</a></p>
-      <h1>Rigidity Percolation: Pebble Game</h1>
-      <p class="lab-lede">Add bars to a network of four joints one at a time. Each joint carries two pebbles, one for each degree of freedom in the plane, and every independent bar uses one up.</p>
-      <ul class="lab-tags"><li>Rigidity</li><li>Maxwell counting</li><li>Laman's theorem</li><li>Pebble game</li></ul>
+      <h1>Rigidity Percolation</h1>
+      <p class="lab-lede">Bonds are added at random to a triangular lattice. The pebble game decides exactly which bonds constrain the network and which are redundant, finds every rigid cluster and stressed region, and counts the floppy modes that remain.</p>
+      <ul class="lab-tags"><li>Rigidity</li><li>Pebble game</li><li>Laman's theorem</li><li>Percolation</li><li>Triangular lattice</li></ul>
     </header>
     <div class="lab-grid">
-      <section class="lab-stage" aria-label="Network">
-        <div class="lab-viewport lab-viewport--paper">
-          <canvas id="canvas" width="700" height="450"></canvas>
+      <section class="lab-stage" aria-label="Lattice">
+        <div class="lab-viewport lab-viewport--wide">
+          <canvas id="lattice" class="lab-stage-canvas" style="aspect-ratio: 8 / 7"></canvas>
         </div>
         <div class="lab-caption">
-          <span class="lab-key"><i style="background:#12315c"></i>Independent bar</span>
-          <span class="lab-key"><i style="background:#d6497a"></i>Redundant bar</span>
-          <span class="lab-key"><i style="background:#3f7edb;border-radius:50%"></i>Free pebble</span>
+          <span data-legend="clusters" class="lab-key"><i style="background:#ffcf5c"></i>Largest rigid cluster</span>
+          <span data-legend="clusters" class="lab-key"><i style="background:hsl(230,62%,64%)"></i>Other rigid clusters</span>
+          <span data-legend="stress" class="lab-key" hidden><i style="background:#ff6b8b"></i>Stressed (overconstrained)</span>
+          <span data-legend="stress" class="lab-key" hidden><i style="background:#7cb4f5"></i>Rigid, stress-free</span>
+          <span class="lab-key"><i style="background:rgba(170,186,210,.55)"></i>Floppy bond</span>
+          <span>Click a bond to add or remove it</span>
         </div>
       </section>
 
       <aside class="lab-panel" aria-label="Controls">
         <section class="lab-group">
-          <h2>Network</h2>
+          <h2>Run</h2>
           <div class="lab-buttons">
-            <button type="button" class="is-primary" onclick="addEdge()">Add random bar</button>
-            <button type="button" onclick="reset()">Reset</button>
+            <button id="play" type="button" class="is-primary">Play</button>
+            <button id="stepBond" type="button">+1 bond</button>
+            <button id="clear" type="button">Empty</button>
           </div>
-          <p class="lab-hint" style="margin-top:10px">A random pair of joints is chosen; repeats of an existing bar are skipped.</p>
+          <div class="lab-fields" style="margin-top:14px">
+            <div class="lab-field">
+              <label for="target">Bond fraction <span class="lab-val">p = <span id="targetVal">0.600</span></span></label>
+              <input id="target" type="range" min="0" max="1" step="0.001" value="0.6">
+            </div>
+            <div class="lab-field">
+              <label for="speed">Speed <span class="lab-val" id="speedVal">60 bonds/s</span></label>
+              <input id="speed" type="range" min="5" max="600" step="5" value="60">
+            </div>
+          </div>
         </section>
         <section class="lab-group">
-          <h2>Status</h2>
-          <p id="status" class="pebble-status"></p>
+          <h2>Lattice</h2>
+          <div class="lab-fields">
+            <div class="lab-row2">
+              <div class="lab-field">
+                <label for="size">Size</label>
+                <select id="size">
+                  <option value="8">8 × 8</option>
+                  <option value="12">12 × 12</option>
+                  <option value="16" selected>16 × 16</option>
+                  <option value="24">24 × 24</option>
+                  <option value="32">32 × 32</option>
+                </select>
+              </div>
+              <div class="lab-field">
+                <span class="lab-label">Bond order</span>
+                <button id="resample" type="button">New sample</button>
+              </div>
+            </div>
+            <div class="lab-buttons">
+              <button type="button" data-color="clusters" aria-pressed="true">Rigid clusters</button>
+              <button type="button" data-color="stress" aria-pressed="false">Stress</button>
+              <button type="button" id="pebbles" aria-pressed="false">Pebbles</button>
+            </div>
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Network</h2>
+          <dl class="lab-readout">
+            <dt>Bonds present</dt><dd id="rP">—</dd>
+            <dt>Mean coordination \(\langle z \rangle\)</dt><dd id="rZ">—</dd>
+            <dt>Independent bonds</dt><dd id="rInd">—</dd>
+            <dt>Redundant bonds</dt><dd id="rRed">—</dd>
+            <dt>Floppy modes \(F\)</dt><dd id="rF">—</dd>
+            <dt>\(f = F / 2N\)</dt><dd id="rf">—</dd>
+            <dt>Rigid clusters</dt><dd id="rClusters">—</dd>
+            <dt>Largest cluster / \(N\)</dt><dd id="rLargest">—</dd>
+            <dt>Top to bottom</dt><dd><span id="rSpan" class="lab-badge">—</span></dd>
+          </dl>
         </section>
       </aside>
+    </div>
+
+    <div class="lab-plots">
+      <section class="lab-plot">
+        <h2>Floppy modes</h2>
+        <canvas id="plotFloppy"></canvas>
+        <p>Measured \(f\) against Maxwell's count \(1 - pM/2N\), which assumes every bond is independent. The curves part as soon
+          as redundant bonds appear; Maxwell's line reaches zero at \(p = 2/3\).</p>
+      </section>
+      <section class="lab-plot">
+        <h2>Rigid cluster and stress</h2>
+        <canvas id="plotCluster"></canvas>
+        <p>Fraction of sites in the largest rigid cluster and fraction of bonds under stress, recorded as the sweep proceeds.
+          Both rise steeply near the threshold.</p>
+      </section>
     </div>
 
     <article class="lab-about">
       <div class="lab-prose">
       <h2>The physics</h2>
-      <p>A network of \(N\) joints in the plane has \(2N\) degrees of freedom. Three of them are rigid motions of the whole network
-        (two translations and one rotation), so it takes at least \(2N - 3\) bars to make it rigid. This is Maxwell counting.</p>
-      <p>Counting alone is not enough: a bar added to an already rigid part constrains nothing new and is <em>redundant</em>.
-        Laman's theorem makes this precise for generic networks: a set of bars is independent if and only if every subset of
-        \(n'\) joints is spanned by at most \(2n' - 3\) of them.</p>
+      <p>Picture each lattice site as a joint and each bond as a rigid bar of fixed length. A network of \(N\) joints in the plane has
+        \(2N\) degrees of freedom; three of them move the network as a whole (two translations and one rotation). Every bar removes at most
+        one. If the bars present remove only \(I\) independent constraints, there are</p>
+      <p>\[ F = 2N - I \]</p>
+      <p>zero-frequency floppy modes, including the three trivial ones. Maxwell's estimate assumes every bar is independent,
+        \(I = pM\), which on the triangular lattice (\(\langle z\rangle = 6p\)) predicts rigidity at \(p = 2/3\). In reality some
+        bars are placed inside regions that are already rigid; they are <em>redundant</em>, add no constraint, and put the region under
+        stress. Counting them correctly is what the pebble game does.</p>
       <h3>The pebble game</h3>
-      <p>Give each joint two pebbles, one per degree of freedom. An independent bar covers one pebble at one of its ends; a redundant
-        bar finds no free pebble to take. In the full algorithm (Jacobs &amp; Thorpe, 1995) a new bar is tested by trying to gather
-        four free pebbles on its two ends, moving pebbles along existing bars if necessary, which checks Laman's condition in
-        near-linear time. Applied to random networks it locates the rigidity percolation threshold.</p>
-      <p>This demo plays a simplified version: a new bar takes a pebble directly from one of its two ends and is marked redundant
-        only when both are empty. The structure is reported as rigid once the bar count reaches the Maxwell limit
-        \(2N - 3\).</p>
+      <p>Laman's theorem characterises independence for generic networks: a set of bars is independent if and only if no subset of
+        \(n'\) joints is spanned by more than \(2n' - 3\) of them. The pebble game (Jacobs &amp; Thorpe, 1995; Jacobs &amp; Hendrickson, 1997)
+        checks this in practice. Each joint starts with two pebbles, one per degree of freedom. To test a new bar, the algorithm tries to
+        collect four free pebbles on its two ends, moving pebbles along the directions of existing bars. If it succeeds, the bar is independent
+        and covers one pebble. If it fails, the search has closed over a set of joints that is already rigid, so the bar is redundant and
+        every bar inside that set is overconstrained. Free pebbles that remain are exactly the floppy modes.</p>
+      <h3>Rigid clusters</h3>
+      <p>To find the rigid cluster of a bar, the algorithm pins three pebbles on its ends, which fixes the bar's own rigid-body motion. A
+        neighbouring joint belongs to the same cluster if and only if no free pebble can be drawn to it. Growing this test outwards labels
+        every bond with its cluster. A joint can be a pivot shared by several clusters, but each bond belongs to exactly one.</p>
+      <h3>The transition</h3>
+      <p>As \(p\) increases, a rigid cluster spanning the system appears at the rigidity percolation threshold, \(p_c \approx 0.660\) for
+        bonds on the triangular lattice. This is above the connectivity threshold \(2\sin(\pi/18) \approx 0.347\) and slightly below
+        Maxwell's \(2/3\). The panel uses free boundaries, so small lattices show a shifted and smeared transition. Sweep a few samples at
+        \(32 \times 32\) to see it sharpen.</p>
       </div>
       <aside class="lab-aside">
         <h3>At a glance</h3>
         <dl class="lab-readout">
-          <dt>Joints</dt><dd>\(N = 4\)</dd>
-          <dt>Pebbles per joint</dt><dd>2</dd>
-          <dt>Maxwell limit</dt><dd>\(2N-3 = 5\)</dd>
-          <dt>Possible bars</dt><dd>6</dd>
+          <dt>Lattice</dt><dd>triangular</dd>
+          <dt>Bonds \(M\) (16 × 16)</dt><dd>705</dd>
+          <dt>Maxwell estimate</dt><dd>\(p = 2/3\)</dd>
+          <dt>Rigidity threshold</dt><dd>\(p_c \approx 0.660\)</dd>
+          <dt>Connectivity threshold</dt><dd>\(\approx 0.347\)</dd>
+          <dt>Fully rigid</dt><dd>\(F = 3\)</dd>
         </dl>
       </aside>
     </article>
@@ -104,85 +177,7 @@
     <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
   </footer>
 
-  <script src="../../js/lab.js?v=20261219a"></script>
-<script>
-const canvas = document.getElementById("canvas");
-const ctx = canvas.getContext("2d");
-let nodes = [
-  { x: 150, y: 120, pebbles: 2 },
-  { x: 400, y: 120, pebbles: 2 },
-  { x: 500, y: 300, pebbles: 2 },
-  { x: 200, y: 300, pebbles: 2 }
-];
-let edges = [];
-
-function draw() {
-  const dark = document.documentElement.dataset.theme === 'dark';
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  for (const edge of edges) {
-    ctx.strokeStyle = edge.redundant ? (dark ? "#f06595" : "#d6497a") : (dark ? "#8ab8f8" : "#12315c");
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(nodes[edge.a].x, nodes[edge.a].y);
-    ctx.lineTo(nodes[edge.b].x, nodes[edge.b].y);
-    ctx.stroke();
-  }
-  ctx.font = '14px Segoe UI';
-  for (let i = 0; i < nodes.length; i += 1) {
-    const node = nodes[i];
-    ctx.beginPath();
-    ctx.arc(node.x, node.y, 20, 0, 2 * Math.PI);
-    ctx.fillStyle = dark ? "#1c3152" : "#e8eef6";
-    ctx.fill();
-    ctx.strokeStyle = dark ? '#8ab8f8' : '#12315c';
-    ctx.stroke();
-    ctx.fillStyle = dark ? "#e3ebf6" : "#172033";
-    ctx.fillText(`N${i}`, node.x - 10, node.y - 28);
-    for (let p = 0; p < node.pebbles; p += 1) {
-      ctx.beginPath();
-      ctx.arc(node.x - 10 + p * 10, node.y + 5, 4, 0, 2 * Math.PI);
-      ctx.fillStyle = dark ? "#69a7ff" : "#3f7edb";
-      ctx.fill();
-    }
-  }
-  updateStatus();
-}
-window.addEventListener('site-theme-change', draw);
-
-function addEdge() {
-  let a = Math.floor(Math.random() * nodes.length);
-  let b = Math.floor(Math.random() * nodes.length);
-  if (a === b) return;
-  for (const edge of edges) {
-    if ((edge.a === a && edge.b === b) || (edge.a === b && edge.b === a)) return;
-  }
-  let redundant = false;
-  if (nodes[a].pebbles > 0) {
-    nodes[a].pebbles -= 1;
-  } else if (nodes[b].pebbles > 0) {
-    nodes[b].pebbles -= 1;
-  } else {
-    redundant = true;
-  }
-  edges.push({ a, b, redundant });
-  draw();
-}
-
-function updateStatus() {
-  const N = nodes.length;
-  const edgeCount = edges.length;
-  const maxEdges = 2 * N - 3;
-  const rigid = edgeCount >= maxEdges;
-  document.getElementById("status").textContent = `Edges m = ${edgeCount} | Maxwell limit 2N - 3 = ${maxEdges} | Structure: ${rigid ? 'RIGID' : 'FLOPPY'}`;
-}
-
-function reset() {
-  edges = [];
-  for (const node of nodes) node.pebbles = 2;
-  draw();
-}
-
-draw();
-</script>
+  <script src="../../js/lab.js?v=20261219b"></script>
+  <script src="pebble.js?v=20261219b"></script>
 </body>
 </html>
