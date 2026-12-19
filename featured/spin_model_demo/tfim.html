@@ -1,11 +1,21 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="author" content="Satoshi Morita" />
-  <title>Monte Carlo simulation of the transverse-field Ising model</title>
-  <link rel="stylesheet" href="demo-theme.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Transverse-Field Ising Chain · Tensofermi</title>
+  <meta name="description" content="A quantum spin chain simulated in continuous imaginary time. Each column is the world line of one site; the transverse field breaks it into segments.">
+  <link rel="icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219a">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.css"
     integrity="sha384-zB1R0rpPzHqg7Kpt0Aljp8JPLqbXI3bhnPWROx27a9N0Ll6ZP/+DiW/UqRcLbRjq" crossorigin="anonymous">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.js"
@@ -14,57 +24,97 @@
     integrity="sha384-kWPLUVMOks5AQFrykwIup5lo0m3iMkkHrD0uJ4H5cjeGihAutqP0yW0J6dpFiVkI" crossorigin="anonymous"
     onload="renderMathInElement(document.body);"></script>
 </head>
-<body class="demo-page">
-  <main class="page-shell">
-    <section class="demo-hero">
-      <a class="demo-back" href="index.html">Back to overview</a>
-      <h1 class="demo-title">Monte Carlo simulation of the transverse-field Ising model</h1>
-      <p class="demo-summary">A worldline view of the one-dimensional quantum Ising chain, with temperature and transverse field exposed through the same control language used across the demo set.</p>
-    </section>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#physics">Featured</a><span aria-hidden="true">/</span><a href="../../featured/spin_model_demo/index.html">Monte Carlo Spin Models</a><span aria-hidden="true">/</span><span aria-current="page">Transverse-Field Ising Chain</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+  </header>
 
-    <section class="demo-layout">
-      <section class="canvas-card">
-        <div class="canvas-card__frame">
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="index.html">Monte Carlo Spin Models</a></p>
+      <h1>Transverse-Field Ising Chain</h1>
+      <p class="lab-lede">A quantum spin chain simulated in continuous imaginary time. Each column is the world line of one site; the transverse field breaks it into segments.</p>
+      <ul class="lab-tags"><li>Quantum spins</li><li>Imaginary time</li><li>Quantum phase transition</li><li>World lines</li></ul>
+    </header>
+    <div class="lab-grid">
+      <section class="lab-stage" aria-label="Simulation">
+        <div class="lab-viewport lab-viewport--square">
           <canvas id="model" width="399" height="400"></canvas>
+        </div>
+        <div class="lab-caption">
+          <span class="lab-key"><i style="background:#c261f2"></i>\(\sigma^z=+1\)</span>
+          <span class="lab-key"><i style="background:#ffffff"></i>\(\sigma^z=-1\)</span>
+          <span>Horizontal: site \(i\), \(L = 100\) · vertical: imaginary time \(\tau \in [0,\beta)\)</span>
         </div>
       </section>
 
-      <aside class="control-card">
-        <div class="control-group">
-          <h2 class="section-title">Actions</h2>
-          <div class="button-row">
+      <aside class="lab-panel" aria-label="Controls">
+        <section class="lab-group">
+          <h2>Run</h2>
+          <div class="lab-buttons">
             <button id="start" type="button" class="is-primary">Start</button>
             <button id="stop" type="button">Stop</button>
             <button id="step" type="button">Step</button>
           </div>
-        </div>
-
-        <div class="control-group">
-          <h2 class="section-title">Controls</h2>
-          <div class="field-stack">
-            <label>
-              <span class="field-label">Temperature: <span class="inline-value">T / J = <span id="temp_value">0.10</span></span></span>
-              <input id="temp_slider" type="range" class="range-input" min="0.01" max="0.5" step="0.01" value="0.1" />
-            </label>
-            <label>
-              <span class="field-label">Transverse field: <span class="inline-value">Gamma / J = <span id="gamma_value">1.00</span></span></span>
-              <input id="gamma_slider" type="range" class="range-input" min="0.0" max="2.0" step="0.01" value="1.0" />
-            </label>
+        </section>
+        <section class="lab-group">
+          <h2>Parameters</h2>
+          <div class="lab-fields">
+            <div class="lab-field">
+              <label for="temp_slider">Temperature <span class="lab-val">T/J = <span id="temp_value">0.10</span></span></label>
+              <input id="temp_slider" type="range" min="0.01" max="0.5" step="0.01" value="0.1">
+            </div>
+            <div class="lab-field">
+              <label for="gamma_slider">Transverse field <span class="lab-val">Γ/J = <span id="gamma_value">1.00</span></span></label>
+              <input id="gamma_slider" type="range" min="0.0" max="2.0" step="0.01" value="1.0">
+              <p class="lab-hint">Quantum critical point at \(\Gamma = J\) (as \(T \to 0\)).</p>
+            </div>
           </div>
-        </div>
-
-        <div class="info-block">
-          <h2>Explanation</h2>
-          <p>This page visualizes the one-dimensional transverse-field Ising model,
-            \[ H = -J \sum_{i=1}^{N} \sigma_i^z \sigma_{i+1}^z - \Gamma \sum_{i=1}^{N} \sigma_i^x \]
-            using a continuous-imaginary-time Monte Carlo representation.</p>
-          <p>Each vertical strip corresponds to one spin in real space, while the vertical direction represents imaginary time. Purple and white segments indicate opposite \(\sigma^z\) orientations.</p>
-          <p>Adjust the temperature and transverse field to see how kink density and temporal ordering change. The system uses periodic boundary conditions with \(L = 100\).</p>
-        </div>
+        </section>
+        <section class="lab-group">
+          <h2>Try this</h2>
+          <ul class="lab-hint lab-list">
+            <li>\(\Gamma = 0.3\): long uninterrupted world lines, ferromagnetic order.</li>
+            <li>\(\Gamma = 1.7\): kinks everywhere, quantum paramagnet.</li>
+          </ul>
+        </section>
       </aside>
-    </section>
+    </div>
+
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>The model</h2>
+      <p>A ring of \(L = 100\) spin-½ sites with a ferromagnetic coupling along \(z\) and a field \(\Gamma\) along \(x\):</p>
+      <p>\[ H = -J \sum_{i=1}^{L} \sigma_i^z \sigma_{i+1}^z \; - \; \Gamma \sum_{i=1}^{L} \sigma_i^x . \]</p>
+      <p>The two terms do not commute, so the ground state is a competition: for \(\Gamma &lt; J\) the chain orders along \(z\),
+        for \(\Gamma &gt; J\) the field wins and the chain is a quantum paramagnet. At \(T = 0\) the change happens sharply at
+        \(\Gamma = J\).</p>
+      <h3>World lines</h3>
+      <p>The path-integral representation maps the quantum chain onto a classical system in one more dimension: imaginary time,
+        of length \(\beta = 1/T\). Each site becomes a vertical world line whose \(\sigma^z\) value flips at "kinks" created by the
+        transverse field. The simulation samples these configurations directly in continuous imaginary time, so there is no
+        Trotter discretisation error.</p>
+      </div>
+      <aside class="lab-aside">
+        <h3>At a glance</h3>
+        <dl class="lab-readout">
+          <dt>Sites</dt><dd>\(L = 100\)</dd>
+          <dt>Boundaries</dt><dd>periodic</dd>
+          <dt>Critical point</dt><dd>\(\Gamma = J\)</dd>
+          <dt>Time axis</dt><dd>\(\beta = 1/T\)</dd>
+        </dl>
+      </aside>
+    </article>
   </main>
 
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
+    <p>Simulation code adapted from <a href="https://github.com/smorita/MC_demo">MC_demo</a> by Satoshi Morita, used under the <a href="LICENSE">MIT License</a>.</p>
+  </footer>
+
+  <script src="../../js/lab.js?v=20261219a"></script>
   <script src="tfim.js"></script>
 </body>
 </html>

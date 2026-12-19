@@ -1,11 +1,21 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="author" content="Satoshi Morita" />
-  <title>Monte Carlo simulation of the Potts model</title>
-  <link rel="stylesheet" href="demo-theme.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Potts Model · Tensofermi</title>
+  <meta name="description" content="\(Q\)-state spins on a 100&thinsp;×&thinsp;100 square lattice. Change the number of states, the temperature relative to \(T_c\), and a field that favours one state.">
+  <link rel="icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219a">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.css"
     integrity="sha384-zB1R0rpPzHqg7Kpt0Aljp8JPLqbXI3bhnPWROx27a9N0Ll6ZP/+DiW/UqRcLbRjq" crossorigin="anonymous">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.js"
@@ -15,49 +25,91 @@
     onload="renderMathInElement(document.body);"></script>
   <script src="https://code.createjs.com/1.0.0/createjs.min.js"></script>
 </head>
-<body class="demo-page">
-  <main class="page-shell">
-    <section class="demo-hero">
-      <a class="demo-back" href="index.html">Back to overview</a>
-      <h1 class="demo-title">Monte Carlo simulation of the Potts model</h1>
-      <p class="demo-summary">A multi-state extension of the Ising model, useful for comparing how symmetry and external fields reshape domain formation.</p>
-    </section>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#physics">Featured</a><span aria-hidden="true">/</span><a href="../../featured/spin_model_demo/index.html">Monte Carlo Spin Models</a><span aria-hidden="true">/</span><span aria-current="page">Potts Model</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+  </header>
 
-    <section class="demo-layout">
-      <section class="canvas-card">
-        <div class="canvas-card__frame">
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="index.html">Monte Carlo Spin Models</a></p>
+      <h1>Potts Model</h1>
+      <p class="lab-lede">\(Q\)-state spins on a 100&thinsp;×&thinsp;100 square lattice. Change the number of states, the temperature relative to \(T_c\), and a field that favours one state.</p>
+      <ul class="lab-tags"><li>Classical spins</li><li>Square lattice</li><li>Heat bath</li><li>First-order transitions</li></ul>
+    </header>
+    <div class="lab-grid">
+      <section class="lab-stage" aria-label="Simulation">
+        <div class="lab-viewport lab-viewport--square">
           <canvas id="potts" width="399" height="399"></canvas>
+        </div>
+        <div class="lab-caption">
+          <span>Each colour is one of the \(Q\) states</span>
+          <span>100 × 100 sites · periodic boundaries</span>
         </div>
       </section>
 
-      <aside class="control-card">
-        <div class="control-group">
-          <h2 class="section-title">Controls</h2>
-          <div class="field-stack">
-            <label>
-              <span class="field-label">Number of states: <span class="inline-value">Q = <span id="states_text">4</span></span></span>
-              <input id="states" type="range" class="range-input" min="2" max="6" step="1" value="4" />
-            </label>
-            <label>
-              <span class="field-label">Temperature: <span class="inline-value">T = <span id="temperature_text"></span> T<sub>c</sub></span></span>
-              <input id="temperature" type="range" class="range-input" min="0.5" max="1.5" step="0.01" value="1.0" />
-            </label>
-            <label>
-              <span class="field-label">Magnetic field: <span class="inline-value">H = <span id="field_text">0.0</span></span></span>
-              <input id="field" type="range" class="range-input" min="-1.0" max="1.0" step="0.1" value="0.0" />
-            </label>
+      <aside class="lab-panel" aria-label="Controls">
+        <section class="lab-group">
+          <h2>Parameters</h2>
+          <div class="lab-fields">
+            <div class="lab-field">
+              <label for="states">Number of states <span class="lab-val">Q = <span id="states_text">4</span></span></label>
+              <input id="states" type="range" min="2" max="6" step="1" value="4">
+              <p class="lab-hint">\(Q \le 4\): continuous transition. \(Q &gt; 4\): first order.</p>
+            </div>
+            <div class="lab-field">
+              <label for="temperature">Temperature <span class="lab-val">T = <span id="temperature_text"></span>&thinsp;T<sub>c</sub></span></label>
+              <input id="temperature" type="range" min="0.5" max="1.5" step="0.01" value="1.0">
+            </div>
+            <div class="lab-field">
+              <label for="field">Field on state 1 <span class="lab-val">H = <span id="field_text">0.0</span></span></label>
+              <input id="field" type="range" min="-1.0" max="1.0" step="0.1" value="0.0">
+            </div>
           </div>
-        </div>
-
-        <div class="info-block">
-          <h2>Explanation</h2>
-          <p>Each color corresponds to one of the \(Q\) local spin states. When \(Q\) changes, both the size of ordered regions and the character of the transition change immediately.</p>
-          <p>The temperature is measured relative to \(T_c\), while the magnetic field biases the system toward one preferred state. This makes the competition between thermal disorder and external bias easy to inspect visually.</p>
-        </div>
+        </section>
+        <section class="lab-group">
+          <h2>Try this</h2>
+          <ul class="lab-hint lab-list">
+            <li>At \(T = T_c\), compare \(Q = 2\) with \(Q = 6\): fractal clusters versus sharp coexisting domains.</li>
+            <li>Below \(T_c\), a small positive \(H\) lets one colour win.</li>
+          </ul>
+        </section>
       </aside>
-    </section>
+    </div>
+
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>The model</h2>
+      <p>Each site holds one of \(Q\) states \(s_i \in \{1,\dots,Q\}\). Neighbours gain energy when they agree, and a field \(H\)
+        favours the first state:</p>
+      <p>\[ H = -J \sum_{\langle i,j \rangle} \delta_{s_i,s_j} \; - \; H \sum_i \delta_{s_i,1}, \qquad J = k_B = 1. \]</p>
+      <p>On the square lattice the transition sits at the self-dual point \(T_c = 1/\ln(1+\sqrt{Q})\), and the temperature slider is
+        measured in units of it. For \(Q = 2\) the model is the Ising model with \(J \to J/2\). The transition is continuous up to
+        \(Q = 4\) and becomes first order for \(Q &gt; 4\), where ordered and disordered regions coexist at \(T_c\).</p>
+      <h3>Update algorithm</h3>
+      <p>A heat-bath sweep on the two checkerboard sublattices: every spin is redrawn from its conditional distribution given its four
+        neighbours and the field.</p>
+      </div>
+      <aside class="lab-aside">
+        <h3>At a glance</h3>
+        <dl class="lab-readout">
+          <dt>Lattice</dt><dd>100 × 100</dd>
+          <dt>Boundaries</dt><dd>periodic</dd>
+          <dt>\(T_c\)</dt><dd>\(1/\ln(1+\sqrt Q)\)</dd>
+          <dt>Update</dt><dd>heat bath</dd>
+        </dl>
+      </aside>
+    </article>
   </main>
 
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
+    <p>Simulation code adapted from <a href="https://github.com/smorita/MC_demo">MC_demo</a> by Satoshi Morita, used under the <a href="LICENSE">MIT License</a>.</p>
+  </footer>
+
+  <script src="../../js/lab.js?v=20261219a"></script>
   <script src="potts.js"></script>
 </body>
 </html>

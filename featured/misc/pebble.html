@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Rigidity Pebble Game Demo - Little Fluctuating Cat _(:&#1079;&#12293;&#8736;)_~</title>
-  <link rel="shortcut icon" href="../../images/main.png">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rigidity Percolation: Pebble Game · Tensofermi</title>
+  <meta name="description" content="Add bars to a network of four joints one at a time. Each joint carries two pebbles, one for each degree of freedom in the plane, and every independent bar uses one up.">
+  <link rel="icon" href="../../images/main.png">
   <script>
     (function () {
       try {
@@ -14,29 +15,96 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="../../css/styles.css?v=20261219d">
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219a">
   <style>
-    .feature-demo-page .page-content { max-width: 980px; }
-    .demo-toolbar { display:flex; justify-content:center; gap:12px; margin-bottom:16px; }
-    .demo-toolbar button {
-      min-height: 42px; padding: 0 16px; border:1px solid rgba(18,69,127,.14); border-radius:999px;
-      background: rgba(255,255,255,.92); color:#172033; font-family:"Segoe UI","PingFang SC","Noto Sans SC",sans-serif; font-weight:600; cursor:pointer;
-    }
-    #canvas { display:block; width:min(100%,700px); height:auto; margin:0 auto; background:#f7fafc; border:1px solid rgba(15,23,42,.12); border-radius:18px; }
-    #status { margin-top: 16px; text-align:center; color:var(--muted); font-family:"Segoe UI","PingFang SC","Noto Sans SC",sans-serif; }
-    html[data-theme="dark"] .demo-toolbar button {
-      background: rgba(24, 39, 66, 0.9); border-color: rgba(148, 179, 224, 0.24); color: #e3ebf6;
-    }
-    html[data-theme="dark"] #canvas {
-      background: #0f1b2e; border-color: rgba(148, 179, 224, 0.18);
-    }
+.lab-viewport--paper { background: var(--surface-2); }
+    .lab-viewport--paper > canvas { width: min(100%, 700px); box-shadow: none; }
+    .pebble-status { margin: 0; font: 500 13px/1.6 var(--mono); color: var(--ink); }
   </style>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.css"
+    integrity="sha384-zB1R0rpPzHqg7Kpt0Aljp8JPLqbXI3bhnPWROx27a9N0Ll6ZP/+DiW/UqRcLbRjq" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.js"
+    integrity="sha384-y23I5Q6l+B6vatafAwxRu/0oK/79VlbSz7Q9aiSZUvyWYIYsd+qj+o24G5ZU2zJz" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/contrib/auto-render.min.js"
+    integrity="sha384-kWPLUVMOks5AQFrykwIup5lo0m3iMkkHrD0uJ4H5cjeGihAutqP0yW0J6dpFiVkI" crossorigin="anonymous"
+    onload="renderMathInElement(document.body);"></script>
 </head>
-<body class="site-page feature-demo-page">
-  <header class="hero header-bg" style="background-image: url('../../images/header-bg2.webp');"><script>var page_index = 2;</script><script defer src="../../js/script.js?v=20261219c"></script><button class="carousel-button btn-left" id="prev-btn" aria-label="Previous image">&#10094;</button><button class="carousel-button btn-right" id="next-btn" aria-label="Next image">&#10095;</button></header>
-  <nav class="navbar"><ul class="nav-list"><li class="logo"><img src="../../images/main_full.jpg" alt="Logo" /><span>Tensofermi</span></li><li class="nav-links"><a class="nav_item" href="../../index.html">Home</a><a class="nav_item" href="../../notes.html">Notes</a><a class="nav_item" href="../../featured.html">Featured</a><a class="nav_item" href="../../contact.html">Contact</a></li><li class="nav-actions"><button class="theme-toggle" type="button" aria-label="切换至夜间模式" title="切换至夜间模式" aria-pressed="false"><svg class="theme-icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"></circle><path d="M12 2.4v2.2M12 19.4v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.4 12h2.2M19.4 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"></path></svg><svg class="theme-icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a8.5 8.5 0 1 0 11 11Z"></path></svg></button></li></ul></nav>
-  <main class="page-content"><section class="content-panel"><h2>Rigidity Pebble Game Demo</h2><div class="demo-toolbar"><button onclick="addEdge()">Add Edge</button><button onclick="reset()">Reset</button></div><canvas id="canvas" width="700" height="450"></canvas><div id="status"></div></section></main>
-  <footer class="site-footer"><p>&copy; 2024 Little Fluctuating Cat _(:&#1079;&#12293;&#8736;)_~. All rights reserved.</p></footer>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#physics">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Rigidity Percolation: Pebble Game</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+  </header>
+
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="../../featured.html#physics">Physics Simulations</a></p>
+      <h1>Rigidity Percolation: Pebble Game</h1>
+      <p class="lab-lede">Add bars to a network of four joints one at a time. Each joint carries two pebbles, one for each degree of freedom in the plane, and every independent bar uses one up.</p>
+      <ul class="lab-tags"><li>Rigidity</li><li>Maxwell counting</li><li>Laman's theorem</li><li>Pebble game</li></ul>
+    </header>
+    <div class="lab-grid">
+      <section class="lab-stage" aria-label="Network">
+        <div class="lab-viewport lab-viewport--paper">
+          <canvas id="canvas" width="700" height="450"></canvas>
+        </div>
+        <div class="lab-caption">
+          <span class="lab-key"><i style="background:#12315c"></i>Independent bar</span>
+          <span class="lab-key"><i style="background:#d6497a"></i>Redundant bar</span>
+          <span class="lab-key"><i style="background:#3f7edb;border-radius:50%"></i>Free pebble</span>
+        </div>
+      </section>
+
+      <aside class="lab-panel" aria-label="Controls">
+        <section class="lab-group">
+          <h2>Network</h2>
+          <div class="lab-buttons">
+            <button type="button" class="is-primary" onclick="addEdge()">Add random bar</button>
+            <button type="button" onclick="reset()">Reset</button>
+          </div>
+          <p class="lab-hint" style="margin-top:10px">A random pair of joints is chosen; repeats of an existing bar are skipped.</p>
+        </section>
+        <section class="lab-group">
+          <h2>Status</h2>
+          <p id="status" class="pebble-status"></p>
+        </section>
+      </aside>
+    </div>
+
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>The physics</h2>
+      <p>A network of \(N\) joints in the plane has \(2N\) degrees of freedom. Three of them are rigid motions of the whole network
+        (two translations and one rotation), so it takes at least \(2N - 3\) bars to make it rigid. This is Maxwell counting.</p>
+      <p>Counting alone is not enough: a bar added to an already rigid part constrains nothing new and is <em>redundant</em>.
+        Laman's theorem makes this precise for generic networks: a set of bars is independent if and only if every subset of
+        \(n'\) joints is spanned by at most \(2n' - 3\) of them.</p>
+      <h3>The pebble game</h3>
+      <p>Give each joint two pebbles, one per degree of freedom. An independent bar covers one pebble at one of its ends; a redundant
+        bar finds no free pebble to take. In the full algorithm (Jacobs &amp; Thorpe, 1995) a new bar is tested by trying to gather
+        four free pebbles on its two ends, moving pebbles along existing bars if necessary, which checks Laman's condition in
+        near-linear time. Applied to random networks it locates the rigidity percolation threshold.</p>
+      <p>This demo plays a simplified version: a new bar takes a pebble directly from one of its two ends and is marked redundant
+        only when both are empty. The structure is reported as rigid once the bar count reaches the Maxwell limit
+        \(2N - 3\).</p>
+      </div>
+      <aside class="lab-aside">
+        <h3>At a glance</h3>
+        <dl class="lab-readout">
+          <dt>Joints</dt><dd>\(N = 4\)</dd>
+          <dt>Pebbles per joint</dt><dd>2</dd>
+          <dt>Maxwell limit</dt><dd>\(2N-3 = 5\)</dd>
+          <dt>Possible bars</dt><dd>6</dd>
+        </dl>
+      </aside>
+    </article>
+  </main>
+
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
+  </footer>
+
+  <script src="../../js/lab.js?v=20261219a"></script>
 <script>
 const canvas = document.getElementById("canvas");
 const ctx = canvas.getContext("2d");

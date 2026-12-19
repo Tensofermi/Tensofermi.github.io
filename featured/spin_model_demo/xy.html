@@ -1,11 +1,21 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="author" content="Satoshi Morita" />
-  <title>Monte Carlo simulation of the XY model</title>
-  <link rel="stylesheet" href="demo-theme.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>XY Model · Tensofermi</title>
+  <meta name="description" content="Planar spins on a 100&thinsp;×&thinsp;100 lattice. Vortex–antivortex pairs stay bound below the Kosterlitz–Thouless temperature and unbind above it.">
+  <link rel="icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219a">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.css"
     integrity="sha384-zB1R0rpPzHqg7Kpt0Aljp8JPLqbXI3bhnPWROx27a9N0Ll6ZP/+DiW/UqRcLbRjq" crossorigin="anonymous">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.js"
@@ -14,75 +24,111 @@
     integrity="sha384-kWPLUVMOks5AQFrykwIup5lo0m3iMkkHrD0uJ4H5cjeGihAutqP0yW0J6dpFiVkI" crossorigin="anonymous"
     onload="renderMathInElement(document.body);"></script>
 </head>
-<body class="demo-page">
-  <main class="page-shell">
-    <section class="demo-hero">
-      <a class="demo-back" href="index.html">Back to overview</a>
-      <h1 class="demo-title">Monte Carlo simulation of the XY model</h1>
-      <p class="demo-summary">A continuous-spin lattice model with topological defects. The panel on the right keeps the simulation controls consistent with the rest of the demo collection.</p>
-    </section>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#physics">Featured</a><span aria-hidden="true">/</span><a href="../../featured/spin_model_demo/index.html">Monte Carlo Spin Models</a><span aria-hidden="true">/</span><span aria-current="page">XY Model</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+  </header>
 
-    <section class="demo-layout">
-      <section class="canvas-card">
-        <div class="canvas-card__frame">
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="index.html">Monte Carlo Spin Models</a></p>
+      <h1>XY Model</h1>
+      <p class="lab-lede">Planar spins on a 100&thinsp;×&thinsp;100 lattice. Vortex–antivortex pairs stay bound below the Kosterlitz–Thouless temperature and unbind above it.</p>
+      <ul class="lab-tags"><li>Continuous spins</li><li>Topological defects</li><li>BKT transition</li><li>Cluster updates</li></ul>
+    </header>
+    <div class="lab-grid">
+      <section class="lab-stage" aria-label="Simulation">
+        <div class="lab-viewport lab-viewport--square">
           <canvas id="model" width="399" height="399"></canvas>
+        </div>
+        <div class="lab-caption">
+          <span>Hue encodes the spin angle \(\theta\)</span>
+          <span class="lab-key"><i style="background:rgba(255,0,0,.5)"></i>Vortex</span>
+          <span class="lab-key"><i style="background:rgba(0,0,0,.5)"></i>Antivortex</span>
         </div>
       </section>
 
-      <aside class="control-card">
-        <div class="control-group">
-          <h2 class="section-title">Actions</h2>
-          <div class="button-row">
+      <aside class="lab-panel" aria-label="Controls">
+        <section class="lab-group">
+          <h2>Run</h2>
+          <div class="lab-buttons">
             <button id="start" type="button" class="is-primary">Start</button>
             <button id="stop" type="button">Stop</button>
             <button id="step" type="button">Step</button>
           </div>
-        </div>
-
-        <div class="control-group">
-          <h2 class="section-title">Controls</h2>
-          <div class="field-stack">
-            <label>
-              <span class="field-label">Update algorithm</span>
-              <select id="algorithm" class="select-input">
+        </section>
+        <section class="lab-group">
+          <h2>Parameters</h2>
+          <div class="lab-fields">
+            <div class="lab-field">
+              <label for="temperature">Temperature <span class="lab-val">T = <span id="temperature_value">0.50</span></span></label>
+              <input id="temperature" type="range" min="0.1" max="1.5" step="0.01" value="0.5">
+              <p class="lab-hint">\(T_{\mathrm{KT}} \approx 0.89\).</p>
+            </div>
+            <div class="lab-field">
+              <label for="algorithm">Update algorithm</label>
+              <select id="algorithm">
                 <option value="0">Heat-bath method</option>
-                <option value="1">Swendsen-Wang algorithm</option>
+                <option value="1">Swendsen–Wang algorithm</option>
                 <option value="2">Wolff algorithm</option>
               </select>
-            </label>
-            <label>
-              <span class="field-label">Color palette</span>
-              <select id="color" class="select-input">
+            </div>
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Display</h2>
+          <div class="lab-fields">
+            <div class="lab-field">
+              <label for="color">Colour map</label>
+              <select id="color">
                 <option value="0">Rainbow</option>
                 <option value="1">Blue gradation</option>
                 <option value="2">Three colors</option>
               </select>
-            </label>
-            <label>
-              <span class="field-label">Temperature: <span class="inline-value">T = <span id="temperature_value">0.50</span></span></span>
-              <input id="temperature" type="range" class="range-input" min="0.1" max="1.5" step="0.01" value="0.5" />
-            </label>
+            </div>
+            <div class="lab-buttons">
+              <button id="show_vortex" type="button" class="is-active" aria-pressed="true">Vortices</button>
+              <button id="rotate_color" type="button" aria-pressed="false">Rotate colours</button>
+            </div>
           </div>
-        </div>
-
-        <div class="control-group">
-          <h2 class="section-title">Display</h2>
-          <div class="toggle-grid">
-            <button id="show_vortex" type="button" class="toggle-button is-active" aria-pressed="true">Show vortices</button>
-            <button id="rotate_color" type="button" class="toggle-button" aria-pressed="false">Color animation</button>
-          </div>
-        </div>
-
-        <div class="info-block">
-          <h2>Explanation</h2>
-          <p>Each cell represents a planar spin. The color encodes its orientation, so smooth regions and sudden angular twists can be recognized at a glance.</p>
-          <p>The simulation uses periodic boundary conditions on a (100 x 100) lattice with zero field. Use the slider to change temperature, switch between update algorithms, and inspect how vortices appear and annihilate.</p>
-          <p>The color animation only rotates the color map; it does not rotate the spins themselves. This makes long-lived vortices and the different relaxation speeds of local and cluster updates easier to compare.</p>
-        </div>
+        </section>
       </aside>
-    </section>
+    </div>
+
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>The model</h2>
+      <p>Each site carries a unit vector in the plane, described by an angle \(\theta_i\):</p>
+      <p>\[ H = -J \sum_{\langle i,j \rangle} \cos(\theta_i - \theta_j), \qquad J = k_B = 1. \]</p>
+      <p>By the Mermin–Wagner theorem the continuous symmetry cannot break at any \(T &gt; 0\) in two dimensions. Instead, below
+        \(T_{\mathrm{KT}} \approx 0.89\) the system has quasi-long-range order: correlations decay as a power law and vortices
+        exist only in tightly bound vortex–antivortex pairs. Above \(T_{\mathrm{KT}}\) the pairs unbind, free vortices proliferate and
+        correlations decay exponentially. This is the Berezinskii–Kosterlitz–Thouless transition.</p>
+      <h3>Reading the picture</h3>
+      <p>A plaquette is marked as a vortex when \(\theta\) winds by \(+2\pi\) around it, and as an antivortex for \(-2\pi\).
+        <em>Rotate colours</em> only cycles the colour map; the spins themselves do not move. It makes long-lived vortices, and the
+        different relaxation speeds of local and cluster updates, easier to see.</p>
+      </div>
+      <aside class="lab-aside">
+        <h3>At a glance</h3>
+        <dl class="lab-readout">
+          <dt>Lattice</dt><dd>100 × 100</dd>
+          <dt>Boundaries</dt><dd>periodic</dd>
+          <dt>Field</dt><dd>0</dd>
+          <dt>\(T_{\mathrm{KT}}\)</dt><dd>≈ 0.89</dd>
+        </dl>
+      </aside>
+    </article>
   </main>
 
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
+    <p>Simulation code adapted from <a href="https://github.com/smorita/MC_demo">MC_demo</a> by Satoshi Morita, used under the <a href="LICENSE">MIT License</a>.</p>
+  </footer>
+
+  <script src="../../js/lab.js?v=20261219a"></script>
   <script src="xy.js"></script>
 </body>
 </html>

@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Nagaoka & 15-Puzzle Demo - Little Fluctuating Cat _(:&#1079;&#12293;&#8736;)_~</title>
-  <link rel="shortcut icon" href="../../images/main.png">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nagaoka Ferromagnetism & the 15-Puzzle · Tensofermi</title>
+  <meta name="description" content="A single hole hopping through a lattice of spins is a sliding-tile puzzle. Play the classic puzzle, then switch to spin tiles and see why the hole prefers a ferromagnet.">
+  <link rel="icon" href="../../images/main.png">
   <script>
     (function () {
       try {
@@ -14,130 +15,122 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="../../css/styles.css?v=20261219d">
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219a">
   <style>
-    .feature-demo-page .page-content { max-width: 900px; }
-    .demo-shell { text-align: center; }
-    .demo-actions {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 10px;
-      margin-bottom: 18px;
-    }
-    .demo-actions select,
-    .demo-actions button {
-      min-height: 42px;
-      padding: 0 16px;
-      border: 1px solid rgba(18, 69, 127, 0.14);
-      border-radius: 999px;
-      background: rgba(255,255,255,0.92);
-      color: #172033;
-      font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
-      font-size: 0.94rem;
-      font-weight: 600;
-    }
-    .demo-actions button { cursor: pointer; }
-    #info {
-      margin: 0 auto 16px;
-      color: #556070;
-      font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
-      font-size: 0.95rem;
-    }
-    #board {
-      margin: 0 auto;
-      display: grid;
-      gap: 6px;
-      background: #112744;
-      padding: 6px;
-      width: fit-content;
-      border-radius: 18px;
-      box-shadow: 0 18px 40px rgba(15, 23, 42, 0.12);
-    }
+.puzzle-stage { min-height: 420px; }
+    #board { display: grid; gap: 6px; padding: 6px; width: fit-content; border-radius: 14px; background: #1a2b45; }
     .tile {
-      width: 70px;
-      height: 70px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 22px;
-      color: white;
-      user-select: none;
-      cursor: pointer;
-      border-radius: 10px;
-      font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
-      font-weight: 700;
+      width: 70px; height: 70px; display: flex; align-items: center; justify-content: center;
+      border-radius: 9px; color: #fff; font: 700 24px/1 var(--sans); user-select: none; cursor: pointer;
+      box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18);
     }
+    .tile:hover { filter: brightness(1.08); }
     .up { background: #3f7edb; }
     .down { background: #d6497a; }
-    .hole { background: #d5dbe4; color: transparent; cursor: default; }
-    .number { background: #2f8f5b; }
-    .demo-note {
-      margin-top: 16px;
-      color: var(--muted);
-      font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
-      font-size: 0.92rem;
-    }
-    html[data-theme="dark"] .demo-actions select,
-    html[data-theme="dark"] .demo-actions button {
-      background: rgba(24, 39, 66, 0.9);
-      border-color: rgba(148, 179, 224, 0.24);
-      color: #e3ebf6;
-    }
-    html[data-theme="dark"] #info {
-      color: var(--muted);
-    }
-    html[data-theme="dark"] .hole {
-      background: #1d2d47;
-    }
+    .number { background: #2f6fb3; font-size: 22px; }
+    .hole { background: #0d1726; box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5); cursor: default; color: transparent; }
+    .hole:hover { filter: none; }
+    @media (max-width: 420px) { .tile { width: 58px; height: 58px; } }
   </style>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.css"
+    integrity="sha384-zB1R0rpPzHqg7Kpt0Aljp8JPLqbXI3bhnPWROx27a9N0Ll6ZP/+DiW/UqRcLbRjq" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.js"
+    integrity="sha384-y23I5Q6l+B6vatafAwxRu/0oK/79VlbSz7Q9aiSZUvyWYIYsd+qj+o24G5ZU2zJz" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/contrib/auto-render.min.js"
+    integrity="sha384-kWPLUVMOks5AQFrykwIup5lo0m3iMkkHrD0uJ4H5cjeGihAutqP0yW0J6dpFiVkI" crossorigin="anonymous"
+    onload="renderMathInElement(document.body);"></script>
 </head>
-<body class="site-page feature-demo-page">
-  <header class="hero header-bg" style="background-image: url('../../images/header-bg2.webp');">
-    <script>var page_index = 2;</script>
-    <script defer src="../../js/script.js?v=20261219c"></script>
-    <button class="carousel-button btn-left" id="prev-btn" aria-label="Previous image">&#10094;</button>
-    <button class="carousel-button btn-right" id="next-btn" aria-label="Next image">&#10095;</button>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#physics">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Nagaoka Ferromagnetism &amp; the 15&#8209;Puzzle</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
   </header>
-  <nav class="navbar">
-    <ul class="nav-list">
-      <li class="logo"><img src="../../images/main_full.jpg" alt="Logo" /><span>Tensofermi</span></li>
-      <li class="nav-links">
-        <a class="nav_item" href="../../index.html">Home</a>
-        <a class="nav_item" href="../../notes.html">Notes</a>
-        <a class="nav_item" href="../../featured.html">Featured</a>
-        <a class="nav_item" href="../../contact.html">Contact</a>
-      </li>
-      <li class="nav-actions">
-        <button class="theme-toggle" type="button" aria-label="切换至夜间模式" title="切换至夜间模式" aria-pressed="false">
-          <svg class="theme-icon icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"></circle><path d="M12 2.4v2.2M12 19.4v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.4 12h2.2M19.4 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"></path></svg>
-          <svg class="theme-icon icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 14.6A8.5 8.5 0 0 1 9.4 3.6a8.5 8.5 0 1 0 11 11Z"></path></svg>
-        </button>
-      </li>
-    </ul>
-  </nav>
-  <main class="page-content">
-    <section class="content-panel demo-shell">
-      <h2>Nagaoka / 15-Puzzle Demo</h2>
-      <div class="demo-actions">
-        <select id="modeSelect" onchange="reset()">
-          <option value="puzzle2">2 x 2 Puzzle</option>
-          <option value="puzzle4">4 x 4 Puzzle</option>
-          <option value="nagaoka2">2 x 2 Nagaoka</option>
-          <option value="nagaoka4" selected>4 x 4 Nagaoka</option>
-        </select>
-        <button type="button" onclick="reset()">Reset</button>
-        <button id="polarBtn" type="button" onclick="polarize()">Full Polarization</button>
-        <button id="randBtn" type="button" onclick="randomizeSpins()">Random Spins</button>
+
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="../../featured.html#physics">Physics Simulations</a></p>
+      <h1>Nagaoka Ferromagnetism &amp; the 15&#8209;Puzzle</h1>
+      <p class="lab-lede">A single hole hopping through a lattice of spins is a sliding-tile puzzle. Play the classic puzzle, then switch to spin tiles and see why the hole prefers a ferromagnet.</p>
+      <ul class="lab-tags"><li>Hubbard model</li><li>Nagaoka theorem</li><li>Permutation parity</li><li>Interactive</li></ul>
+    </header>
+    <div class="lab-grid">
+      <section class="lab-stage" aria-label="Puzzle">
+        <div class="lab-viewport puzzle-stage">
+          <div id="board"></div>
+        </div>
+        <div class="lab-caption">
+          <span class="lab-key"><i style="background:#3f7edb"></i>Spin up ↑</span>
+          <span class="lab-key"><i style="background:#d6497a"></i>Spin down ↓</span>
+          <span>Click a tile next to the hole to slide it</span>
+        </div>
+      </section>
+
+      <aside class="lab-panel" aria-label="Controls">
+        <section class="lab-group">
+          <h2>Board</h2>
+          <div class="lab-fields">
+            <div class="lab-field">
+              <label for="modeSelect">Mode</label>
+              <select id="modeSelect" onchange="reset()">
+                <option value="puzzle2">Numbered tiles, 2 × 2</option>
+                <option value="puzzle4">Numbered tiles, 4 × 4</option>
+                <option value="nagaoka2">Spin tiles, 2 × 2</option>
+                <option value="nagaoka4" selected>Spin tiles, 4 × 4</option>
+              </select>
+            </div>
+            <div class="lab-buttons">
+              <button type="button" class="is-primary" onclick="reset()">Shuffle</button>
+              <button id="polarBtn" type="button" onclick="polarize()">All up</button>
+              <button id="randBtn" type="button" onclick="randomizeSpins()">Random spins</button>
+            </div>
+          </div>
+        </section>
+        <section class="lab-group">
+          <h2>Counters</h2>
+          <dl class="lab-readout">
+            <dt>Moves</dt><dd id="moves">0</dd>
+            <dt>Antiparallel bonds</dt><dd id="mix">-</dd>
+          </dl>
+        </section>
+      </aside>
+    </div>
+
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>The physics</h2>
+      <p>In the Hubbard model with infinitely strong on-site repulsion, no site can hold two electrons. At half filling every site
+        holds exactly one spin and nothing can move. Remove one electron and the resulting <em>hole</em> can hop: each hop slides a
+        neighbouring spin into the empty site, exactly like a tile in the 15-puzzle.</p>
+      <p><strong>Nagaoka's theorem</strong> (1966) states that the ground state with a single hole is then a fully polarised
+        ferromagnet. The reason is kinetic: the hole lowers its energy by moving coherently around closed loops, and it can do so
+        without disturbing anything only when all the spins it carries around are aligned. Any antiparallel bond leaves a trace of
+        the hole's path behind, which spoils the interference.</p>
+      <h3>Where the puzzle comes in</h3>
+      <p>The theorem also needs a connectivity condition: moving the hole must be able to connect every spin arrangement. With
+        numbered tiles this fails. Sam Loyd's famous "14–15" position cannot be solved, because sliding tiles only ever produces even
+        permutations. With spins, tiles of the same colour are interchangeable, the parity obstruction disappears, and on the
+        4 × 4 board every arrangement can be reached.</p>
+      <p>The <em>antiparallel bonds</em> counter shows how many neighbouring tile pairs point in opposite directions. It is zero in
+        the fully polarised state.</p>
       </div>
-      <div id="info">Moves: <span id="moves">0</span> | Mixed bonds: <span id="mix">-</span></div>
-      <div id="board"></div>
-      <p class="demo-note">Switch between the classic sliding puzzle and the spin-labeled Nagaoka variant.</p>
-    </section>
+      <aside class="lab-aside">
+        <h3>Modes</h3>
+        <ul>
+          <li><strong>Numbered tiles</strong>: the classic puzzle</li>
+          <li><strong>Spin tiles</strong>: ↑/↓ electrons around one hole</li>
+          <li><strong>All up</strong>: set every spin parallel</li>
+          <li><strong>Random spins</strong>: reassign ↑/↓ at random</li>
+        </ul>
+      </aside>
+    </article>
   </main>
-  <footer class="site-footer">
-    <p>&copy; 2024 Little Fluctuating Cat _(:&#1079;&#12293;&#8736;)_~. All rights reserved.</p>
+
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
   </footer>
+
+  <script src="../../js/lab.js?v=20261219a"></script>
 <script>
 let size = 4;
 let mode = "nagaoka4";

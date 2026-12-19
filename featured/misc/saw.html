@@ -1,107 +1,149 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>SA Levy Flight (1D) + PERM-like Enrichment - Demo - Little Fluctuating Cat _(:з」∠)_~</title>
-  <style>
-    :root{--bg:#0b0f14;--panel:#121a24;--text:#e6eef8;--muted:#9fb3c8;--line:#233244;--accent:#64b5ff;--warn:#ffcf5c;--bad:#ff6b6b;}
-    html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;}
-    .wrap{max-width:1100px;margin:0 auto;padding:16px;display:grid;grid-template-columns:360px 1fr;gap:14px;}
-    .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.25);}
-    .card h2{margin:0;padding:12px 14px;border-bottom:1px solid var(--line);font-size:14px;letter-spacing:.2px;color:var(--muted);font-weight:600;}
-    .card .body{padding:12px 14px;}
-    label{display:block;margin:10px 0 6px;color:var(--muted);}
-    input[type="range"], input[type="number"]{width:100%;}
-    .row{display:flex;gap:10px;align-items:center;}
-    .row > *{flex:1;}
-    .btns{display:flex;gap:10px;margin-top:12px;}
-    button{cursor:pointer;border:1px solid var(--line);background:#0f1721;color:var(--text);padding:10px 12px;border-radius:12px;font-weight:600;}
-    button.primary{border-color:#2a4a66;background:#0b2234;}
-    button:disabled{opacity:.45;cursor:not-allowed;}
-    .kv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;}
-    .k{color:var(--muted);} .v{font-variant-numeric:tabular-nums;}
-    canvas{display:block;width:100%;height:640px;border-radius:14px;}
-    .legend{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;color:var(--muted);font-size:12px;}
-    .dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:middle;}
-    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;}
-    .hint{color:var(--muted);font-size:12px;margin-top:10px;}
-    a{color:var(--accent);text-decoration:none;} a:hover{text-decoration:underline;}
-  </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Self-Avoiding Lévy Flights · Tensofermi</title>
+  <meta name="description" content="A one-dimensional walk with power-law jump lengths that may never land on the same site twice, sampled as a branching population with PERM-style pruning and cloning.">
+  <link rel="icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219a">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.css"
+    integrity="sha384-zB1R0rpPzHqg7Kpt0Aljp8JPLqbXI3bhnPWROx27a9N0Ll6ZP/+DiW/UqRcLbRjq" crossorigin="anonymous">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/katex.min.js"
+    integrity="sha384-y23I5Q6l+B6vatafAwxRu/0oK/79VlbSz7Q9aiSZUvyWYIYsd+qj+o24G5ZU2zJz" crossorigin="anonymous"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.11.1/dist/contrib/auto-render.min.js"
+    integrity="sha384-kWPLUVMOks5AQFrykwIup5lo0m3iMkkHrD0uJ4H5cjeGihAutqP0yW0J6dpFiVkI" crossorigin="anonymous"
+    onload="renderMathInElement(document.body);"></script>
 </head>
-<body>
-  <div class="wrap">
-    <div class="card">
-      <h2>Controls</h2>
-      <div class="body">
-        <label>σ (tail exponent)</label>
-        <div class="row">
-          <input id="sigma" type="range" min="0.3" max="3.0" step="0.05" value="1.5" />
-          <div class="mono" style="width:64px;text-align:right" id="sigmaVal">1.50</div>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#physics">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Self-Avoiding Lévy Flights</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+  </header>
+
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="../../featured.html#physics">Physics Simulations</a></p>
+      <h1>Self-Avoiding Lévy Flights</h1>
+      <p class="lab-lede">A one-dimensional walk with power-law jump lengths that may never land on the same site twice, sampled as a branching population with PERM-style pruning and cloning.</p>
+      <ul class="lab-tags"><li>Lévy flights</li><li>Self-avoiding walks</li><li>PERM</li><li>Sequential Monte Carlo</li></ul>
+    </header>
+    <div class="lab-grid">
+      <section class="lab-stage" aria-label="Simulation">
+        <div class="lab-viewport lab-viewport--wide">
+          <canvas id="cv" width="1400" height="640"></canvas>
         </div>
+        <div class="lab-caption">
+          <span class="lab-key"><i style="background:#a9b4c2"></i>Earlier tours</span>
+          <span class="lab-key"><i style="background:#64b5ff"></i>Active chains</span>
+          <span class="lab-key"><i style="background:#ffcf5c"></i>Cloned</span>
+          <span class="lab-key"><i style="background:#ff6b6b"></i>Pruned</span>
+          <span>Horizontal: position \(x\) · vertical: step \(n\)</span>
+        </div>
+      </section>
 
-        <label>N_max (steps per tour)</label>
-        <input id="nmax" type="number" min="20" max="1000" step="10" value="250" />
-
-        <label>r_max (truncation)</label>
-        <input id="rmax" type="number" min="100" max="200000" step="100" value="30000" />
-
-        <div class="row">
-          <div>
-            <label>c_low (prune threshold)</label>
-            <input id="clow" type="number" min="0.05" max="2.0" step="0.05" value="0.5" />
+      <aside class="lab-panel" aria-label="Controls">
+        <section class="lab-group">
+          <h2>Run</h2>
+          <div class="lab-buttons">
+            <button id="start" type="button" class="is-primary">Start</button>
+            <button id="pause" type="button">Pause</button>
+            <button id="reset" type="button">Reset</button>
           </div>
-          <div>
-            <label>c_high (clone threshold)</label>
-            <input id="chigh" type="number" min="0.5" max="10" step="0.1" value="2.0" />
+        </section>
+        <section class="lab-group">
+          <h2>Parameters</h2>
+          <div class="lab-fields">
+            <div class="lab-field">
+              <label for="sigma">Tail exponent <span class="lab-val">σ = <span id="sigmaVal">1.50</span></span></label>
+              <input id="sigma" type="range" min="0.3" max="3.0" step="0.05" value="1.5">
+            </div>
+            <div class="lab-row2">
+              <div class="lab-field">
+                <label for="nmax">Steps per tour</label>
+                <input id="nmax" type="number" min="20" max="1000" step="10" value="250">
+              </div>
+              <div class="lab-field">
+                <label for="rmax">Max jump</label>
+                <input id="rmax" type="number" min="100" max="200000" step="100" value="30000">
+              </div>
+            </div>
+            <div class="lab-row2">
+              <div class="lab-field">
+                <label for="clow">Prune below</label>
+                <input id="clow" type="number" min="0.05" max="2.0" step="0.05" value="0.5">
+              </div>
+              <div class="lab-field">
+                <label for="chigh">Clone above</label>
+                <input id="chigh" type="number" min="0.5" max="10" step="0.1" value="2.0">
+              </div>
+            </div>
+            <div class="lab-field">
+              <label for="speed">Speed <span class="lab-val" id="speedVal">20 tours/s</span></label>
+              <input id="speed" type="range" min="1" max="120" step="1" value="20">
+            </div>
           </div>
-        </div>
-
-        <label>tours per second (speed)</label>
-        <input id="speed" type="range" min="1" max="120" step="1" value="20" />
-        <div class="mono" id="speedVal" style="text-align:right;color:var(--muted)">20 tours/s</div>
-
-        <div class="btns">
-          <button id="start" class="primary">Start</button>
-          <button id="pause">Pause</button>
-          <button id="reset">Reset</button>
-        </div>
-
-        <div class="hint">
-          This visualizes <span class="mono">one tour at a time</span> as a branching population (PERM-like prune/clone). The statistics panel aggregates over tours.
-          
-          <div style="margin-top:8px">Note: in the provided Python, weights <span class="mono">w</span> stay ~1 (no Rosenbluth bias), so prune/clone rarely triggers. This demo keeps the same behavior, but you can force more pruning/cloning by setting <span class="mono">c_low</span> close to 1 and <span class="mono">c_high</span> close to 1.</div>
-        </div>
-      </div>
+        </section>
+        <section class="lab-group">
+          <h2>Statistics</h2>
+          <dl class="lab-readout">
+            <dt>Tours completed</dt><dd id="toursDone">0</dd>
+            <dt>Current step \(n\)</dt><dd id="stepNow">0</dd>
+            <dt>Active chains</dt><dd id="chainsNow">1</dd>
+            <dt>\(p_n\) (proxy)</dt><dd id="pnNow">—</dd>
+            <dt>\(\langle \log R_n \rangle\)</dt><dd id="logRNow">—</dd>
+            <dt>\(R_{\mathrm{geom}}\)</dt><dd id="RgeomNow">—</dd>
+          </dl>
+        </section>
+      </aside>
     </div>
 
-    <div class="card">
-      <h2>Visualization + Live Stats</h2>
-      <div class="body">
-        <canvas id="cv" width="1400" height="640"></canvas>
-        <div class="legend">
-          <span><span class="dot" style="background:#a9b4c2"></span>history (faded)</span>
-          <span><span class="dot" style="background:#64b5ff"></span>active chains</span>
-          <span><span class="dot" style="background:#ffcf5c"></span>cloned</span>
-          <span><span class="dot" style="background:#ff6b6b"></span>pruned</span>
-        </div>
-
-        <div class="kv">
-          <div class="k">Tours completed</div><div class="v mono" id="toursDone">0</div>
-          <div class="k">Current step n</div><div class="v mono" id="stepNow">0</div>
-          <div class="k">Active chains</div><div class="v mono" id="chainsNow">1</div>
-          <div class="k">p_n (proxy)</div><div class="v mono" id="pnNow">—</div>
-          <div class="k">⟨log R_n⟩</div><div class="v mono" id="logRNow">—</div>
-          <div class="k">R_geom</div><div class="v mono" id="RgeomNow">—</div>
-        </div>
-
-        <div class="hint" style="margin-top:12px">
-          Scaling reminders (asymptotic): if <span class="mono">R_geom(n) ~ n^ν</span>, then <span class="mono">ν ≈ d⟨log R⟩/d log n</span>. If <span class="mono">p_n ~ μ^n n^{γ-1}</span>, then <span class="mono">A_n=log(p_n/p_{n-1}) ≈ log μ + (γ-1)/n</span>.
-        </div>
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>The model</h2>
+      <p>The walker lives on the integers. At each step it jumps a distance \(r\) to the left or right, with a heavy-tailed
+        distribution truncated at \(r_{\max}\):</p>
+      <p>\[ q(r) \propto r^{-\sigma} - (r+1)^{-\sigma}, \qquad 1 \le r \le r_{\max}, \]</p>
+      <p>so that the probability of a jump longer than \(r\) falls off as \(r^{-\sigma}\). The walk is <em>self-avoiding</em>: a jump
+        that lands on a site already visited is not allowed. Small \(\sigma\) means frequent long jumps and a walk that spreads
+        quickly; large \(\sigma\) approaches an ordinary nearest-neighbour walk.</p>
+      <h3>Sampling</h3>
+      <p>One <em>tour</em> grows a population of chains step by step. A chain whose weight rises above the clone threshold is copied,
+        and one whose weight falls below the prune threshold is removed at random, in the spirit of PERM (pruned-enriched Rosenbluth
+        method). The statistics panel averages over all completed tours.</p>
+      <p>In this version the chain weights stay close to 1 (there is no Rosenbluth bias), so pruning and cloning rarely trigger with
+        the default thresholds. Setting both thresholds close to 1 makes them happen often.</p>
+      <h3>Reading off exponents</h3>
+      <p>If \(R_{\mathrm{geom}}(n) \sim n^{\nu}\), then \(\nu \approx d\langle \log R \rangle / d\log n\). If the number of walks grows as
+        \(p_n \sim \mu^n n^{\gamma-1}\), then \(A_n = \log(p_n/p_{n-1}) \approx \log\mu + (\gamma-1)/n\).</p>
       </div>
-    </div>
-  </div>
+      <aside class="lab-aside">
+        <h3>Parameters</h3>
+        <ul>
+          <li><strong>σ</strong>: tail exponent of the jump distribution</li>
+          <li><strong>Steps per tour</strong>: \(N_{\max}\)</li>
+          <li><strong>Max jump</strong>: truncation \(r_{\max}\)</li>
+          <li><strong>Prune / clone</strong>: thresholds \(c_{\mathrm{low}}\), \(c_{\mathrm{high}}\)</li>
+        </ul>
+      </aside>
+    </article>
+  </main>
 
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
+  </footer>
+
+  <script src="../../js/lab.js?v=20261219a"></script>
 <script>
 (() => {
   // ---------------------------
