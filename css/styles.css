@@ -648,6 +648,36 @@ html.theme-transitioning .visitor-stats {
     }
 }
 
+/* ---------- Section heading icons (Notes, Featured) ---------- */
+.icon-sprite {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+}
+
+.section-icon {
+    width: 1.15em;
+    height: 1.15em;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    color: #1176ba;
+}
+
+html[data-theme="dark"] .section-icon {
+    color: #8ab8f8;
+}
+
+.content-panel > h2:has(> .section-icon) {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
 /* ---------- Featured page ---------- */
 .featured-page {
     --fx-accent: #1176ba;
@@ -663,46 +693,10 @@ html[data-theme="dark"] .featured-page {
     --fx-chip: rgba(138, 184, 248, 0.12);
 }
 
-.featured-page .content-panel {
-    scroll-margin-top: calc(var(--nav-height) + 16px);
-}
-
-.fx-intro p,
-.fx-lead {
-    color: var(--muted);
-    font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
-}
-
 .fx-lead {
     margin: -8px 0 18px;
-}
-
-.fx-sprite {
-    position: absolute;
-    width: 0;
-    height: 0;
-    overflow: hidden;
-}
-
-.fx-icon {
-    width: 1.15em;
-    height: 1.15em;
-    flex: none;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.8;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-
-.featured-page .content-panel > h2 {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-
-.featured-page .content-panel > h2 .fx-icon {
-    color: var(--fx-accent);
+    color: var(--muted);
+    font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
 }
 
 .fx-sub {
@@ -721,41 +715,6 @@ html[data-theme="dark"] .featured-page {
 .fx-sub span {
     color: var(--muted);
     font-weight: 400;
-}
-
-.fx-cats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 18px;
-}
-
-.fx-cats a {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 40px;
-    padding: 0 14px;
-    border-radius: 999px;
-    background: var(--fx-chip);
-    color: var(--link);
-    font-family: "Segoe UI", "PingFang SC", "Noto Sans SC", sans-serif;
-    font-weight: 600;
-}
-
-.fx-cats a span {
-    color: var(--muted);
-    font-weight: 400;
-    font-size: 0.85em;
-}
-
-.fx-cats a:hover {
-    background: var(--fx-accent);
-    color: #ffffff;
-}
-
-.fx-cats a:hover span {
-    color: inherit;
 }
 
 .fx-grid {
