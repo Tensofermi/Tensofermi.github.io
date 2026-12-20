@@ -1,26 +1,96 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f5f7fb" />
-    <meta name="description" content="Orchestrate the turns and context of several agents, and see the messages each call read." />
-    <title>Trajectory Lab · Mulit</title>
+    <meta name="description" content="Orchestrate several model calls: who speaks, in what order, what each call can read, and the exact request every call sent." />
     <link rel="icon" type="image/svg+xml" href="/featured/tools/chat/chat-mark.svg" />
+    <title>Trajectory Lab · Mulit</title>
     <link rel="stylesheet" href="/css/lab-bar.css?v=20261220a">
-    <link rel="stylesheet" href="/featured/trajectory-lab/lab-shell.css?v=20261220a" />
-    <script src="/featured/trajectory-lab/lab-shell.js?v=20261220a" defer></script>
-    <script type="module" crossorigin src="/featured/tools/chat/assets/mulit-DJGaHR4d.js"></script>
-    <link rel="modulepreload" crossorigin href="/featured/tools/chat/assets/storage-CJktLyhD.js">
-    <link rel="modulepreload" crossorigin href="/featured/tools/chat/assets/markdown-BEh1rWxC.js">
-    <link rel="modulepreload" crossorigin href="/featured/tools/chat/assets/react-RIt3ocn2.js">
-    <link rel="modulepreload" crossorigin href="/featured/tools/chat/assets/schema-Bgybxek5.js">
-    <link rel="modulepreload" crossorigin href="/featured/tools/chat/assets/styles-CB7r4IFv.js">
-    <link rel="stylesheet" crossorigin href="/featured/tools/chat/assets/styles-DOByNaon.css">
-    <link rel="stylesheet" crossorigin href="/featured/tools/chat/assets/mulit-DJEMJ9At.css">
+    <link rel="stylesheet" href="/featured/trajectory-lab/lab-shell.css?v=20261221a" />
+    <link rel="stylesheet" href="/featured/tools/chat/workbench.css?v=20261221a" />
+    <script src="/featured/trajectory-lab/lab-shell.js?v=20261221a" defer></script>
+    <script type="module" src="/featured/tools/mulit/mulit.mjs?v=20261221a"></script>
   </head>
-  <body class="lab-page lab-mulit">
+  <body class="lab-page wb-page wb-mulit">
     <header id="lab-masthead" class="lab-masthead" data-view="mulit"></header>
-    <div id="root"></div>
+    <main class="wb-page-main">
+      <div class="wb-head">
+        <div>
+          <h1>Multi-agent orchestration</h1>
+          <p>Decide who speaks, in what order, and what each call is allowed to read. Every call keeps the exact messages it sent, so you can check what an agent actually saw — or open it in Slate.</p>
+        </div>
+        <div class="wb-head-actions">
+          <label class="sr-only" for="orch-select">Orchestration</label>
+          <select id="orch-select" class="wb-orch-select"></select>
+          <button type="button" id="templates" class="btn secondary">New from template</button>
+          <details class="wb-menu">
+            <summary id="more-summary" class="btn secondary">More</summary>
+            <div class="wb-menu-body">
+              <button type="button" id="duplicate">Duplicate</button>
+              <button type="button" id="import">Import…</button>
+              <button type="button" id="export">Export orchestration</button>
+              <button type="button" id="delete" class="is-danger">Delete</button>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <div class="wb-cols">
+        <div id="editor" class="wb-editor">
+          <section class="wb-card" aria-labelledby="h-task">
+            <div class="wb-card-head"><h2 id="h-task">Orchestration</h2></div>
+            <label class="wb-field"><span>Name</span><input id="name" maxlength="80"></label>
+            <label class="wb-field"><span>Shared task</span><textarea id="task" rows="3" placeholder="What every agent sees first."></textarea></label>
+          </section>
+          <section class="wb-card" aria-labelledby="h-agents">
+            <div class="wb-card-head"><h2 id="h-agents">Agents</h2><button type="button" id="add-agent" class="btn secondary wb-small">Add agent</button></div>
+            <div id="agents" class="wb-agents"></div>
+          </section>
+          <section class="wb-card" aria-labelledby="h-vis">
+            <div class="wb-card-head"><h2 id="h-vis">Visibility <small>who reads whom</small></h2></div>
+            <p class="wb-faint">Rows read, columns write. Untick a box to hide one agent’s messages from another; the diagonal decides whether an agent sees its own earlier replies.</p>
+            <div id="matrix" class="wb-matrix-wrap"></div>
+          </section>
+          <section class="wb-card" aria-labelledby="h-sched">
+            <div class="wb-card-head"><h2 id="h-sched">Schedule</h2></div>
+            <div class="wb-row">
+              <label class="wb-field"><span>Order</span>
+                <select id="mode"><option value="cycle">Cycle through the agents</option><option value="steps">Custom steps</option></select></label>
+              <label class="wb-field" id="rounds-field"><span>Rounds</span><input id="rounds" type="number" min="1" max="20"></label>
+            </div>
+            <div id="steps-box">
+              <ol id="steps" class="wb-steps"></ol>
+              <button type="button" id="add-step" class="btn secondary wb-small" style="margin-top:8px">Add step</button>
+            </div>
+            <p id="flow" class="wb-flow"></p>
+          </section>
+        </div>
+
+        <section class="wb-card wb-run" aria-labelledby="h-run">
+          <div class="wb-card-head"><h2 id="h-run">Run</h2><button type="button" id="export-run" class="btn secondary wb-small">Export run as ATIF</button></div>
+          <div class="wb-run-bar">
+            <button type="button" id="run-all" class="btn primary">Run all</button>
+            <button type="button" id="run-next" class="btn secondary">Next step</button>
+            <button type="button" id="run-stop" class="btn secondary" hidden>Stop</button>
+            <button type="button" id="run-reset" class="btn secondary">Reset</button>
+            <span id="run-status" class="wb-faint"></span>
+          </div>
+          <p id="run-error" class="wb-error" hidden></p>
+          <div id="usage"></div>
+          <div id="calls" class="wb-calls" aria-live="polite"></div>
+        </section>
+      </div>
+    </main>
+
+    <dialog id="templates-dialog" class="wb-dialog wb-dialog-wide" aria-labelledby="templates-title">
+      <form method="dialog">
+        <h2 id="templates-title">New orchestration</h2>
+        <p class="wb-faint">Each template is a small, runnable pattern. Change anything after it is created.</p>
+        <div id="template-list" class="wb-templates"></div>
+        <div class="wb-dialog-actions"><button type="button" id="templates-close" class="btn secondary">Close</button></div>
+      </form>
+    </dialog>
   </body>
 </html>

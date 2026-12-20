@@ -11,8 +11,11 @@
     const base = new URL(".", document.currentScript.src);
     const toolLibrary = import(new URL("agent-tools.mjs?v=20261220a", base));
     window.slateTools = toolLibrary;
-    const live = "https://api.deepseek.com";
-    let key = "";
+    // Connections come from the site-wide store (/js/llm): any provider can drive Slate. Only the
+    // DeepSeek reference model is rebuilt token by token; every other connection is shown as API JSON.
+    const llm = import("/js/llm/connect.mjs?v=20261221a");
+    const CONN = "conn:";
+    let catalogueCache = [model];
     let worker;
     let sequence = 0;
     const pending = new Map();
@@ -91,8 +94,22 @@
             ...slateAtif.recoveredRuns(all)].sort((a, b) => b.created_at.localeCompare(a.created_at));
     }
 
+    async function catalogue() {
+        const { store, providerById } = await llm;
+        const connected = store.listProfiles().filter((p) => p.model).map((p) => ({
+            id: CONN + p.id, api_model: p.model, label: `${providerById(p.provider).label} · ${p.model}`,
+            provider: p.provider, provider_label: providerById(p.provider).label, configured: true, reconstruction: false,
+            context_window: null, thinking_control: "generic", format: `${providerById(p.provider).label} API`, connection: p.id,
+        }));
+        catalogueCache = [model, ...connected];
+        return { models: catalogueCache, default: model.id };
+    }
+
+    const modelFor = (id) => catalogueCache.find((item) => item.id === id) || model;
+
     function draft(body) {
         const { messages, tools, thinking, effort, max_tokens } = body;
+        const target = modelFor(body.model);
         if (!Array.isArray(messages) || !messages.length ||
             messages.some((item) => !item || !["system", "user", "assistant", "tool"].includes(item.role))) {
             throw new Error("messages must contain valid message roles.");
@@ -102,6 +119,19 @@
         }
         if (messages.some((item, index) => item.prefix && (index !== messages.length - 1 || item.role !== "assistant"))) {
             throw new Error("prefix=true is only allowed on the last assistant message.");
+        }
+        if (!target.reconstruction && messages.some((item) => item.prefix)) {
+            throw new Error("prefix=true is a DeepSeek feature; choose the DeepSeek reference model to use it.");
+        }
+        if (!target.reconstruction) {
+            const request = {
+                model: target.api_model,
+                messages: messages.map((item) => Object.fromEntries(Object.entries(item).filter(([field]) => !field.startsWith("_")))),
+                max_tokens,
+            };
+            if (thinking && effort) request.reasoning_effort = effort;
+            if (tools?.length) request.tools = tools;
+            return request;
         }
         const request = {
             model: model.api_model,
@@ -117,6 +147,11 @@
 
     async function preview(body) {
         const request = draft(body);
+        const target = modelFor(body.model);
+        if (!target.reconstruction) {
+            return { evidence: "api_json", count: null, counts: {}, context_window: null, next_position: null, next_char: null,
+                model_format: target.format, request_messages: request.messages, request_tools: request.tools || [], tokens: [], api_request: request };
+        }
         if (body.thinking && body.effort === "high" && !body.tools?.length &&
             body.messages.length === 2 && body.messages[1].content === "What is 17×23?") {
             sample ??= fetch(new URL("slate-sample.json", base)).then((response) =>
@@ -130,16 +165,77 @@
         return { ...await reference("preview", body), api_request: request };
     }
 
-    function requireConnection() {
-        if (key) return;
-        const dialog = document.getElementById("connection-dialog");
-        if (!dialog.open) dialog.showModal();
-        throw new Error("Enter a DeepSeek API key, then click Generate again.");
+    /** The reference model needs a DeepSeek connection; use the active one or any saved DeepSeek connection. */
+    async function referenceConnection() {
+        const { store, openConnectDialog, providerById } = await llm;
+        const usable = (p) => p && p.provider === "deepseek" && store.keyFor(p.id);
+        let profile = [store.activeProfile(), ...store.listProfiles()].find(usable);
+        if (!profile) {
+            const result = await openConnectDialog({ purpose: "The reference model is called through DeepSeek’s official API. Choose DeepSeek as the provider and enter a key." });
+            profile = result?.profile;
+            if (!usable(profile)) throw new Error("The reference model needs a DeepSeek connection with a key. Other providers appear in the model menu as API-only models.");
+        }
+        const base = (profile.baseUrl || providerById("deepseek").baseUrl).replace(/\/+$/, "").replace(/\/v1$/, "");
+        return { base, key: store.keyFor(profile.id) };
+    }
+
+    async function connectedClient(target) {
+        const { store, openConnectDialog } = await llm;
+        const profile = store.getProfile(target.connection);
+        let client = profile && store.clientFor(profile);
+        if (!client) {
+            const result = await openConnectDialog({ purpose: `Enter the key for ${target.label}.`, profileId: target.connection });
+            client = result?.client;
+        }
+        if (!client) throw new Error("No key for " + target.label + ".");
+        return client;
+    }
+
+    /** OpenAI-style wire messages (as edited in Slate) to the shared client's message shape. */
+    function clientMessages(messages) {
+        return messages.map((item) => {
+            const out = { role: item.role, content: typeof item.content === "string" ? item.content : JSON.stringify(item.content ?? "") };
+            if (item.tool_calls?.length) out.toolCalls = item.tool_calls.map((call) => ({ id: call.id, name: call.function?.name, arguments: call.function?.arguments ?? "{}" }));
+            if (item.tool_call_id) out.toolCallId = item.tool_call_id;
+            return out;
+        });
+    }
+
+    async function generateConnected(body, target, { stream, signal, emit, agent, started }) {
+        const input = await preview(body);
+        const client = await connectedClient(target);
+        const request = input.api_request;
+        if (stream) emit({ type: "start", input });
+        const reasoning = body.thinking && body.effort ? ({ max: "high" }[body.effort] || body.effort) : undefined;
+        const result = await client.chat({
+            messages: clientMessages(request.messages), maxTokens: request.max_tokens, reasoning,
+            tools: request.tools?.map((tool) => ({ name: tool.function?.name, description: tool.function?.description, parameters: tool.function?.parameters })),
+            stream,
+        }, {
+            signal,
+            onEvent: (event) => {
+                if (event.type === "text") emit({ type: "chunk", chunk: { choices: [{ delta: { content: event.delta } }] } });
+                else if (event.type === "reasoning") emit({ type: "chunk", chunk: { choices: [{ delta: { reasoning_content: event.delta } }] } });
+            },
+        });
+        const message = { role: "assistant", content: result.text, reasoning_content: result.reasoning || "" };
+        if (result.toolCalls.length) message.tool_calls = result.toolCalls.map((call) => ({ id: call.id, type: "function", function: { name: call.name, arguments: call.arguments } }));
+        const usage = result.usage ? { prompt_tokens: result.usage.input, completion_tokens: result.usage.output, total_tokens: result.usage.total,
+            ...(result.usage.cachedInput != null ? { prompt_cache_hit_tokens: result.usage.cachedInput } : {}) } : null;
+        const response = { model: result.model || target.api_model, choices: [{ index: 0, message, finish_reason: result.finish }], usage };
+        return save({
+            id: crypto.randomUUID(), type: "inference", created_at: new Date().toISOString(),
+            model: response.model, model_key: target.id, provider: target.provider, agent,
+            endpoint_url: result.request?.url, api_request: result.request?.body || request, input, response, generated: null,
+            input_with_local_origins: body.messages, usage, finish_reason: result.finish,
+            compaction_draft_id: body.compaction_draft_id, elapsed_ms: performance.now() - started,
+            evidence: `Browser connects to ${target.provider_label} directly; the reply is normalised to the OpenAI message shape`,
+        });
     }
 
     async function upstream(request, signal) {
-        requireConnection();
-        const endpoint = live + (request.messages.at(-1).prefix ? "/beta" : "") + "/chat/completions";
+        const { base, key } = await referenceConnection();
+        const endpoint = base + (request.messages.at(-1).prefix ? "/beta" : "") + "/chat/completions";
         const response = await fetch(endpoint, {
             method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
             body: JSON.stringify(request), signal,
@@ -201,9 +297,17 @@
     }
 
     async function generate(body, { stream = false, signal, emit = () => {}, agent = null } = {}) {
-        requireConnection();
         signal?.throwIfAborted();
         const started = performance.now();
+        const target = modelFor(body.model);
+        if (!target.reconstruction) {
+            const record = await generateConnected(body, target, { stream, signal, emit, agent, started });
+            if (body.compaction_draft_id) {
+                const comparison = await records("get", body.compaction_draft_id);
+                if (comparison?.type === "compaction_draft") await save({ ...comparison, submitted_call_id: record.id });
+            }
+            return record;
+        }
         const input = await preview(body);
         const request = { ...input.api_request, ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}) };
         const { response, endpoint } = await upstream(request, signal);
@@ -227,7 +331,6 @@
     }
 
     async function runAgent(body, signal, emit) {
-        requireConnection();
         const tools = await toolLibrary;
         const mode = body.tool_mode === "manual" ? "manual" : "automatic";
         const enabled = new Set((body.tools || []).map((tool) => tool?.function?.name).filter(Boolean));
@@ -305,7 +408,7 @@
         return save({
             id: crypto.randomUUID(), type: "compaction_draft", created_at: new Date().toISOString(),
             before: before.input, after, after_messages: body.after, after_tools: body.tools,
-            after_model: model.id, after_thinking: body.thinking, after_effort: body.effort,
+            after_model: modelFor(body.model).id, after_thinking: body.thinking, after_effort: body.effort,
         });
     }
 
@@ -318,7 +421,7 @@
                 }), options.signal);
             }
             if (route === "/api/agent") return streamResponse((emit) => runAgent(body, options.signal, emit), options.signal);
-            if (route === "/api/models") return Response.json({ models: [model], default: model.id });
+            if (route === "/api/models") return Response.json(await catalogue());
             if (route === "/api/preview") return Response.json(await preview(body));
             if (route === "/api/call") return Response.json(await generate(body));
             if (route === "/api/import-trajectory") return Response.json(await reference("import", body));
@@ -357,21 +460,17 @@
     };
 
     const connection = document.getElementById("connection");
-    const dialog = document.getElementById("connection-dialog");
-    const input = document.getElementById("deepseek-key");
-    connection.onclick = () => dialog.showModal();
-    document.getElementById("save-connection").onclick = () => {
-        key = input.value.trim();
-        input.value = "";
-        connection.textContent = key ? "API key entered" : "Connect DeepSeek";
-        connection.classList.toggle("online", Boolean(key));
-        dialog.close();
+    connection.onclick = async () => {
+        const { openConnectDialog } = await llm;
+        await openConnectDialog({ purpose: "Saved connections appear in Slate’s model menu. The DeepSeek reference model uses a DeepSeek connection." });
     };
-    document.getElementById("clear-connection").onclick = () => {
-        key = "";
-        input.value = "";
-        connection.textContent = "Connect DeepSeek";
-        connection.classList.remove("online");
-        dialog.close();
-    };
+    llm.then(({ store }) => {
+        const paint = () => {
+            const count = store.listProfiles().length;
+            connection.textContent = count ? `Connections · ${count}` : "Connect a model";
+            connection.classList.toggle("online", count > 0);
+        };
+        paint();
+        store.onChange(paint);
+    }).catch(() => { connection.textContent = "Connections unavailable"; });
 })();

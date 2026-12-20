@@ -7,14 +7,14 @@
   <link rel="stylesheet" href="slate.css?v=20261220a"><link rel="stylesheet" href="agent-tools.css"><link rel="stylesheet" href="/css/lab-bar.css?v=20261220a"><link rel="stylesheet" href="lab-shell.css?v=20261220a">
   <script src="lab-shell.js?v=20261220a" defer></script>
   <script src="slate-atif.js?v=20261220a" defer></script>
-  <script src="slate-runtime.js?v=20261220a" defer></script>
-  <script src="slate.js?v=20261220a" defer></script>
+  <script src="slate-runtime.js?v=20261221a" defer></script>
+  <script src="slate.js?v=20261221a" defer></script>
 </head>
 <body class="lab-page lab-slate">
   <header id="lab-masthead" class="lab-masthead" data-view="slate"></header>
   <header class="lab-command-bar">
     <label class="model-picker">Model <select id="model" aria-label="Choose the inference model"></select></label>
-    <div class="lab-command-actions"><button type="button" id="connection" class="connection">Connect DeepSeek</button><button id="new-session" class="icon" title="New slate" aria-label="New slate">＋</button></div>
+    <div class="lab-command-actions"><button type="button" id="connection" class="connection" title="Manage model connections">Connect a model</button><button id="new-session" class="icon" title="New slate" aria-label="New slate">＋</button></div>
   </header>
   <main class="stone-app">
     <div class="page-head"><div><h1>Context Slate</h1><p id="model-description">Observe the context here, select tokens, and edit the messages to submit.</p><a id="format-source" class="format-source" target="_blank" rel="noopener noreferrer" hidden>See this model’s public format source ↗</a></div><div class="head-actions"><button id="one-token" class="btn secondary">Predict 1 token</button><button id="agent-run" class="btn secondary">▶ Agent turn</button><button id="export-atif" class="btn secondary" type="button" title="Export becomes available after at least one agent call" disabled>Export ATIF</button><button id="generate" class="btn primary">▶ Generate</button><button id="stop" class="btn danger" disabled>Stop</button></div></div>
@@ -59,13 +59,5 @@
       <a class="btn secondary" href="trajectory.html">Open the Trajectory page</a>
       <button id="atif-export-download" type="button" class="btn primary">Download ATIF JSON</button>
     </div>
-  </dialog>
-  <dialog id="connection-dialog">
-    <form method="dialog"><button class="dialog-close" aria-label="Off">×</button></form>
-    <h2>Connect DeepSeek</h2>
-    <p class="microcopy">Rebuilding the slate works right away. When you generate, the browser sends the current messages and API key to the official DeepSeek endpoint. The key is kept only in this page’s memory.</p>
-    <label class="field-title" for="deepseek-key">DeepSeek API Key</label>
-    <input id="deepseek-key" class="editor api-key" type="password" autocomplete="off" spellcheck="false">
-    <div class="dialog-actions"><button id="clear-connection" type="button" class="btn secondary">Disconnect</button><button id="save-connection" type="button" class="btn primary">Use this key</button></div>
   </dialog>
 </body></html>

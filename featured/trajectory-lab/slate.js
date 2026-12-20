@@ -10,12 +10,12 @@ let agentExports = [];
 let imported=null, renderedTokenCount=0, selectedElement=null, editTarget=null, inputScope='draft';
 function currentModel(){return modelCatalog.find(m=>m.id===$('model').value);}
 function chooseModel(id){if(id&&modelCatalog.some(m=>m.id===id)){chatModelOption?.remove();chatModelOption=null;$('model').value=id;}const m=currentModel();if(!m)return;
-  $('context-limit').textContent=m.context_window.toLocaleString()+' limit';
+  $('context-limit').textContent=m.context_window?m.context_window.toLocaleString()+' limit':'window not published';
   $('model-description').textContent=m.reconstruction?`${m.format} · rebuilt locally with this model’s public format and tokenizer; API usage is kept separately as server-side evidence.`:`${m.format} · no verifiable format for this service’s model; only the actual API JSON and usage are recorded.`;
   $('format-source').hidden=!m.format_source;if(m.format_source)$('format-source').href=m.format_source;
   $('prefix-helper').hidden=m.provider!=='deepseek-official';$('generated-details').hidden=!m.reconstruction;
   $('one-token').textContent=m.provider==='deepseek-official'?'Predict 1 token':'Generate 1 token';
-  $('settings-note').textContent=m.thinking_control==='deepseek'?'Thinking and effort become the API’s thinking and reasoning_effort; the official V4.1 encoder also writes them into the prefix.':'Effort is sent as reasoning_effort; with thinking off, enable_thinking=false is sent.';
+  $('settings-note').textContent=m.thinking_control==='generic'?'With thinking on, effort is passed as this provider’s reasoning setting (reasoning_effort, or an Anthropic thinking budget); with thinking off, nothing is sent.':m.thinking_control==='deepseek'?'Thinking and effort become the API’s thinking and reasoning_effort; the official V4.1 encoder also writes them into the prefix.':'Effort is sent as reasoning_effort; with thinking off, enable_thinking=false is sent.';
   $('evidence-boundary').textContent=m.reconstruction?'Coloured tokens are rebuilt locally from this model’s public reference files; the API does not return the server’s actual per-token sequence. If the local count differs from API usage, do not treat this view as what the server received.':'This model route offers no verifiable per-token format; only the actual request JSON and API usage are shown.';
   localStorage.setItem('trajectory-model',m.id);pendingCompaction=null;preview=null;clearOutput();
 }
@@ -329,7 +329,7 @@ function renderRecord(record) {
   $('provider-count').textContent=record.usage?.prompt_tokens?.toLocaleString()||'not returned';
   const mismatch=record.input?.count!=null&&record.usage?.prompt_tokens!=null&&record.input.count!==record.usage.prompt_tokens;
   if(mismatch)$('evidence').textContent='Local reference · differs from API usage';
-  if(record.input?.count==null&&record.usage?.prompt_tokens!=null)$('context-percent').textContent=(100*record.usage.prompt_tokens/record.input.context_window).toFixed(3)+'% · API';
+  if(record.input?.count==null&&record.usage?.prompt_tokens!=null&&record.input?.context_window)$('context-percent').textContent=(100*record.usage.prompt_tokens/record.input.context_window).toFixed(3)+'% · API';
   const msg=record.response?.choices?.[0]?.message||{};
   $('reasoning-output').textContent=msg.reasoning_content||'—';$('message-output').textContent=msg.content||'—';
   const calls=msg.tool_calls||[];$('call-output').hidden=!calls.length;$('call-output').querySelector('pre').textContent=calls.length?formatted(calls):'';
@@ -595,7 +595,12 @@ async function openChatDraft() {
     sessionStorage.removeItem(browserTools.SLATE_HANDOFF_KEY);
     $('messages').value = formatted(draft.messages);
     setTools(Array.isArray(draft.tools) ? draft.tools : []);
-    if (draft.provider === 'deepseek' && draft.model === 'deepseek-flash') {
+    const connected = modelCatalog.find(m => !m.reconstruction && m.provider === draft.provider && m.api_model === draft.model);
+    if (connected) {
+      chooseModel(connected.id);
+      if (['low','high','max'].includes(draft.effort)) { $('thinking').value = 'true'; $('effort').value = draft.effort; }
+      await refreshDraft('draft','Opened ' + source + ' with ' + connected.label + '; edit the messages and generate again here.');
+    } else if (draft.provider === 'deepseek' && draft.model === 'deepseek-flash') {
       $('thinking').value = String(draft.effort !== 'none');
       $('effort').value = ['low','high','max'].includes(draft.effort) ? draft.effort : 'high';
       await refreshDraft('draft','Opened ' + source + '; you can keep inspecting or editing this slate.');
@@ -623,12 +628,20 @@ async function openChatDraft() {
   }
 }
 
+async function loadCatalog(){
+  const result=await slateFetch('/api/models').then(r=>r.json());modelCatalog=result.models||[];
+  const groups=[['Token-level reference',modelCatalog.filter(m=>m.reconstruction)],['Your connections · API JSON',modelCatalog.filter(m=>!m.reconstruction)]];
+  $('model').querySelectorAll('optgroup').forEach(g=>g.remove());
+  for(const [label,list] of groups){if(!list.length)continue;const optgroup=node('optgroup');optgroup.label=label;
+    for(const m of list){const option=node('option','',`${m.label}${m.reconstruction?' · official reference tokens':''}${m.listed===false?' · currently unavailable':''}`);option.value=m.id;option.disabled=!m.configured||m.listed===false;optgroup.append(option);}
+    $('model').append(optgroup);}
+  return result;
+}
+
 async function initialize(){
-  try{browserTools=await slateTools;const result=await slateFetch('/api/models').then(r=>r.json());modelCatalog=result.models||[];
-    const optgroup=node('optgroup');optgroup.label='DeepSeek';
-    for(const m of modelCatalog){const option=node('option','',`${m.label}${m.reconstruction?' · official reference tokens':' · API'}${m.listed===false?' · currently unavailable':''}`);option.value=m.id;option.disabled=!m.configured||m.listed===false;optgroup.append(option);}
-    $('model').append(optgroup);
+  try{browserTools=await slateTools;const result=await loadCatalog();
     chooseModel(localStorage.getItem('trajectory-model')||result.default);
+    addEventListener('llm-connections-change',async()=>{const keep=$('model').value;await loadCatalog();if(modelCatalog.some(m=>m.id===keep))$('model').value=keep;else{chooseModel(result.default);if(!busy)showPreview();}});
     $('model').addEventListener('change',()=>{chatModelOption?.remove();chatModelOption=null;setBusy(false);chooseModel();activeRecord=null;showPreview();});
   }catch(e){notice('Failed to load the model catalogue: '+e.message,'error');return;}
   $('sample-chat').onclick=()=>{sampleChat();showPreview();};$('sample-agent').onclick=()=>{sampleAgent();showPreview();};$('new-session').onclick=()=>{sampleChat();showPreview();};$('preview').onclick=showPreview;$('one-token').onclick=invokeOne;$('generate').onclick=invokeStream;$('agent-run').onclick=invokeAgent;$('stop').onclick=()=>controller?.abort();

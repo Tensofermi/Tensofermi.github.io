@@ -4,20 +4,86 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f5f7fb" />
-    <meta name="description" content="A quiet AI chat space. Bring your own API key; conversations stay in your browser." />
+    <meta name="description" content="Branching conversations with any model you connect: edit and regenerate into branches, see the whole tree, and export any path as ATIF or open it in Slate." />
     <link rel="icon" type="image/svg+xml" href="/featured/tools/chat/chat-mark.svg" />
     <title>Trajectory Lab · Chat</title>
     <link rel="stylesheet" href="/css/lab-bar.css?v=20261220a">
-    <link rel="stylesheet" href="/featured/trajectory-lab/lab-shell.css?v=20261220a" />
-    <script src="/featured/trajectory-lab/lab-shell.js?v=20261220a" defer></script>
-    <script type="module" crossorigin src="/featured/tools/chat/assets/chat-DSuTzXRx.js"></script>
-    <link rel="modulepreload" crossorigin href="/featured/tools/chat/assets/storage-CJktLyhD.js">
-    <link rel="modulepreload" crossorigin href="/featured/tools/chat/assets/markdown-BEh1rWxC.js">
-    <link rel="modulepreload" crossorigin href="/featured/tools/chat/assets/react-RIt3ocn2.js">
-    <link rel="modulepreload" crossorigin href="/featured/tools/chat/assets/schema-Bgybxek5.js">
-    <link rel="modulepreload" crossorigin href="/featured/tools/chat/assets/styles-CB7r4IFv.js">
-    <link rel="stylesheet" crossorigin href="/featured/tools/chat/assets/styles-DOByNaon.css">
-    <link rel="stylesheet" crossorigin href="/featured/tools/chat/assets/chat-Bh97WwMg.css">
+    <link rel="stylesheet" href="/featured/trajectory-lab/lab-shell.css?v=20261221a" />
+    <link rel="stylesheet" href="/featured/trajectory-lab/agent-tools.css?v=20261220a" />
+    <link rel="stylesheet" href="/featured/tools/chat/workbench.css?v=20261221a" />
+    <script src="/featured/trajectory-lab/lab-shell.js?v=20261221a" defer></script>
+    <script type="module" src="/featured/tools/chat/chat.mjs?v=20261221a"></script>
   </head>
-  <body class="lab-page lab-chat"><header id="lab-masthead" class="lab-masthead" data-view="chat"></header><div id="root"></div></body>
+  <body class="lab-page wb-page wb-chat">
+    <header id="lab-masthead" class="lab-masthead" data-view="chat"></header>
+    <div class="wb-app">
+      <aside class="wb-side" aria-label="Chats">
+        <button type="button" id="new-chat" class="btn primary wb-new">New chat</button>
+        <input id="search" class="wb-search" type="search" placeholder="Search chats" aria-label="Search chats">
+        <ol id="chat-list" class="wb-list"></ol>
+        <p id="list-empty" class="wb-faint wb-list-empty" hidden>No chats yet.</p>
+        <div class="wb-side-foot">
+          <button type="button" id="import" class="btn secondary">Import</button>
+          <button type="button" id="export-all" class="btn secondary">Export all</button>
+          <p class="wb-faint">Stored in this browser only.</p>
+        </div>
+      </aside>
+      <main class="wb-main">
+        <div class="wb-bar">
+          <button type="button" id="toggle-side" class="icon wb-only-narrow" aria-label="Show chats">☰</button>
+          <h1 id="chat-title" class="wb-title">New chat</h1>
+          <div class="wb-seg" role="tablist" aria-label="View">
+            <button type="button" role="tab" data-view="chat">Chat</button>
+            <button type="button" role="tab" data-view="tree">Tree</button>
+          </div>
+          <button type="button" id="model" class="wb-model" title="Change the model for this chat"></button>
+          <button type="button" id="settings" class="btn secondary">Settings</button>
+          <details id="more" class="wb-menu">
+            <summary class="btn secondary">More</summary>
+            <div class="wb-menu-body">
+              <button type="button" id="open-slate">Open this path in Slate</button>
+              <button type="button" id="export-atif">Export this path as ATIF</button>
+              <button type="button" id="export-chat">Export chat (JSON, all branches)</button>
+              <button type="button" id="rename">Rename</button>
+              <button type="button" id="delete" class="is-danger">Delete chat</button>
+            </div>
+          </details>
+        </div>
+        <div id="thread" class="wb-thread" aria-live="polite"></div>
+        <div id="tree" class="wb-tree" hidden></div>
+        <form id="composer" class="wb-composer">
+          <p id="branch-note" class="wb-branch-note" hidden></p>
+          <label class="sr-only" for="input">Message</label>
+          <textarea id="input" rows="1" placeholder="Message the model — Enter to send, Shift + Enter for a new line"></textarea>
+          <div class="wb-composer-bar">
+            <button type="button" id="tools" class="btn secondary wb-small">Tools · off</button>
+            <span class="wb-faint wb-composer-hint">Edits and regenerations become branches.</span>
+            <button type="button" id="stop" class="btn secondary" hidden>Stop</button>
+            <button type="submit" id="send" class="btn primary">Send</button>
+          </div>
+        </form>
+      </main>
+    </div>
+
+    <dialog id="settings-dialog" class="wb-dialog" aria-labelledby="settings-title">
+      <form id="settings-form">
+        <h2 id="settings-title">Chat settings</h2>
+        <label class="wb-field"><span>Connection</span><select id="set-connection"></select></label>
+        <label class="wb-field"><span>System prompt</span><textarea id="set-system" rows="4"></textarea></label>
+        <div class="wb-row">
+          <label class="wb-field"><span>Max output tokens</span><input id="set-max" type="number" min="1" max="1000000" step="1"></label>
+          <label class="wb-field"><span>Reasoning effort</span>
+            <select id="set-reasoning"><option value="default">Provider default</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+          <label class="wb-field"><span>Temperature</span><input id="set-temp" type="number" min="0" max="2" step="0.1" placeholder="default"></label>
+        </div>
+        <p class="wb-faint">Reasoning effort is sent only to providers that accept it (OpenAI-style <code>reasoning_effort</code>, Anthropic extended thinking). Leave temperature empty for reasoning models that reject it.</p>
+        <label class="wb-check"><input id="set-show-reasoning" type="checkbox"> Show the model’s reasoning when it returns one</label>
+        <label class="wb-check"><input id="set-default" type="checkbox"> Use these settings for new chats</label>
+        <div class="wb-dialog-actions">
+          <button type="button" id="settings-cancel" class="btn secondary">Cancel</button>
+          <button type="submit" class="btn primary">Save</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
 </html>
