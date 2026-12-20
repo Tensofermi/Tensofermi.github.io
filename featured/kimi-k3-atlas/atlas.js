@@ -29,22 +29,22 @@ const themes = {
 };
 
 const titles = {
-  text: '文本嵌入', vision: 'MoonViT-V2', embed: '多模态嵌入与块残差',
-  backbone: '93 层混合主干', attnres: 'Block AttnRes', kda: 'Kimi Delta Attention',
-  mla: 'Gated NoPE MLA', moe: 'Stable LatentMoE', dense: 'L00 稠密 MLP', output: 'LM Head'
+  text: 'Text embedding', vision: 'MoonViT-V2', embed: 'Multimodal embedding and block residual',
+  backbone: '93-layer hybrid trunk', attnres: 'Block AttnRes', kda: 'Kimi Delta Attention',
+  mla: 'Gated NoPE MLA', moe: 'Stable LatentMoE', dense: 'L00 dense MLP', output: 'LM Head'
 };
 
 const secondary = {
   text: '163,840 × 7,168',
-  vision: '27 层 · 14×14 · 2×2 合并',
-  embed: 'd = 7,168 · AttnRes 锚点 0',
+  vision: '27 layers · 14×14 · 2×2 merge',
+  embed: 'd = 7,168 · AttnRes anchor 0',
   backbone: 'L00–L92 · 69 KDA + 24 MLA',
-  attnres: '每 12 层归档 · 深度 Softmax 读出',
-  kda: '线性递推 · 96 × 128 × 128',
-  mla: 'NoPE · KV 潜维 512 + 64',
-  moe: '潜维 3,584 · 路由 16 / 896 + 共享 2',
-  dense: 'SiTU-GLU · 中间维 33,792',
-  output: '最终 AttnRes · 7,168 → 163,840'
+  attnres: 'Archived every 12 layers · depth softmax read-out',
+  kda: 'Linear recurrence · 96 × 128 × 128',
+  mla: 'NoPE · KV latent 512 + 64',
+  moe: 'Latent 3,584 · 16 / 896 routed + 2 shared',
+  dense: 'SiTU-GLU · intermediate 33,792',
+  output: 'Final AttnRes · 7,168 → 163,840'
 };
 
 const layerLabel = n => 'L' + String(n).padStart(2, '0');
@@ -82,14 +82,14 @@ function facts(key) {
 
 function groupExpandBar(childIds) {
   const allOpen = childIds.every(cid => state.open.has(cid));
-  return '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? '收起本块公式' : '展开本块全部公式') + '</button></div>';
+  return '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? 'Collapse this block’s formulas' : 'Expand every formula in this block') + '</button></div>';
 }
 
 const moduleOps = {
-  text: [['ids', '分词与整型 ID', '163,840 词表'], ['lookup', '词表查表', '独立非绑定 7,168 维']],
-  vision: [['vpatch', '14×14 图像分块', 'RGB → 1,024'], ['vit', 'MoonViT 块 × 27', '12 头 · 2D RoPE'], ['vmerge', 'PatchMergerMLPV2', '2×2 → 4096 → 7168']],
-  embed: [['merge', '写入多模态槽位', '替换媒体占位符'], ['resInit', 'Block AttnRes 初始化', '写入块 0 锚点']],
-  output: [['outRead', '最终深度聚合与读出', 'AttnRes + RMSNorm + 末位置'], ['logits', '词表投影', '7,168 → 163,840'], ['sample', '选择下一词元', '贪心 / 温度采样']]
+  text: [['ids', 'Tokenisation and integer ids', '163,840-token vocabulary'], ['lookup', 'Vocabulary lookup', 'Separate, untied, 7,168 wide']],
+  vision: [['vpatch', '14×14 image patches', 'RGB → 1,024'], ['vit', 'MoonViT blocks × 27', '12 heads · 2D RoPE'], ['vmerge', 'PatchMergerMLPV2', '2×2 → 4096 → 7168']],
+  embed: [['merge', 'Write into multimodal slots', 'Replace the media placeholders'], ['resInit', 'Block AttnRes initialisation', 'Write block-0 anchor']],
+  output: [['outRead', 'Final depth aggregation and read-out', 'AttnRes + RMSNorm + last position'], ['logits', 'Vocabulary projection', '7,168 → 163,840'], ['sample', 'Pick the next token', 'Greedy / temperature sampling']]
 };
 
 function basic(id, type) {
@@ -102,11 +102,11 @@ function kdaBlock(id) {
     line(qkv, rec); line(gate, rec); line(rec, out);
     return groupExpandBar([qkv, gate, rec, out]) + seq(
       row(
-        opNode(qkv, 'kdaQkv', 'kda', 'Q/K/V 投影与短卷积', 'ShortConv1d(4) + L2 Norm'),
-        opNode(gate, 'kdaGate', 'kda', '通道遗忘门 α & 步长 β', '7168 → 128 → 12288 & 96 头')
+        opNode(qkv, 'kdaQkv', 'kda', 'Q/K/V projections and short conv', 'ShortConv1d(4) + L2 Norm'),
+        opNode(gate, 'kdaGate', 'kda', 'Channel forget gate α & step β', '7168 → 128 → 12288 & 96 heads')
       ),
-      row(opNode(rec, 'kdaRec', 'kda', 'Delta Rule 状态递推', '恒定状态 S_t: [96, 128, 128]')),
-      row(opNode(out, 'kdaOut', 'kda', '门控归一化与输出投影', 'FusedRMSNormGated → 7,168'))
+      row(opNode(rec, 'kdaRec', 'kda', 'Delta-rule state recurrence', 'Constant state S_t: [96, 128, 128]')),
+      row(opNode(out, 'kdaOut', 'kda', 'Gated normalisation and output projection', 'FusedRMSNormGated → 7,168'))
     ) + facts('kda');
   });
 }
@@ -117,11 +117,11 @@ function mlaBlock(id) {
     line(q, attn); line(kv, attn, true); line(attn, out);
     return groupExpandBar([q, kv, attn, out]) + seq(
       row(
-        opNode(q, 'mlaQ', 'mla', 'MLA 低秩查询 Q', '7168 → 1536 → 96×192 (NoPE)'),
-        opNode(kv, 'mlaKv', 'mla', 'MLA 低秩压缩 KV', '7168 → 512 + 64 共享尾键')
+        opNode(q, 'mlaQ', 'mla', 'MLA low-rank query Q', '7168 → 1536 → 96×192 (NoPE)'),
+        opNode(kv, 'mlaKv', 'mla', 'MLA low-rank compressed KV', '7168 → 512 + 64 shared tail key')
       ),
-      row(opNode(attn, 'mlaAttn', 'mla', 'NoPE 全局因果注意力', '96 头 · 1M 上下文')),
-      row(opNode(out, 'mlaOut', 'mla', 'Sigmoid 输出门控与回投', '全秩门控 ⊙ O → 7,168'))
+      row(opNode(attn, 'mlaAttn', 'mla', 'NoPE global causal attention', '96 heads · 1M context')),
+      row(opNode(out, 'mlaOut', 'mla', 'Sigmoid output gate and projection', 'Full-rank gate ⊙ O → 7,168'))
     ) + facts('mla');
   });
 }
@@ -132,13 +132,13 @@ function latentMoeBlock(id) {
     line(rt, ex); line(dn, ex); line(ex, up); line(up, jn); line(sh, jn);
     return groupExpandBar([rt, dn, ex, up, sh, jn]) + seq(
       row(
-        opNode(rt, 'moeRoute', 'moe', '896 专家 Sigmoid 路由器', '偏置校正 · Top-16'),
-        opNode(dn, 'moeDown', 'moe', '潜空间降维投影', '7,168 → 3,584'),
-        opNode(sh, 'moeShared', 'moe', '2 个共享专家', '全维 7,168 · SiTU-GLU')
+        opNode(rt, 'moeRoute', 'moe', '896-expert sigmoid router', 'Bias correction · Top-16'),
+        opNode(dn, 'moeDown', 'moe', 'Down-project to the latent space', '7,168 → 3,584'),
+        opNode(sh, 'moeShared', 'moe', '2 shared experts', 'Full width 7,168 · SiTU-GLU')
       ),
-      row(opNode(ex, 'moeExperts', 'moe', '16 个潜空间路由专家', '3,584 维 · 中间 3,072 · SiTU-GLU')),
-      row(opNode(up, 'moeUp', 'moe', '潜空间归一化与升维', 'RMSNorm → 3,584 → 7,168')),
-      row(opNode(jn, 'moeJoin', 'moe', '汇合路由与共享分支', 'Y_routed + Y_shared'))
+      row(opNode(ex, 'moeExperts', 'moe', '16 latent routed experts', '3,584 wide · intermediate 3,072 · SiTU-GLU')),
+      row(opNode(up, 'moeUp', 'moe', 'Latent normalisation and up-projection', 'RMSNorm → 3,584 → 7,168')),
+      row(opNode(jn, 'moeJoin', 'moe', 'Merge routed and shared branches', 'Y_routed + Y_shared'))
     ) + facts('moe');
   });
 }
@@ -148,11 +148,11 @@ function layerStrip(current) {
     const m = isMlaLayer(n) ? 'mla' : 'kda';
     const arc = isArchiveLayer(n);
     const den = n === 0;
-    return '<button type="button" class="l-pill m-' + m + (n === current ? ' active' : '') + (arc ? ' archive' : '') + (den ? ' dense' : '') + '" data-pick="' + n + '" title="' + layerLabel(n) + ' · ' + (m === 'mla' ? 'Gated MLA' : 'KDA') + (den ? ' · Dense MLP' : '') + (arc ? ' · AttnRes 归档边界' : '') + '">' + String(n).padStart(2, '0') + '</button>';
+    return '<button type="button" class="l-pill m-' + m + (n === current ? ' active' : '') + (arc ? ' archive' : '') + (den ? ' dense' : '') + '" data-pick="' + n + '" title="' + layerLabel(n) + ' · ' + (m === 'mla' ? 'Gated MLA' : 'KDA') + (den ? ' · Dense MLP' : '') + (arc ? ' · AttnRes archive boundary' : '') + '">' + String(n).padStart(2, '0') + '</button>';
   }).join('');
   return '<div class="layer-strip-wrap">' +
-    '<div class="layer-strip" role="group" aria-label="93 层 3:1 混合注意力与 AttnRes 归档分布（每行 12 层 = 1 个 AttnRes 块）">' + pills + '</div>' +
-    '<div class="strip-legend"><span><i class="sw kda"></i>KDA 线性增量 (69)</span><span><i class="sw mla"></i>Gated NoPE MLA (24)</span><span><i class="sw arc"></i>AttnRes 12 层归档点 (L00/12/24/…/84)</span><span><i class="sw den"></i>L00 稠密 MLP</span></div>' +
+    '<div class="layer-strip" role="group" aria-label="93 layers: 3:1 hybrid attention and AttnRes archive points (each row of 12 layers = 1 AttnRes block)">' + pills + '</div>' +
+    '<div class="strip-legend"><span><i class="sw kda"></i>KDA linear delta (69)</span><span><i class="sw mla"></i>Gated NoPE MLA (24)</span><span><i class="sw arc"></i>AttnRes 12-layer archive points (L00/12/24/…/84)</span><span><i class="sw den"></i>L00 dense MLP</span></div>' +
   '</div>';
 }
 
@@ -160,46 +160,46 @@ function backboneBlock() {
   const i = state.layer;
   const desc = layerInfo(i);
   const options = Array.from({ length: config.layers }, (_, n) =>
-    '<option value="' + n + '"' + (i === n ? ' selected' : '') + '>' + layerInfo(n).name + (isArchiveLayer(n) ? ' · 归档' : '') + '</option>'
+    '<option value="' + n + '"' + (i === n ? ' selected' : '') + '>' + layerInfo(n).name + (isArchiveLayer(n) ? ' · archive' : '') + '</option>'
   ).join('');
 
-  const controls = '<div class="controls"><label for="pick-layer">查看层</label>' +
-    '<button type="button" data-step="-1" aria-label="上一层"' + (i === 0 ? ' disabled' : '') + '>‹</button>' +
+  const controls = '<div class="controls"><label for="pick-layer">Layer</label>' +
+    '<button type="button" data-step="-1" aria-label="Previous layer"' + (i === 0 ? ' disabled' : '') + '>‹</button>' +
     '<select id="pick-layer" data-layer="layer">' + options + '</select>' +
-    '<button type="button" data-step="1" aria-label="下一层"' + (i === config.layers - 1 ? ' disabled' : '') + '>›</button>' +
-    '<span class="layer-facts-inline">' + desc.attnKind + ' · ' + desc.ffnKind + ' · 历史块 ' + desc.numArchivedBlocks + '</span></div>';
+    '<button type="button" data-step="1" aria-label="Next layer"' + (i === config.layers - 1 ? ' disabled' : '') + '>›</button>' +
+    '<span class="layer-facts-inline">' + desc.attnKind + ' · ' + desc.ffnKind + ' · past blocks ' + desc.numArchivedBlocks + '</span></div>';
 
   const p = 'L' + i;
   const ar1 = p + '-ar1', arc = p + '-arc', attn = p + '-attn', ar2 = p + '-ar2', ffn = p + '-ffn', upd = p + '-upd';
   const parts = [];
   if (desc.archived) {
     parts.push(row(
-      opNode(ar1, 'attnres', 'attnres', 'AttnRes 深度聚合（注意力前）', '历史 ' + desc.numArchivedBlocks + ' 块 Softmax 读出 + RMSNorm'),
-      opNode(arc, 'resArchive', 'attnres', '12 层边界归档', '写入历史块池并重置局部和')
+      opNode(ar1, 'attnres', 'attnres', 'AttnRes depth aggregation (before attention)', '' + desc.numArchivedBlocks + ' past blocks, softmax read-out + RMSNorm'),
+      opNode(arc, 'resArchive', 'attnres', '12-layer boundary archive', 'Write to the past-block pool and reset the local sum')
     ));
     line(ar1, attn);
     line(arc, attn, true);
   } else {
-    parts.push(row(opNode(ar1, 'attnres', 'attnres', 'AttnRes 深度聚合（注意力前）', '历史 ' + desc.numArchivedBlocks + ' 块 + 当前块 → RMSNorm')));
+    parts.push(row(opNode(ar1, 'attnres', 'attnres', 'AttnRes depth aggregation (before attention)', '' + desc.numArchivedBlocks + ' past blocks + current block → RMSNorm')));
     line(ar1, attn);
   }
 
   parts.push(row(isMlaLayer(i) ? mlaBlock(attn) : kdaBlock(attn)));
-  parts.push(row(opNode(ar2, 'attnres', 'attnres', 'AttnRes 深度聚合（前馈前）', '含本层注意力增量 → RMSNorm')));
+  parts.push(row(opNode(ar2, 'attnres', 'attnres', 'AttnRes depth aggregation (before the FFN)', 'Includes this layer’s attention update → RMSNorm')));
   line(attn, ar2);
 
   if (i === 0) {
-    parts.push(row(opNode(ffn, 'denseMlp', 'dense', 'L00 稠密 SiTU-GLU MLP', '7,168 → 33,792 → 7,168')));
+    parts.push(row(opNode(ffn, 'denseMlp', 'dense', 'L00 dense SiTU-GLU MLP', '7,168 → 33,792 → 7,168')));
   } else {
     parts.push(row(latentMoeBlock(ffn)));
   }
   line(ar2, ffn);
 
-  parts.push(row(opNode(upd, 'resUpdate', 'attnres', '累加到当前块局部残差', 'P_t ← P_t + Y_ffn')));
+  parts.push(row(opNode(upd, 'resUpdate', 'attnres', 'Accumulate into the current block’s local residual', 'P_t ← P_t + Y_ffn')));
   line(ffn, upd);
 
   return controls + layerStrip(i) + '<p>' + desc.desc + '</p>' +
-    '<div class="frame"><p>' + layerLabel(i) + ' · 层内计算顺序（每行 12 层构成一个 AttnRes 块）</p>' + seq(...parts) + '</div>';
+    '<div class="frame"><p>' + layerLabel(i) + ' · order within the layer (each row of 12 layers is one AttnRes block)</p>' + seq(...parts) + '</div>';
 }
 
 function stage() {
@@ -213,14 +213,14 @@ function stage() {
   line('output', 'next');
 
   const bbSub = prefill
-    ? state.length.toLocaleString() + ' 位置 · 69 分块 KDA + 24 MLA'
-    : decode ? '当前 token · 69 递推 KDA + 24 MLA' : secondary.backbone;
+    ? state.length.toLocaleString() + ' positions · 69 chunked KDA + 24 MLA'
+    : decode ? 'Current token · 69 recurrent KDA + 24 MLA' : secondary.backbone;
 
   return first +
     row(basic('embed', 'embed')) +
     row(node('backbone', 'backbone', () => backboneBlock(), bbSub)) +
     row(basic('output', 'output')) +
-    row(term('next', '下一 token', '', 'end'));
+    row(term('next', 'Next token', '', 'end'));
 }
 
 function draw() {
@@ -241,24 +241,24 @@ function renderModeMetrics() {
     const ratio = (total / vanillaMha) * 100;
     box.hidden = false;
     box.innerHTML =
-      '<div class="mm-item"><span>69 层 KDA 恒定循环状态</span><strong>' + formatBytes(kdaStateBytes) + '</strong><small>69 × 96 × 128² (FP32 参考核；若按 BF16 约 207 MiB)</small></div>' +
-      '<div class="mm-item"><span>24 层 MLA 压缩 KV 缓存</span><strong>' + formatBytes(mlaBytes) + '</strong><small>27.0 KiB/tok (BF16) × ' + N.toLocaleString() + '（512 + 64 潜维）</small></div>' +
-      '<div class="mm-item"><span>混合缓存总计 vs 传统 93 层 MHA</span><strong>' + formatBytes(total) + '</strong><small>约为传统 BF16 全量 MHA（' + formatBytes(vanillaMha) + '）的 ' + ratio.toFixed(1) + '%</small>' +
+      '<div class="mm-item"><span>Constant recurrent state of 69 KDA layers</span><strong>' + formatBytes(kdaStateBytes) + '</strong><small>69 × 96 × 128² (FP32 reference kernel; about 207 MiB in BF16)</small></div>' +
+      '<div class="mm-item"><span>Compressed KV cache of 24 MLA layers</span><strong>' + formatBytes(mlaBytes) + '</strong><small>27.0 KiB/tok (BF16) × ' + N.toLocaleString() + '(512 + 64 latent)</small></div>' +
+      '<div class="mm-item"><span>Hybrid cache in total vs. 93 layers of standard MHA</span><strong>' + formatBytes(total) + '</strong><small>vs. a conventional full BF16 MHA (' + formatBytes(vanillaMha) + '): ' + ratio.toFixed(1) + '%</small>' +
         '<div class="mm-bar"><i style="width:' + Math.max(3, Math.min(100, ratio)) + '%"></i></div></div>';
     return;
   }
   box.hidden = false;
   box.innerHTML =
-    '<div class="mm-item"><span>单步激活规模</span><strong>~104B / 2.8T</strong><small>93 层全路径 · 16 / 896 潜空间专家</small></div>' +
-    '<div class="mm-item"><span>69 层 KDA 解码开销</span><strong>O(1) 恒定</strong><small>单步更新固定 FP32 状态 S_t（414 MiB），无需扫描历史</small></div>' +
-    '<div class="mm-item"><span>24 层 Gated MLA 检索</span><strong>27.0 KiB/tok</strong><small>1M 上下文全局检索 · 无 RoPE 衰减</small></div>';
+    '<div class="mm-item"><span>Active per step</span><strong>~104B / 2.8T</strong><small>full path through 93 layers · 16 / 896 latent experts</small></div>' +
+    '<div class="mm-item"><span>KDA decode cost (69 layers)</span><strong>O(1), constant</strong><small>each step updates a fixed FP32 state S_t (414 MiB) without scanning the history</small></div>' +
+    '<div class="mm-item"><span>Gated MLA retrieval (24 layers)</span><strong>27.0 KiB/tok</strong><small>global retrieval over 1M context · no RoPE decay</small></div>';
 }
 
 function updateDock() {
   const dock = $('#floating-dock');
   const show = state.open.size > 0 && window.scrollY > 300;
   dock.hidden = !show;
-  if (show) $('#dock-status').textContent = '已展开 ' + state.open.size + ' 个模块';
+  if (show) $('#dock-status').textContent = 'Expanded: ' + state.open.size + ' blocks';
 }
 
 function syncHash(push = false) {
@@ -295,14 +295,14 @@ function loadHash() {
 function render(pushHistory = false) {
   document.querySelectorAll('[data-mode]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.mode === state.mode)));
   $('#reset').disabled = !state.open.size;
-  $('#title').textContent = { overview: '模型计算图', prefill: 'Prefill · 预填充', decode: 'Decode · 逐步生成' }[state.mode];
+  $('#title').textContent = { overview: 'Model graph', prefill: 'Prefill · reading the prompt', decode: 'Decode · one token at a time' }[state.mode];
   $('#guide').textContent = {
-    overview: '点击任意节点即可在原位逐层展开至单个原子公式。L00–L92 以 3 KDA : 1 MLA 交替，并由 Block AttnRes 跨深度聚合。',
-    prefill: '69 层 KDA 以 chunk_kda 并行分块写入恒定状态，24 层 MLA 压缩缓存 576 维/token。',
-    decode: '新 token 经过 93 层主干：69 层 KDA 以 O(1) 递推更新状态，24 层 MLA 检索全局压缩 KV。'
+    overview: 'Click any node to expand it in place, layer by layer, down to single atomic formulas. L00–L92 alternate 3 KDA : 1 MLA, with Block AttnRes aggregating across depth.',
+    prefill: 'The 69 KDA layers write their constant states in parallel chunks with chunk_kda; the 24 MLA layers cache 576 compressed dims per token.',
+    decode: 'A new token passes through the 93-layer trunk: 69 KDA layers update their states with an O(1) recurrence, 24 MLA layers retrieve from the global compressed KV.'
   }[state.mode];
   $('#phase').innerHTML = state.mode === 'prefill'
-    ? '<div class="len-group" role="group" aria-label="输入长度"><span>输入长度</span>' +
+    ? '<div class="len-group" role="group" aria-label="Input length"><span>Input length</span>' +
         LENGTH_PRESETS.map(p => '<button type="button" data-length="' + p.val + '" aria-pressed="' + (p.val === state.length) + '">' + p.label + '</button>').join('') +
       '</div>'
     : '';
@@ -360,8 +360,8 @@ document.addEventListener('click', e => {
   if (b.classList.contains('close')) { b.closest('dialog')?.close(); return; }
   if (b.id === 'share' && navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(window.location.href).then(() => {
-      $('#share-label').textContent = '已复制';
-      setTimeout(() => { $('#share-label').textContent = '分享'; }, 1400);
+      $('#share-label').textContent = 'Copied';
+      setTimeout(() => { $('#share-label').textContent = 'Share'; }, 1400);
     }).catch(() => {});
   }
 });

@@ -28,25 +28,25 @@ const themes = {
 };
 
 const titles = {
-  text: '文本输入与词表嵌入',
-  backbone: '88 层异构单算子主干',
-  norm: '前置归一化与残差',
-  mamba: 'Mamba-2 选择性状态空间 (M)',
-  attn: '稀疏无位置 16:1 GQA 注意力 (*)',
-  moe: 'LatentMoE 潜空间专家 (E)',
-  output: '末层归一化与 LM Head',
-  mtp: 'MTP 多词元推测头 (*E)'
+  text: 'Text input and token embedding',
+  backbone: '88-layer heterogeneous single-operator trunk',
+  norm: 'Pre-normalisation and residual',
+  mamba: 'Mamba-2 selective state space (M)',
+  attn: 'Sparse position-free 16:1 GQA attention (*)',
+  moe: 'LatentMoE latent-space experts (E)',
+  output: 'Final norm and LM head',
+  mtp: 'MTP multi-token speculative head (*E)'
 };
 
 const secondary = {
-  text: '131,072 × 4,096 · 非绑定嵌入',
+  text: '131,072 × 4,096 · untied embeddings',
   backbone: 'L00–L87 · 40 M + 8 * + 40 E',
   norm: 'FP32 Pre-RMSNorm · d = 4,096',
-  mamba: '128 × 64 · N=128 · 恒定 4.00 MiB/层',
-  attn: 'NoPE · 32 Q / 2 KV · 1.0 KiB/tok/层',
-  moe: '4,096 → 1,024 · 22/512 ReLU² + 1 共享',
+  mamba: '128 × 64 · N = 128 · constant 4.00 MiB per layer',
+  attn: 'NoPE · 32 Q / 2 KV · 1.0 KiB/tok per layer',
+  moe: '4,096 → 1,024 · 22/512 ReLU² + 1 shared',
   output: 'norm_f → 4,096 → 131,072',
-  mtp: '1 层共享权重 (*E) · 原生推测解码'
+  mtp: '1 shared-weight layer (*E) · native speculative decoding'
 };
 
 const layerLabel = n => 'L' + String(n).padStart(2, '0');
@@ -77,13 +77,13 @@ function facts(key) {
 
 function groupExpandBar(childIds) {
   const allOpen = childIds.every(cid => state.open.has(cid));
-  return '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? '收起本块公式' : '展开本块全部公式') + '</button></div>';
+  return '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? 'Collapse this block’s formulas' : 'Expand every formula in this block') + '</button></div>';
 }
 
 const moduleOps = {
-  text: [['ids', '分词与整型 ID', '131,072 词表'], ['lookup', '词表查表', '独立非绑定 4,096 维']],
-  output: [['finalNorm', '末层 RMSNorm 与取末位置', 'norm_f (4,096) → 末位置'], ['logits', '词表投影 lm_head', '4,096 → 131,072 (FP32)'], ['sample', '采样选下一词元', '贪心 / T=1.0, top_p=0.95']],
-  mtp: [['mtpHead', 'MTP 共享权重草稿头', 'num_nextn=1 · 拓扑 *E']]
+  text: [['ids', 'Tokenisation and integer ids', '131,072-token vocabulary'], ['lookup', 'Vocabulary lookup', 'Separate, untied, 4,096 wide']],
+  output: [['finalNorm', 'Final RMSNorm and last position', 'norm_f (4,096) → last position'], ['logits', 'Vocabulary projection lm_head', '4,096 → 131,072 (FP32)'], ['sample', 'Sample the next token', 'Greedy / T = 1.0, top_p = 0.95']],
+  mtp: [['mtpHead', 'MTP shared-weight draft head', 'num_nextn = 1 · topology *E']]
 };
 
 function basic(id, type) {
@@ -96,11 +96,11 @@ function mambaBlock(id) {
     line(pj, dc); line(pj, sc); line(dc, sc); line(sc, ot);
     return groupExpandBar([pj, dc, sc, ot]) + seq(
       row(
-        opNode(pj, 'mambaProj', 'mamba', '输入投影与因果卷积', '4,096 → 18,560 · Conv1d(k=4) + SiLU'),
-        opNode(dc, 'mambaDisc', 'mamba', '时间步离散化与衰减门', 'softplus(dt) · dA=exp(dt·A) · 8 组 B')
+        opNode(pj, 'mambaProj', 'mamba', 'Input projection and causal conv', '4,096 → 18,560 · Conv1d(k=4) + SiLU'),
+        opNode(dc, 'mambaDisc', 'mamba', 'Time-step discretisation and decay gate', 'softplus(dt) · dA = exp(dt·A) · 8 groups of B')
       ),
-      row(opNode(sc, 'mambaScan', 'mamba', '选择性状态递推与读出', '恒定 FP32 状态 [128, 64, 128] + D·x')),
-      row(opNode(ot, 'mambaOut', 'mamba', '分组门控 RMSNorm 与回投', '8 组 RMSNorm(y⊙SiLU(z)) → 4,096'))
+      row(opNode(sc, 'mambaScan', 'mamba', 'Selective state recurrence and read-out', 'Constant FP32 state [128, 64, 128] + D·x')),
+      row(opNode(ot, 'mambaOut', 'mamba', 'Grouped gated RMSNorm and projection back', '8-group RMSNorm(y⊙SiLU(z)) → 4,096'))
     ) + facts('mamba');
   });
 }
@@ -110,9 +110,9 @@ function attnBlock(id) {
     const qkv = id + '-qkv', sc = id + '-score', ot = id + '-out';
     line(qkv, sc); line(sc, ot);
     return groupExpandBar([qkv, sc, ot]) + seq(
-      row(opNode(qkv, 'attnQkv', 'attn', '16:1 GQA 投影（NoPE）', '32 Q / 2 KV × 128 · 无 RoPE')),
-      row(opNode(sc, 'attnScore', 'attn', '组广播与因果缩放注意力', 'repeat_kv(×16) · 1M 上下文检索')),
-      row(opNode(ot, 'attnOut', 'attn', '多头拼接与输出投影', 'o_proj: 4,096 → 4,096'))
+      row(opNode(qkv, 'attnQkv', 'attn', '16:1 GQA projection (NoPE)', '32 Q / 2 KV × 128 · no RoPE')),
+      row(opNode(sc, 'attnScore', 'attn', 'Group broadcast and causal scaled attention', 'repeat_kv(×16) · 1M-context retrieval')),
+      row(opNode(ot, 'attnOut', 'attn', 'Concatenate heads and project out', 'o_proj: 4,096 → 4,096'))
     ) + facts('attn');
   });
 }
@@ -123,12 +123,12 @@ function moeBlock(id) {
     line(rt, ex); line(dn, ex); line(ex, up); line(sh, up);
     return groupExpandBar([rt, dn, sh, ex, up]) + seq(
       row(
-        opNode(rt, 'moeRoute', 'moe', '512 专家 Sigmoid 路由器', 'FP32 偏置选址 · Top-22 · ×5.0'),
-        opNode(dn, 'moeDown', 'moe', '潜空间 4× 降维投影', 'fc1_latent_proj: 4,096 → 1,024'),
-        opNode(sh, 'moeShared', 'moe', '1 个全维共享专家', '4,096 → 5,376 → 4,096 · ReLU²')
+        opNode(rt, 'moeRoute', 'moe', '512-expert sigmoid router', 'FP32 biased selection · Top-22 · ×5.0'),
+        opNode(dn, 'moeDown', 'moe', '4× down-projection into the latent space', 'fc1_latent_proj: 4,096 → 1,024'),
+        opNode(sh, 'moeShared', 'moe', '1 full-width shared expert', '4,096 → 5,376 → 4,096 · ReLU²')
       ),
-      row(opNode(ex, 'moeExperts', 'moe', '22 个潜空间路由专家', '1,024 → 2,688 → 1,024 · 2 矩阵 ReLU²')),
-      row(opNode(up, 'moeUp', 'moe', '潜空间升维与分支汇合', 'fc2_latent_proj(1,024→4,096) + 共享'))
+      row(opNode(ex, 'moeExperts', 'moe', '22 latent routed experts', '1,024 → 2,688 → 1,024 · 2-matrix ReLU²')),
+      row(opNode(up, 'moeUp', 'moe', 'Latent up-projection and branch merge', 'fc2_latent_proj (1,024→4,096) + shared'))
     ) + facts('moe');
   });
 }
@@ -143,11 +143,11 @@ function layerStrip(current) {
     return '<button type="button" class="l-pill m-' + t + (n === current ? ' active' : '') + '" data-pick="' + n + '" title="' + layerLabel(n) + ' · [' + ch + '] ' + label + ' (' + ord + '/' + total + ')">' + String(n).padStart(2, '0') + '<em>' + ch + '</em></button>';
   }).join('');
   return '<div class="layer-strip-wrap">' +
-    '<div class="layer-strip" role="group" aria-label="88 层单算子异构分布（M: Mamba-2, *: NoPE GQA, E: LatentMoE）">' + pills + '</div>' +
+    '<div class="layer-strip" role="group" aria-label="Single-operator layout of the 88 layers (M: Mamba-2, *: NoPE GQA, E: LatentMoE)">' + pills + '</div>' +
     '<div class="strip-legend">' +
-      '<span><i class="sw mamba"></i>M · Mamba-2 SSM (40 层)</span>' +
-      '<span><i class="sw attn"></i>* · 稀疏 NoPE 16:1 GQA (8 层: L07/16/25/36/47/58/69/78)</span>' +
-      '<span><i class="sw moe"></i>E · LatentMoE ReLU² (40 层)</span>' +
+      '<span><i class="sw mamba"></i>M · Mamba-2 SSM (40 layers)</span>' +
+      '<span><i class="sw attn"></i>* · sparse NoPE 16:1 GQA (8 layers: L07/16/25/36/47/58/69/78)</span>' +
+      '<span><i class="sw moe"></i>E · LatentMoE ReLU² (40 layers)</span>' +
     '</div>' +
   '</div>';
 }
@@ -166,18 +166,18 @@ function backboneBlock() {
     '<option value="' + n + '"' + (i === n ? ' selected' : '') + '>' + layerInfo(n).name + '</option>'
   ).join('');
 
-  const quickJumps = '<div class="quick-jumps" role="group" aria-label="按算子类型快速跳转">' +
-    '<button type="button" class="qj-btn m-mamba' + (desc.type === 'mamba' ? ' is-cur' : '') + '" data-jump-type="mamba" title="跳转到 Mamba-2 (M) 层">Mamba-2 (M · 40)</button>' +
-    '<button type="button" class="qj-btn m-attn' + (desc.type === 'attn' ? ' is-cur' : '') + '" data-jump-type="attn" title="跳转到稀疏 NoPE GQA (*) 层">Attention (* · 8)</button>' +
-    '<button type="button" class="qj-btn m-moe' + (desc.type === 'moe' ? ' is-cur' : '') + '" data-jump-type="moe" title="跳转到 LatentMoE (E) 层">LatentMoE (E · 40)</button>' +
+  const quickJumps = '<div class="quick-jumps" role="group" aria-label="Jump by operator type">' +
+    '<button type="button" class="qj-btn m-mamba' + (desc.type === 'mamba' ? ' is-cur' : '') + '" data-jump-type="mamba" title="Jump to a Mamba-2 (M) layer">Mamba-2 (M · 40)</button>' +
+    '<button type="button" class="qj-btn m-attn' + (desc.type === 'attn' ? ' is-cur' : '') + '" data-jump-type="attn" title="Jump to a sparse NoPE GQA (*) layer">Attention (* · 8)</button>' +
+    '<button type="button" class="qj-btn m-moe' + (desc.type === 'moe' ? ' is-cur' : '') + '" data-jump-type="moe" title="Jump to a LatentMoE (E) layer">LatentMoE (E · 40)</button>' +
   '</div>';
 
-  const controls = '<div class="controls"><label for="pick-layer">查看层</label>' +
-    '<button type="button" data-step="-1" aria-label="上一层"' + (i === 0 ? ' disabled' : '') + '>‹</button>' +
+  const controls = '<div class="controls"><label for="pick-layer">Layer</label>' +
+    '<button type="button" data-step="-1" aria-label="Previous layer"' + (i === 0 ? ' disabled' : '') + '>‹</button>' +
     '<select id="pick-layer" data-layer="layer">' + options + '</select>' +
-    '<button type="button" data-step="1" aria-label="下一层"' + (i === config.layers - 1 ? ' disabled' : '') + '>›</button>' +
+    '<button type="button" data-step="1" aria-label="Next layer"' + (i === config.layers - 1 ? ' disabled' : '') + '>›</button>' +
     quickJumps +
-    '<span class="layer-facts-inline">' + desc.kindLabel + ' · 第 ' + desc.ord + '/' + desc.totalOfType + ' 层</span></div>';
+    '<span class="layer-facts-inline">' + desc.kindLabel + ' · ' + desc.ord + '/' + desc.totalOfType + '</span></div>';
 
   const p = 'L' + i;
   const nm = p + '-norm', mx = p + '-mixer', rs = p + '-res';
@@ -191,11 +191,11 @@ function backboneBlock() {
     : moeBlock(mx);
 
   return controls + layerStrip(i) + '<p>' + desc.desc + '</p>' +
-    '<div class="frame"><p>' + layerLabel(i) + ' [' + desc.ch + '] · 单算子层内顺序（Pre-RMSNorm → 唯一混合器 → 残差相加）</p>' +
+    '<div class="frame"><p>' + layerLabel(i) + ' [' + desc.ch + '] · single-operator order within the layer (Pre-RMSNorm → the one mixer → residual add)</p>' +
       seq(
-        row(opNode(nm, 'preNorm', 'norm', '前置 RMSNorm', 'FP32 均方根归一化 · d = 4,096')),
+        row(opNode(nm, 'preNorm', 'norm', 'Pre-RMSNorm', 'FP32 RMS normalisation · d = 4,096')),
         row(mixerCard),
-        row(opNode(rs, 'resAdd', 'norm', '单路残差相加', 'H′ = H + Y（无成对第二子层）'))
+        row(opNode(rs, 'resAdd', 'norm', 'Residual add, single stream', 'H′ = H + Y (no paired second sub-layer)'))
       ) +
     '</div>';
 }
@@ -209,8 +209,8 @@ function stage() {
   line('output', 'next');
 
   const bbSub = prefill
-    ? state.length.toLocaleString() + ' 位置 · 40 分块 Mamba-2 + 8 NoPE GQA + 40 LatentMoE'
-    : decode ? '单步 token · 40 递推 Mamba-2 + 8 NoPE GQA + 40 LatentMoE' : secondary.backbone;
+    ? state.length.toLocaleString() + ' positions · 40 chunked Mamba-2 + 8 NoPE GQA + 40 LatentMoE'
+    : decode ? 'One token · 40 recurrent Mamba-2 + 8 NoPE GQA + 40 LatentMoE' : secondary.backbone;
 
   const tail = prefill
     ? row(basic('output', 'output'))
@@ -219,7 +219,7 @@ function stage() {
   return row(basic('text', 'text')) +
     row(node('backbone', 'backbone', () => backboneBlock(), bbSub)) +
     tail +
-    row(term('next', '下一 token', decode ? '主干 1 步（或 MTP 并行验证多步草稿）' : '', 'end'));
+    row(term('next', 'Next token', decode ? '1 trunk step (or MTP verifying a multi-step draft in parallel)' : '', 'end'));
 }
 
 function draw() {
@@ -248,24 +248,24 @@ function renderModeMetrics() {
     const ratio = (total / baseline) * 100;
     box.hidden = false;
     box.innerHTML =
-      '<div class="mm-item"><span>40 层 Mamba-2 恒定状态</span><strong>' + formatBytes(mambaConst) + '</strong><small>160.00 MiB SSM (FP32) + 3.12 MiB Conv (BF16)，与序列长度无关</small></div>' +
-      '<div class="mm-item"><span>8 层 NoPE GQA KV 缓存</span><strong>' + formatBytes(kvBytes) + '</strong><small>8.0 KiB/tok (BF16) × ' + N.toLocaleString() + '（FP8 部署减半至 4.0 KiB/tok）</small></div>' +
-      '<div class="mm-item"><span>混合总缓存 vs 等效 44 块 MHA</span><strong>' + formatBytes(total) + '</strong><small>仅为等效 BF16 全量 MHA（' + formatBytes(baseline) + '）的 ' + ratio.toFixed(2) + '%（单 token KV 省 88×）</small>' +
+      '<div class="mm-item"><span>Constant state of 40 Mamba-2 layers</span><strong>' + formatBytes(mambaConst) + '</strong><small>160.00 MiB SSM (FP32) + 3.12 MiB conv (BF16), independent of sequence length</small></div>' +
+      '<div class="mm-item"><span>KV cache of 8 NoPE GQA layers</span><strong>' + formatBytes(kvBytes) + '</strong><small>8.0 KiB/tok (BF16) × ' + N.toLocaleString() + ' (halved to 4.0 KiB/tok when deployed in FP8)</small></div>' +
+      '<div class="mm-item"><span>Hybrid cache in total vs. an equivalent 44-block MHA</span><strong>' + formatBytes(total) + '</strong><small>vs. an equivalent full BF16 MHA (' + formatBytes(baseline) + '): ' + ratio.toFixed(2) + '% (88× less KV per token)</small>' +
         '<div class="mm-bar"><i style="width:' + Math.max(2, Math.min(100, ratio)) + '%"></i></div></div>';
     return;
   }
   box.hidden = false;
   box.innerHTML =
-    '<div class="mm-item"><span>单步激活参数</span><strong>~12.2B / 120.7B</strong><small>含 lm_head（纯主干 11.70B）· 潜空间 22/512 ReLU² 专家</small></div>' +
-    '<div class="mm-item"><span>40 层 Mamba-2 解码</span><strong>O(1) 恒定</strong><small>单步递推更新 163.12 MiB 固定状态，零历史 KV 扫描</small></div>' +
-    '<div class="mm-item"><span>8 层 NoPE GQA + MTP</span><strong>8.0 KiB/tok</strong><small>仅 8 层维护 2 头 KV（FP8 为 4 KiB/tok），可选 *E 推测解码</small></div>';
+    '<div class="mm-item"><span>Active parameters per step</span><strong>~12.2B / 120.7B</strong><small>including lm_head (trunk alone 11.70B) · 22/512 latent ReLU² experts</small></div>' +
+    '<div class="mm-item"><span>Mamba-2 decode (40 layers)</span><strong>O(1), constant</strong><small>each step updates 163.12 MiB of fixed state, no scan over a history KV</small></div>' +
+    '<div class="mm-item"><span>8 NoPE GQA layers + MTP</span><strong>8.0 KiB/tok</strong><small>only 8 layers keep a 2-head KV (4 KiB/tok in FP8); optional *E speculative decoding</small></div>';
 }
 
 function updateDock() {
   const dock = $('#floating-dock');
   const show = state.open.size > 0 && window.scrollY > 300;
   dock.hidden = !show;
-  if (show) $('#dock-status').textContent = '已展开 ' + state.open.size + ' 个模块';
+  if (show) $('#dock-status').textContent = 'Expanded: ' + state.open.size + ' blocks';
 }
 
 function syncHash(push = false) {
@@ -302,14 +302,14 @@ function loadHash() {
 function render(pushHistory = false) {
   document.querySelectorAll('[data-mode]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.mode === state.mode)));
   $('#reset').disabled = !state.open.size;
-  $('#title').textContent = { overview: '模型计算图', prefill: 'Prefill · 预填充', decode: 'Decode · 逐步生成' }[state.mode];
+  $('#title').textContent = { overview: 'Model graph', prefill: 'Prefill · reading the prompt', decode: 'Decode · one token at a time' }[state.mode];
   $('#guide').textContent = {
-    overview: '点击任意节点即可在原位逐层展开至单个原子公式。L00–L87 每层只含单一算子，按 40 Mamba-2 (M) + 8 NoPE GQA (*) + 40 LatentMoE (E) 交织。',
-    prefill: '40 层 Mamba-2 按 chunk_size=128 并行写入恒定 FP32 状态（163.12 MiB），仅 8 层 NoPE GQA 累积 8.0 KiB/tok 轻量 KV。',
-    decode: '新 token 穿过 88 个单算子层：40 层 Mamba-2 做 O(1) 递推，8 层 GQA 做 16:1 全局检索，40 层 LatentMoE 在 1,024 维潜空间激活 22/512 ReLU² 专家。'
+    overview: 'Click any node to expand it in place, layer by layer, down to single atomic formulas. Each of L00–L87 holds a single operator, interleaved as 40 Mamba-2 (M) + 8 NoPE GQA (*) + 40 LatentMoE (E).',
+    prefill: 'The 40 Mamba-2 layers write their constant FP32 state (163.12 MiB) in parallel with chunk_size = 128; only the 8 NoPE GQA layers accumulate a light 8.0 KiB/tok KV.',
+    decode: 'A new token passes through 88 single-operator layers: 40 Mamba-2 layers with O(1) recurrence, 8 GQA layers with 16:1 global retrieval, and 40 LatentMoE layers activating 22/512 ReLU² experts in a 1,024-dim latent space.'
   }[state.mode];
   $('#phase').innerHTML = state.mode === 'prefill'
-    ? '<div class="len-group" role="group" aria-label="输入长度"><span>输入长度</span>' +
+    ? '<div class="len-group" role="group" aria-label="Input length"><span>Input length</span>' +
         LENGTH_PRESETS.map(p => '<button type="button" data-length="' + p.val + '" aria-pressed="' + (p.val === state.length) + '">' + p.label + '</button>').join('') +
       '</div>'
     : '';
@@ -363,8 +363,8 @@ document.addEventListener('click', e => {
   if (b.classList.contains('close')) { b.closest('dialog')?.close(); return; }
   if (b.id === 'share' && navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(window.location.href).then(() => {
-      $('#share-label').textContent = '已复制';
-      setTimeout(() => { $('#share-label').textContent = '分享'; }, 1400);
+      $('#share-label').textContent = 'Copied';
+      setTimeout(() => { $('#share-label').textContent = 'Share'; }, 1400);
     }).catch(() => {});
   }
 });

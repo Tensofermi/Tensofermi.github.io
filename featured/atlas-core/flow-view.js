@@ -21,8 +21,8 @@ function compactGlossary(terms) {
     '<span class="g-item"><span class="g-sym">' + typeset(source) + '</span><span class="g-desc">' + htmlEscape(description) + '</span></span>'
   ).join('');
   return '<div class="unit-gloss-wrap" data-gloss-count="' + terms.length + '">' +
-    '<button type="button" class="gloss-peek" aria-expanded="false">符号释义 (' + terms.length + ') ▾</button>' +
-    '<div class="unit-gloss" aria-label="本步符号含义">' + body + '</div>' +
+    '<button type="button" class="gloss-peek" aria-expanded="false">Symbols (' + terms.length + ') ▾</button>' +
+    '<div class="unit-gloss" aria-label="Symbols in this step">' + body + '</div>' +
   '</div>';
 }
 
@@ -30,8 +30,8 @@ function renderUnit(id, node, graph) {
   const address = id + '-a' + node.id;
   const step = node.step;
   const from = node.parents.map(parent =>
-    '<a href="#' + id + '-a' + parent + '" data-jump-atom="' + id + '-a' + parent + '" title="' + htmlEscape(graph.nodes[parent].name) + '" aria-label="来自第 ' + graph.nodes[parent].number + ' 步 ' + htmlEscape(graph.nodes[parent].name) + '">' + graph.nodes[parent].number + '</a>'
-  ).join('、');
+    '<a href="#' + id + '-a' + parent + '" data-jump-atom="' + id + '-a' + parent + '" title="' + htmlEscape(graph.nodes[parent].name) + '" aria-label="From step ' + graph.nodes[parent].number + ' · ' + htmlEscape(graph.nodes[parent].name) + '">' + graph.nodes[parent].number + '</a>'
+  ).join(', ');
 
   const source = node.equivalent ? [node.formula, node.equivalent] : [node.formula];
   const rawTex = source.map(s => '\\[\n' + s + '\n\\]').join('\n\n');
@@ -45,7 +45,7 @@ function renderUnit(id, node, graph) {
   const allTerms = node.terms.concat(axes.filter(([s]) => !used.has(s)));
 
   const example = node.example && node.example.length
-    ? '<details class="unit-example"><summary>缩维示例 · ' + (step.exampleTitle === '路由' ? '4 个专家选 2 个' : '单个 token 的两通道') + '</summary><div class="unit-example-body">' + node.example.map(typeset).join('') + '</div></details>'
+    ? '<details class="unit-example"><summary>Small worked example · ' + (step.exampleTitle === 'Routing' ? '2 of 4 experts' : 'one token, two channels') + '</summary><div class="unit-example-body">' + node.example.map(typeset).join('') + '</div></details>'
     : '';
 
   let interactiveWidget = example;
@@ -62,28 +62,28 @@ function renderUnit(id, node, graph) {
       '<span class="unit-number">' + node.number + '</span>' +
       '<h4>' + htmlEscape(node.name) + '</h4>' +
       '<span class="unit-meta">' +
-        (shapeText ? '<span class="unit-dims" title="张量形状">' + htmlEscape(shapeText) + '</span>' : '') +
+        (shapeText ? '<span class="unit-dims" title="Tensor shape">' + htmlEscape(shapeText) + '</span>' : '') +
         (from ? '<span class="unit-from">← ' + from + '</span>' : '') +
       '</span>' +
     '</header>' +
     '<div class="unit-math">' + typeset(node.formula) + '</div>' +
     (node.equivalent
-      ? '<div class="unit-equivalent"><span>' + (node.product ? '单元素' : (node.equivalenceLabel || '等价')) + '</span>' + typeset(node.equivalent) + '</div>'
+      ? '<div class="unit-equivalent"><span>' + (node.product ? 'One element' : (node.equivalenceLabel || 'Equivalent')) + '</span>' + typeset(node.equivalent) + '</div>'
       : '') +
     compactGlossary(allTerms) +
     (node.note ? '<p class="unit-note">' + htmlEscape(node.note) + '</p>' : '') +
     '<div class="unit-extras">' +
       interactiveWidget +
-      '<details class="tex-source"><summary><span>LaTeX</span><button type="button" class="copy-tex" data-copy-tex="' + htmlEscape(rawTex) + '">复制</button></summary><pre><code>' + htmlEscape(rawTex) + '</code></pre></details>' +
+      '<details class="tex-source"><summary><span>LaTeX</span><button type="button" class="copy-tex" data-copy-tex="' + htmlEscape(rawTex) + '">Copy</button></summary><pre><code>' + htmlEscape(rawTex) + '</code></pre></details>' +
     '</div>' +
   '</article>';
 }
 
 function sourceLabel(src) {
   if (typeof sourceText === 'function') return sourceText(src);
-  if (src.startsWith('report')) return '技术报告 · ' + src;
-  if (src.startsWith('paper')) return '原论文 · ' + src;
-  return '源码 · ' + src;
+  if (src.startsWith('report')) return 'Technical report · ' + src;
+  if (src.startsWith('paper')) return 'Paper · ' + src;
+  return 'Source · ' + src;
 }
 
 function renderFlow(id, key, theme, title, options = {}) {
@@ -97,12 +97,12 @@ function renderFlow(id, key, theme, title, options = {}) {
   const head = hideTitle
     ? '<header class="group-head compact"><p class="group-purpose">' + htmlEscape(groupContext[key] || '') + '</p>' + srcLink + '</header>'
     : '<header class="group-head"><div><h3>' + htmlEscape(title || group.title) + '</h3><p class="group-purpose">' + htmlEscape(groupContext[key] || '') + '</p></div>' +
-        '<div class="group-right"><span class="op-badge">' + graph.nodes.length + ' 步原子运算</span>' + srcLink + '</div></header>';
+        '<div class="group-right"><span class="op-badge">' + graph.nodes.length + ' atomic steps</span>' + srcLink + '</div></header>';
 
   return '<section class="formula-group ' + tone + (maxCols > 1 ? ' has-branches' : ' is-linear') + '" data-port="' + id + '" id="group-' + id + '">' +
     head +
     '<div class="unit-graph" data-flow="' + id + '"><svg class="unit-wires" aria-hidden="true"></svg>' +
-    '<div class="unit-origin" data-origin>模块输入</div>' +
+    '<div class="unit-origin" data-origin>Block input</div>' +
     graph.levels.map(level => {
       const cols = Math.min(3, level.length);
       return '<div class="unit-level cols-' + cols + '" style="--count:' + cols + '">' +
@@ -422,7 +422,7 @@ document.addEventListener('click', event => {
     const wrap = glossBtn.closest('.unit-gloss-wrap');
     const expanded = wrap.classList.toggle('peek-open');
     glossBtn.setAttribute('aria-expanded', String(expanded));
-    glossBtn.textContent = '符号释义 (' + wrap.dataset.glossCount + ') ' + (expanded ? '▴' : '▾');
+    glossBtn.textContent = 'Symbols (' + wrap.dataset.glossCount + ') ' + (expanded ? '▴' : '▾');
     scheduleUnitWires();
     if (typeof draw === 'function') requestAnimationFrame(draw);
     return;
@@ -433,8 +433,8 @@ document.addEventListener('click', event => {
     event.stopPropagation();
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(copyBtn.dataset.copyTex).then(() => {
-        copyBtn.textContent = '已复制';
-        setTimeout(() => { copyBtn.textContent = '复制'; }, 1300);
+        copyBtn.textContent = 'Copied';
+        setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1300);
       }).catch(() => {});
     }
     return;

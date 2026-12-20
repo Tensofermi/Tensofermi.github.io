@@ -61,8 +61,8 @@ function rms(name, x, width, rows = 'T', output, opts = {}) {
   const col = 'd';
   const denom = grouped ? tex`\nu_{tc}` : tex`\nu_t`;
   const note = opts.note || (grouped
-    ? '将 8,192 维按 4 路 × 2,048 维分组独立求均方根，再乘零中心增益 (1 + w)（modeling_qwen4_moe.py#L95）。'
-    : '每行独立计算均方根分母，再乘以零中心可学习增益 (1 + w_d)（初始化 w=0）。');
+    ? 'Splits the 8,192 dims into 4 groups of 2,048, computes each group’s RMS on its own, then multiplies by the zero-centred gain (1 + w) (modeling_qwen4_moe.py#L95).'
+    : 'Each row computes its RMS denominator on its own, then multiplies by the zero-centred learned gain (1 + w_d) (initialised with w = 0).');
   return {
     ...lineStep(
       name,

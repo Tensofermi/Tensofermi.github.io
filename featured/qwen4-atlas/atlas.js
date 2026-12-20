@@ -31,31 +31,31 @@ const themes = {
 };
 
 const titles = {
-  text: '文本嵌入',
-  vision: '27 层原生视觉编码器',
-  embed: '多模态融合 · M-RoPE · 4 路流展开',
-  backbone: '40 层 3:1 混合主干',
-  hc: '4 路门控残差 (Gated Residual)',
-  ple: '第 2 层 N-gram PLE 注入',
+  text: 'Text embedding',
+  vision: '27-layer native vision encoder',
+  embed: 'Multimodal fusion · M-RoPE · 4-stream expansion',
+  backbone: '40-layer 3:1 hybrid trunk',
+  hc: '4-stream gated residual',
+  ple: 'N-gram PLE injected at layer 2',
   deltanet: 'Gated DeltaNet',
   qsa: 'Qwen Sparse Attention (QSA)',
-  moe: '256 选 8 Sparse MoE',
-  output: '4 路坍缩 · LM Head & MTP',
-  mtp: '1 层全注意力混合 MTP 头'
+  moe: 'Sparse MoE, 8 of 256',
+  output: '4-stream collapse · LM head & MTP',
+  mtp: '1-layer full-attention hybrid MTP head'
 };
 
 const secondary = {
-  text: '248,320 × 2,048 (非绑定)',
-  vision: '27 层 · 2×16×16 · 2×2 合并',
-  embed: '前 64 维 3D M-RoPE · 4×2,048 残差流',
+  text: '248,320 × 2,048 (untied)',
+  vision: '27 layers · 2×16×16 · 2×2 merge',
+  embed: '3D M-RoPE on the first 64 dims · 4×2,048 residual streams',
   backbone: 'L00–L39 · 30 DeltaNet + 10 QSA · L01 PLE',
-  hc: '4 路 × 2,048 · 低秩 256 读出 / 2σ 写回',
-  ple: '16 素数哈希头 · 20.48B 词表 · 膨胀卷积',
-  deltanet: '线性递推 · 16 QK : 32 V × 128',
-  qsa: '16:2 GQA (d=256) · Top-512 块压缩索引',
-  moe: '8 / 256 路由 + 1 门控共享 · 中间维 512',
+  hc: '4 × 2,048 · rank-256 read / 2σ write',
+  ple: '16 prime hash heads · 20.48B table · dilated conv',
+  deltanet: 'Linear recurrence · 16 QK : 32 V × 128',
+  qsa: '16:2 GQA (d = 256) · Top-512 compressed-block indexer',
+  moe: '8 / 256 routed + 1 gated shared · intermediate 512',
   output: '4×2,048 → 2,048 → 248,320 + 2B MTP',
-  mtp: '1 层 full_attention · 复用主干词嵌入'
+  mtp: '1 full_attention layer · reuses the trunk embeddings'
 };
 
 const layerLabel = n => 'L' + String(n).padStart(2, '0');
@@ -86,15 +86,15 @@ function facts(key) {
 
 function groupExpandBar(childIds) {
   const allOpen = childIds.every(cid => state.open.has(cid));
-  return '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? '收起本块公式' : '展开本块全部公式') + '</button></div>';
+  return '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? 'Collapse this block’s formulas' : 'Expand every formula in this block') + '</button></div>';
 }
 
 const moduleOps = {
-  text: [['ids', '分词与整型 ID', '248,320 词表'], ['lookup', '词表查表', '非绑定 2,048 维']],
-  vision: [['vpatch', '2×16×16 时空切块与位置插值', 'RGB → 1,152'], ['vit', '原生 ViT 块 × 27', '16 头 · 轴向 2D RoPE'], ['vmerge', 'PatchMerger (2×2)', '4,608 → 2,048']],
-  embed: [['merge', '写入多模态槽位', '替换图像/视频占位符'], ['mrope', '3D 交错部分 M-RoPE', '前 64 / 256 维 [11,11,10]'], ['hcExpand', '4 路残差流展开', '2,048 → 4 × 2,048']],
-  ple: [['pleHash', '16 头 N-gram 素数哈希查表', '20.48B 词表 · 2/3-gram'], ['pleInject', '有符号开方门控与膨胀卷积', 'k=4, d=3 → 注入 4 路流']],
-  mtp: [['mtp', '1 层全注意力混合 MTP 预测', '复用嵌入 · ~2B 多步草稿']]
+  text: [['ids', 'Tokenisation and integer ids', '248,320-token vocabulary'], ['lookup', 'Vocabulary lookup', 'Untied, 2,048 wide']],
+  vision: [['vpatch', '2×16×16 spatio-temporal patches and position interpolation', 'RGB → 1,152'], ['vit', 'Native ViT blocks × 27', '16 heads · axial 2D RoPE'], ['vmerge', 'PatchMerger (2×2)', '4,608 → 2,048']],
+  embed: [['merge', 'Write into multimodal slots', 'Replace the image/video placeholders'], ['mrope', '3D interleaved partial M-RoPE', 'First 64 / 256 dims [11,11,10]'], ['hcExpand', 'Expand into 4 residual streams', '2,048 → 4 × 2,048']],
+  ple: [['pleHash', '16-head n-gram prime-hash lookup', '20.48B table · 2/3-gram'], ['pleInject', 'Signed-sqrt gate and dilated conv', 'k = 4, d = 3 → injected into 4 streams']],
+  mtp: [['mtp', '1-layer full-attention hybrid MTP prediction', 'Reuses the embeddings · ~2B multi-step drafts']]
 };
 
 function basic(id, type) {
@@ -107,11 +107,11 @@ function deltanetBlock(id) {
     line(qkv, rec); line(gate, rec); line(rec, out);
     return groupExpandBar([qkv, gate, rec, out]) + seq(
       row(
-        opNode(qkv, 'gdnQkv', 'deltanet', '融合 QKV 投影与短卷积', 'Conv1d(4) + 16→32 复用 + L2 Norm'),
-        opNode(gate, 'gdnGate', 'deltanet', '头级遗忘门 α & 步长 β', '32 个 V 头标量衰减与更新步长')
+        opNode(qkv, 'gdnQkv', 'deltanet', 'Fused QKV projection and short conv', 'Conv1d(4) + 16→32 reuse + L2 norm'),
+        opNode(gate, 'gdnGate', 'deltanet', 'Per-head forget gate α & step β', 'Scalar decay and update step for 32 V heads')
       ),
-      row(opNode(rec, 'gdnRec', 'deltanet', 'Gated Delta Rule 状态递推', '恒定 FP32 状态 [32, 128, 128]')),
-      row(opNode(out, 'gdnOut', 'deltanet', '门控 RMSNorm 与输出回投', 'Sigmoid 门控 → 2,048'))
+      row(opNode(rec, 'gdnRec', 'deltanet', 'Gated delta-rule state recurrence', 'Constant FP32 state [32, 128, 128]')),
+      row(opNode(out, 'gdnOut', 'deltanet', 'Gated RMSNorm and output projection', 'Sigmoid gate → 2,048'))
     ) + facts('deltanet');
   });
 }
@@ -122,11 +122,11 @@ function qsaBlock(id) {
     line(qkv, attn); line(idx, attn, true); line(attn, out);
     return groupExpandBar([qkv, idx, attn, out]) + seq(
       row(
-        opNode(qkv, 'qsaQkv', 'qsa', '16:2 GQA 投影与部分 M-RoPE', 'Q+G 联合投影 · QK-Norm · 前 64 维旋转'),
-        opNode(idx, 'qsaIndex', 'qsa', '4:1 MQA 压缩稀疏索引器', '4-tok 均值块 · 4 头 ReLU · Top-512 块')
+        opNode(qkv, 'qsaQkv', 'qsa', '16:2 GQA projection and partial M-RoPE', 'Joint Q+G projection · QK-norm · first 64 dims rotated'),
+        opNode(idx, 'qsaIndex', 'qsa', '4:1 MQA compressed sparse indexer', '4-token mean blocks · 4-head ReLU · Top-512 blocks')
       ),
-      row(opNode(attn, 'qsaAttn', 'qsa', '稀疏 GQA 因果注意力', '仅注意 ≤ 2,048 + 3 个选中 KV 槽位')),
-      row(opNode(out, 'qsaOut', 'qsa', 'Sigmoid 输出门控与回投', '全秩门控 ⊙ O → 2,048'))
+      row(opNode(attn, 'qsaAttn', 'qsa', 'Sparse GQA causal attention', 'Attends only to ≤ 2,048 + 3 selected KV slots')),
+      row(opNode(out, 'qsaOut', 'qsa', 'Sigmoid output gate and projection', 'Full-rank gate ⊙ O → 2,048'))
     ) + facts('qsa');
   });
 }
@@ -137,11 +137,11 @@ function moeBlock(id) {
     line(rt, ex); line(ex, jn); line(sh, jn);
     return groupExpandBar([rt, ex, sh, jn]) + seq(
       row(
-        opNode(rt, 'moeRoute', 'moe', '256 专家 Softmax 路由器', 'FP32 Softmax · Top-8 重归一化'),
-        opNode(sh, 'moeShared', 'moe', '1 个门控共享专家', 'SwiGLU (512) × Sigmoid 标量门')
+        opNode(rt, 'moeRoute', 'moe', '256-expert softmax router', 'FP32 softmax · Top-8 renormalised'),
+        opNode(sh, 'moeShared', 'moe', '1 gated shared expert', 'SwiGLU (512) × sigmoid scalar gate')
       ),
-      row(opNode(ex, 'moeExperts', 'moe', '8 个入选 SwiGLU 路由专家', '2,048 → 512 → 2,048 加权汇合')),
-      row(opNode(jn, 'moeJoin', 'moe', '汇合路由与共享分支', 'Y_routed + Y_shared'))
+      row(opNode(ex, 'moeExperts', 'moe', '8 selected SwiGLU routed experts', '2,048 → 512 → 2,048, weighted merge')),
+      row(opNode(jn, 'moeJoin', 'moe', 'Merge routed and shared branches', 'Y_routed + Y_shared'))
     ) + facts('moe');
   });
 }
@@ -149,12 +149,12 @@ function moeBlock(id) {
 function outputBlock() {
   return node('output', 'output', () => {
     const chain = opChain('output', [
-      ['outCollapse', '终末 4 路流坍缩与读出', '4×2,048 → 2,048 · 取末位置'],
-      ['logits', '非绑定词表投影', '2,048 → 248,320'],
-      ['sample', '选择下一词元', '贪心 / 温度采样']
+      ['outCollapse', 'Final 4-stream collapse and read-out', '4×2,048 → 2,048 · last position'],
+      ['logits', 'Untied vocabulary projection', '2,048 → 248,320'],
+      ['sample', 'Pick the next token', 'Greedy / temperature sampling']
     ], 'output');
     return chain +
-      '<div class="frame"><p>可选多步推测解码路径（推理引擎按需加载）</p>' + row(basic('mtp-head', 'mtp')) + '</div>' +
+      '<div class="frame"><p>Optional multi-step speculative decoding path (loaded by the inference engine on demand)</p>' + row(basic('mtp-head', 'mtp')) + '</div>' +
       facts('output');
   });
 }
@@ -164,12 +164,12 @@ function layerStrip(current) {
     const m = isFullLayer(n) ? 'full' : 'kda';
     const ple = isPleLayer(n);
     return '<button type="button" class="l-pill m-' + m + (n === current ? ' active' : '') + (ple ? ' engram' : '') +
-      '" data-pick="' + n + '" title="' + layerLabel(n) + ' · ' + (m === 'full' ? 'QSA 稀疏全注意力' : 'Gated DeltaNet') +
-      (ple ? ' · 1-based 第 2 层 N-gram PLE' : '') + '">' + String(n).padStart(2, '0') + '</button>';
+      '" data-pick="' + n + '" title="' + layerLabel(n) + ' · ' + (m === 'full' ? 'QSA sparse full attention' : 'Gated DeltaNet') +
+      (ple ? ' · 1-based layer 2 N-gram PLE' : '') + '">' + String(n).padStart(2, '0') + '</button>';
   }).join('');
   return '<div class="layer-strip-wrap">' +
-    '<div class="layer-strip" role="group" aria-label="40 层 3:1 混合注意力与第 2 层 N-gram PLE 分布（每行 20 层 = 5 组 3:1）">' + pills + '</div>' +
-    '<div class="strip-legend"><span><i class="sw kda"></i>Gated DeltaNet 线性注意力 (30)</span><span><i class="sw full"></i>QSA 稀疏全注意力 (10：L03/07/…/39)</span><span><i class="sw eng"></i>L01 (第 2 层) 20.48B N-gram PLE</span></div>' +
+    '<div class="layer-strip" role="group" aria-label="40 layers: 3:1 hybrid attention and the layer-2 N-gram PLE (each row of 20 layers = 5 groups of 3:1)">' + pills + '</div>' +
+    '<div class="strip-legend"><span><i class="sw kda"></i>Gated DeltaNet linear attention (30)</span><span><i class="sw full"></i>QSA sparse full attention (10: L03/07/…/39)</span><span><i class="sw eng"></i>L01 (layer 2) 20.48B N-gram PLE</span></div>' +
   '</div>';
 }
 
@@ -180,11 +180,11 @@ function backboneBlock() {
     '<option value="' + n + '"' + (i === n ? ' selected' : '') + '>' + layerInfo(n).name + '</option>'
   ).join('');
 
-  const controls = '<div class="controls"><label for="pick-layer">查看层</label>' +
-    '<button type="button" data-step="-1" aria-label="上一层"' + (i === 0 ? ' disabled' : '') + '>‹</button>' +
+  const controls = '<div class="controls"><label for="pick-layer">Layer</label>' +
+    '<button type="button" data-step="-1" aria-label="Previous layer"' + (i === 0 ? ' disabled' : '') + '>‹</button>' +
     '<select id="pick-layer" data-layer="layer">' + options + '</select>' +
-    '<button type="button" data-step="1" aria-label="下一层"' + (i === config.layers - 1 ? ' disabled' : '') + '>›</button>' +
-    '<span class="layer-facts-inline">' + desc.attnKind + (desc.hasPle ? ' + 第 2 层 PLE' : '') + ' · 组 ' + desc.groupIdx + '/10</span></div>';
+    '<button type="button" data-step="1" aria-label="Next layer"' + (i === config.layers - 1 ? ' disabled' : '') + '>›</button>' +
+    '<span class="layer-facts-inline">' + desc.attnKind + (desc.hasPle ? ' + layer-2 PLE' : '') + ' · group ' + desc.groupIdx + '/10</span></div>';
 
   const p = 'L' + i;
   const pleId = p + '-ple', hc1 = p + '-hc1', attn = p + '-attn', hcw1 = p + '-hcw1';
@@ -195,12 +195,12 @@ function backboneBlock() {
     parts.push(row(basic(pleId, 'ple')));
     line(pleId, hc1);
   }
-  parts.push(row(opNode(hc1, 'hcRead', 'hc', '4 路门控读出（注意力前）', '分组 RMSNorm → 低秩 256 → 2,048 + 2σ 写回门')));
+  parts.push(row(opNode(hc1, 'hcRead', 'hc', '4-stream gated read (before attention)', 'Grouped RMSNorm → rank 256 → 2,048 + 2σ write gate')));
   parts.push(row(isFullLayer(i) ? qsaBlock(attn) : deltanetBlock(attn)));
-  parts.push(row(opNode(hcw1, 'hcWrite', 'hc', '注意力输出门控注回 4 路流', 'H ← H + g_attn · Y_attn')));
-  parts.push(row(opNode(hc2, 'hcRead', 'hc', '4 路门控读出（MoE 前）', '分组 RMSNorm → 低秩 256 → 2,048 + 2σ 写回门')));
+  parts.push(row(opNode(hcw1, 'hcWrite', 'hc', 'Attention output gated back into the 4 streams', 'H ← H + g_attn · Y_attn')));
+  parts.push(row(opNode(hc2, 'hcRead', 'hc', '4-stream gated read (before the MoE)', 'Grouped RMSNorm → rank 256 → 2,048 + 2σ write gate')));
   parts.push(row(moeBlock(ffn)));
-  parts.push(row(opNode(hcw2, 'hcWrite', 'hc', 'MoE 输出门控注回 4 路流', 'H ← H + g_mlp · Y_mlp')));
+  parts.push(row(opNode(hcw2, 'hcWrite', 'hc', 'MoE output gated back into the 4 streams', 'H ← H + g_mlp · Y_mlp')));
 
   line(hc1, attn);
   line(attn, hcw1);
@@ -210,8 +210,8 @@ function backboneBlock() {
 
   return controls + layerStrip(i) + '<p>' + desc.desc + '</p>' +
     '<div class="mhc-bus-frame">' +
-      '<div class="mhc-bus-head"><strong>4 路门控残差总线（Gated Residual · 4 × 2,048 = 8,192 维）</strong><span>每层注意力与 MoE 均经低秩 256 门控读出，再以 2σ 标量门注回 4 路流</span></div>' +
-      '<div class="frame"><p>' + layerLabel(i) + ' · 层内计算顺序' + (desc.hasPle ? '（入口含 1-based 第 2 层 N-gram PLE 注入）' : '') + '</p>' + seq(...parts) + '</div>' +
+      '<div class="mhc-bus-head"><strong>4-stream gated residual bus (gated residual · 4 × 2,048 = 8,192 dims)</strong><span>every layer’s attention and MoE read through a rank-256 gate and write back to the 4 streams with a 2σ scalar gate</span></div>' +
+      '<div class="frame"><p>' + layerLabel(i) + ' · order within the layer' + (desc.hasPle ? '(the entry includes the 1-based layer-2 N-gram PLE injection)' : '') + '</p>' + seq(...parts) + '</div>' +
     '</div>';
 }
 
@@ -226,14 +226,14 @@ function stage() {
   line('output', 'next');
 
   const bbSub = prefill
-    ? state.length.toLocaleString() + ' 位置 · 30 分块 DeltaNet + 10 稀疏 QSA'
-    : decode ? '当前 token · 30 递推 DeltaNet + 10 稀疏 QSA' : secondary.backbone;
+    ? state.length.toLocaleString() + ' positions · 30 chunked DeltaNet + 10 sparse QSA'
+    : decode ? 'Current token · 30 recurrent DeltaNet + 10 sparse QSA' : secondary.backbone;
 
   return first +
     row(basic('embed', 'embed')) +
     row(node('backbone', 'backbone', () => backboneBlock(), bbSub)) +
     row(outputBlock()) +
-    row(term('next', '下一 token', '', 'end'));
+    row(term('next', 'Next token', '', 'end'));
 }
 
 function draw() {
@@ -257,24 +257,24 @@ function renderModeMetrics() {
     const ratio = (total / vanillaMha) * 100;
     box.hidden = false;
     box.innerHTML =
-      '<div class="mm-item"><span>30 层 Gated DeltaNet 恒定状态</span><strong>' + formatBytes(gdnStateBytes) + '</strong><small>30 × 32 × 128² (FP32 SSM；另含 1.88 MiB BF16 短卷积状态)</small></div>' +
-      '<div class="mm-item"><span>10 层 QSA KV + 4-tok 索引缓存</span><strong>' + formatBytes(qsaBytes) + '</strong><small>20.0 KiB/tok KV + 0.625 KiB/tok 索引键 (BF16) × ' + N.toLocaleString() + '</small></div>' +
-      '<div class="mm-item"><span>混合缓存总计 vs 40 层稠密 MHA</span><strong>' + formatBytes(total) + '</strong><small>仅为 40 层 BF16 全量 MHA（' + formatBytes(vanillaMha) + '）的 ' + ratio.toFixed(1) + '%</small>' +
+      '<div class="mm-item"><span>Constant state of 30 Gated DeltaNet layers</span><strong>' + formatBytes(gdnStateBytes) + '</strong><small>30 × 32 × 128² (FP32 SSM; plus 1.88 MiB of BF16 short-conv state)</small></div>' +
+      '<div class="mm-item"><span>QSA KV + 4-token index cache (10 layers)</span><strong>' + formatBytes(qsaBytes) + '</strong><small>20.0 KiB/tok KV + 0.625 KiB/tok index keys (BF16) × ' + N.toLocaleString() + '</small></div>' +
+      '<div class="mm-item"><span>Hybrid cache in total vs. 40 dense MHA layers</span><strong>' + formatBytes(total) + '</strong><small>vs. 40 layers of full BF16 MHA (' + formatBytes(vanillaMha) + '): ' + ratio.toFixed(1) + '%</small>' +
         '<div class="mm-bar"><i style="width:' + Math.max(3, Math.min(100, ratio)) + '%"></i></div></div>';
     return;
   }
   box.hidden = false;
   box.innerHTML =
-    '<div class="mm-item"><span>单步激活规模</span><strong>~3B / 35B 主干</strong><small>8 / 256 路由 + 1 共享 · 另配 20.48B PLE（可 CPU 卸载）+ 2B MTP</small></div>' +
-    '<div class="mm-item"><span>30 层 DeltaNet 解码开销</span><strong>O(1) 恒定</strong><small>单步更新 60.0 MiB FP32 递推状态，显存与 1M 长度无关</small></div>' +
-    '<div class="mm-item"><span>10 层 QSA 稀疏检索预算</span><strong>≤ 2,048 + 3 tok</strong><small>4:1 MQA 索引器选 Top-512 块 · 缓存仅增 20.625 KiB/tok</small></div>';
+    '<div class="mm-item"><span>Active per step</span><strong>~3B / 35B trunk</strong><small>8 / 256 routed + 1 shared · plus a 20.48B PLE (can be offloaded to CPU) + 2B MTP</small></div>' +
+    '<div class="mm-item"><span>DeltaNet decode cost (30 layers)</span><strong>O(1), constant</strong><small>each step updates 60.0 MiB of FP32 recurrent state; memory does not depend on the 1M length</small></div>' +
+    '<div class="mm-item"><span>QSA sparse retrieval budget (10 layers)</span><strong>≤ 2,048 + 3 tok</strong><small>the 4:1 MQA indexer picks the Top-512 blocks · the cache grows by only 20.625 KiB/tok</small></div>';
 }
 
 function updateDock() {
   const dock = $('#floating-dock');
   const show = state.open.size > 0 && window.scrollY > 300;
   dock.hidden = !show;
-  if (show) $('#dock-status').textContent = '已展开 ' + state.open.size + ' 个模块';
+  if (show) $('#dock-status').textContent = 'Expanded: ' + state.open.size + ' blocks';
 }
 
 function syncHash(push = false) {
@@ -311,14 +311,14 @@ function loadHash() {
 function render(pushHistory = false) {
   document.querySelectorAll('[data-mode]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.mode === state.mode)));
   $('#reset').disabled = !state.open.size;
-  $('#title').textContent = { overview: '模型计算图', prefill: 'Prefill · 预填充', decode: 'Decode · 逐步生成' }[state.mode];
+  $('#title').textContent = { overview: 'Model graph', prefill: 'Prefill · reading the prompt', decode: 'Decode · one token at a time' }[state.mode];
   $('#guide').textContent = {
-    overview: '点击任意节点即可在原位逐层展开至单个原子公式。40 层主干以 3 Gated DeltaNet : 1 QSA 交替，第 2 层（L01）注入 20B N-gram PLE，全层运行于 4 路门控残差总线之上。',
-    prefill: '30 层 Gated DeltaNet 以 64-token 分块 UT 变换并行写入 60 MiB 恒定状态，10 层 QSA 仅按 20.625 KiB/tok 写入 KV 与 4-tok 压缩索引键。',
-    decode: '新 token 穿过 40 层 4 路残差主干：30 层 DeltaNet O(1) 递推，10 层 QSA 经索引器精选 Top-512 块，并可由 1 层混合 MTP 做多步推测起草。'
+    overview: 'Click any node to expand it in place, layer by layer, down to single atomic formulas. The 40-layer trunk alternates 3 Gated DeltaNet : 1 QSA, layer 2 (L01) injects a 20B N-gram PLE, and every layer runs on a 4-stream gated residual bus.',
+    prefill: 'The 30 Gated DeltaNet layers write their constant 60 MiB state in parallel with a chunked UT transform over 64-token chunks; the 10 QSA layers write only 20.625 KiB/tok of KV and 4-token compressed index keys.',
+    decode: 'A new token passes through the 40-layer 4-stream trunk: 30 DeltaNet layers with O(1) recurrence and 10 QSA layers that pick the Top-512 blocks through the indexer; a 1-layer hybrid MTP can draft several steps ahead.'
   }[state.mode];
   $('#phase').innerHTML = state.mode === 'prefill'
-    ? '<div class="len-group" role="group" aria-label="输入长度"><span>输入长度</span>' +
+    ? '<div class="len-group" role="group" aria-label="Input length"><span>Input length</span>' +
         LENGTH_PRESETS.map(p => '<button type="button" data-length="' + p.val + '" aria-pressed="' + (p.val === state.length) + '">' + p.label + '</button>').join('') +
       '</div>'
     : '';
@@ -367,8 +367,8 @@ document.addEventListener('click', e => {
   if (b.classList.contains('close')) { b.closest('dialog')?.close(); return; }
   if (b.id === 'share' && navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(window.location.href).then(() => {
-      $('#share-label').textContent = '已复制';
-      setTimeout(() => { $('#share-label').textContent = '分享'; }, 1400);
+      $('#share-label').textContent = 'Copied';
+      setTimeout(() => { $('#share-label').textContent = 'Share'; }, 1400);
     }).catch(() => {});
   }
 });

@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="GPT-3 175B（Brown et al., 2020）交互式架构图谱：96 层 Pre-LayerNorm、绝对位置嵌入、交替全因果与局部带状稀疏注意力、4× 稠密 GELU 与权重绑定输出头原子算子有向图。">
+  <meta name="description" content="GPT-3 175B (Brown et al., 2020) as an interactive architecture atlas: 96 Pre-LayerNorm layers, absolute position embeddings, alternating dense and locally banded sparse attention, a 4× dense GELU feed-forward and a tied output head, down to a graph of atomic operators.">
   <meta name="theme-color" content="#fbfcfe">
-  <title>GPT-3 175B · 架构图谱 | Tensofermi</title>
+  <title>GPT-3 175B · Architecture atlas | Tensofermi</title>
   <link rel="shortcut icon" href="../../images/main.png">
   <script>
     (function () {
@@ -20,13 +20,16 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="../atlas-core/atlas-core.css">
+  <link rel="stylesheet" href="../../css/lab-bar.css?v=20261220a">
+  <link rel="stylesheet" href="../atlas-core/atlas-core.css?v=20261220a">
 </head>
 <body data-model="gpt3">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#ai">Featured</a><span aria-hidden="true">/</span><span aria-current="page">GPT-3 175B atlas</span></nav>
+  </header>
   <header class="toolbar">
     <div class="identity">
-      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">←<span class="back-label"> Featured</span></a>
-      <span class="sep" aria-hidden="true"></span>
       <svg class="brandmark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
         <polygon points="16,3 27,9.5 27,22.5 16,29 5,22.5 5,9.5" fill="none" stroke="var(--brand-stroke)" stroke-width="2.2" stroke-linejoin="round"/>
         <circle cx="16" cy="16" r="4" fill="var(--surface)" stroke="var(--brand-ink)" stroke-width="2"/>
@@ -34,25 +37,25 @@
       <h1>GPT-3 <em>175B</em></h1>
     </div>
 
-    <nav aria-label="计算路径">
-      <button type="button" data-mode="overview" aria-pressed="true">架构总览</button>
+    <nav aria-label="Computation path">
+      <button type="button" data-mode="overview" aria-pressed="true">Overview</button>
       <button type="button" data-mode="prefill" aria-pressed="false">Prefill</button>
       <button type="button" data-mode="decode" aria-pressed="false">Decode</button>
     </nav>
 
     <div class="tools">
-      <button type="button" id="reset" title="收起全部展开模块" aria-label="收起全部模块" disabled>
+      <button type="button" id="reset" title="Collapse every expanded block" aria-label="Collapse all blocks" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v4H4m16 0h-4V4M4 16h4v4m8 0v-4h4"/></svg>
-        <span>收起全部</span>
+        <span>Collapse all</span>
       </button>
-      <button type="button" id="share" title="复制当前展开状态链接" aria-label="分享当前视图">
+      <button type="button" id="share" title="Copy a link to this view" aria-label="Share this view">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.93M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 1 0 7.07 7.07L13 19.07"/></svg>
-        <span id="share-label">分享</span>
+        <span id="share-label">Share</span>
       </button>
-      <button type="button" id="refs" aria-label="模型资料" title="模型资料">
+      <button type="button" id="refs" aria-label="Sources" title="Sources">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zm9 1v15"/></svg>
       </button>
-      <button type="button" id="theme-toggle" aria-label="切换浅色或深色主题" title="切换浅色 / 深色模式">
+      <button type="button" id="theme-toggle" aria-label="Switch between light and dark theme" title="Light / dark theme">
         <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="4"/>
           <path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2.5 12h2M19.5 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
@@ -67,15 +70,15 @@
   <main>
     <section class="map-head">
       <div class="map-head-copy">
-        <h2 id="title">模型计算图</h2>
-        <p id="guide">点击任意节点在原位展开至单个原子公式。对照观察 2020 经典 Pre-LN + 绝对位置 + 全稠密 4× GELU + 交替带状注意力设计。</p>
-        <div class="spec-line" aria-label="核心规格">
-          <span><b>175B</b> 全稠密</span>
-          <span><b>2,048</b> 上下文</span>
-          <span><b>96</b> 层 (Dense / Banded 交替)</span>
+        <h2 id="title">Model graph</h2>
+        <p id="guide">Click any node to expand it in place, down to single atomic formulas. A look at the 2020 classic: Pre-LN, absolute positions, a fully dense 4× GELU feed-forward and alternating banded attention.</p>
+        <div class="spec-line" aria-label="Key specs">
+          <span><b>175B</b> fully dense</span>
+          <span><b>2,048</b> context</span>
+          <span><b>96</b> layers (dense / banded, alternating)</span>
           <span><b>d = 12,288</b></span>
           <span><b>96 × 128</b> MHA</span>
-          <span><b>4.50 MiB/tok</b> 全量 KV</span>
+          <span><b>4.50 MiB/tok</b> full KV</span>
         </div>
       </div>
       <div id="phase"></div>
@@ -85,72 +88,72 @@
 
     <details class="concept-guide">
       <summary>
-        <span><strong>核心概念速览</strong><small>2020 经典稠密 Transformer 基准（Pre-LN / 绝对位置 / 交替稀疏 / 权重绑定）</small></span>
+        <span><strong>Key concepts</strong><small>The 2020 dense Transformer baseline (Pre-LN / absolute positions / alternating sparse / tied weights)</small></span>
       </summary>
       <div class="concept-grid">
-        <div class="concept-item"><b>Pre-LayerNorm 单路残差</b>每个子层前先做完整 LayerNorm（含均值 μ 与偏置 β），子层增量直接加回单路主残差流 H。</div>
-        <div class="concept-item"><b>可学习绝对位置表</b>用 2,048×12,288 的查表位置向量直接与词嵌入相加，无 RoPE，因此上下文硬性限定在 2,048。</div>
-        <div class="concept-item"><b>交替密集与带状稀疏</b>论文 §2.1 写明全因果 MHA 与类似 Sparse Transformer 的局部带状稀疏交替使用（本页假设按奇偶排布）。</div>
-        <div class="concept-item"><b>权重绑定（Weight Tying）</b>沿用 GPT-2：输出头直接复用输入词嵌入矩阵转置 E_tokᵀ，节省约 6.18 亿参数。</div>
+        <div class="concept-item"><b>Pre-LayerNorm, single residual stream</b>Each sub-layer starts with a full LayerNorm (with mean μ and bias β), and its update is added straight back to the main residual stream H.</div>
+        <div class="concept-item"><b>Learned absolute position table</b>A 2,048 × 12,288 table of position vectors is added to the token embeddings. There is no RoPE, so the context is capped at 2,048.</div>
+        <div class="concept-item"><b>Alternating dense and banded sparse</b>The paper (§2.1) alternates full causal MHA with locally banded sparse attention in the style of the Sparse Transformer (this page assumes an even/odd split).</div>
+        <div class="concept-item"><b>Weight tying</b>As in GPT-2, the output head reuses the transposed input embedding E_tokᵀ, saving about 618M parameters.</div>
       </div>
     </details>
 
     <details id="token-guide">
       <summary>
         <span class="guide-summary-left">
-          <strong>跟着一个 token 读图</strong>
-          <small>文本主路径 · 10 步从「猫｜看｜猫」走完 96 层经典 Pre-LN 解码器</small>
+          <strong>Follow one token through the graph</strong>
+          <small>The text path · 10 steps taking “cat | sees | cat” through the 96-layer classic Pre-LN decoder</small>
         </span>
         <span class="guide-summary-symbols" id="summary-symbols" aria-hidden="true"></span>
       </summary>
       <div class="trace-inner">
-        <div class="trace-conventions" aria-label="语言主干统一记号"></div>
+        <div class="trace-conventions" aria-label="Notation for the language trunk"></div>
         <div class="trace-bar">
-          <div class="trace-stages" id="token-stages" role="group" aria-label="前向计算阶段"></div>
+          <div class="trace-stages" id="token-stages" role="group" aria-label="Forward-pass stages"></div>
           <div class="trace-stepper">
-            <button type="button" id="trace-prev" aria-label="上一步">‹</button>
+            <button type="button" id="trace-prev" aria-label="Previous step">‹</button>
             <span id="trace-count">1 / 10</span>
-            <button type="button" id="trace-next" aria-label="下一步">›</button>
+            <button type="button" id="trace-next" aria-label="Next step">›</button>
           </div>
         </div>
         <div id="token-stage" aria-live="polite"></div>
       </div>
     </details>
 
-    <section id="canvas" aria-label="交互架构图">
+    <section id="canvas" aria-label="Interactive architecture graph">
       <svg id="edges" aria-hidden="true"></svg>
       <div id="diagram"></div>
-      <noscript><div class="noscript-summary"><strong>GPT-3 175B 架构摘要</strong>：96 层全稠密 Pre-LayerNorm 解码器，d_model = 12,288，96 头 × 128 维 MHA（交替全因果与局部带状稀疏），4× 稠密 tanh-GELU 前馈（49,152 维），2,048 可学习绝对位置表与 50,257 BPE 绑定词表。请启用 JavaScript 查看交互式计算图与公式推导。</div></noscript>
+      <noscript><div class="noscript-summary"><strong>GPT-3 175B in brief</strong>: a 96-layer, fully dense Pre-LayerNorm decoder, d_model = 12,288, 96 × 128 MHA (alternating dense and locally banded sparse), a 4× dense tanh-GELU feed-forward (49,152 wide), a learned 2,048-position table and a tied 50,257-token BPE vocabulary. Enable JavaScript to explore the interactive graph and the formulas.</div></noscript>
     </section>
   </main>
 
-  <aside id="floating-dock" class="floating-dock" hidden aria-label="快捷导航">
-    <span id="dock-status">已展开 1 个模块</span>
-    <button type="button" id="dock-top" title="回到顶部">↑ 顶部</button>
-    <button type="button" id="dock-reset" title="收起全部展开模块">收起全部</button>
+  <aside id="floating-dock" class="floating-dock" hidden aria-label="Quick navigation">
+    <span id="dock-status">Expanded: 1 block</span>
+    <button type="button" id="dock-top" title="Back to top">↑ Top</button>
+    <button type="button" id="dock-reset" title="Collapse every expanded block">Collapse all</button>
   </aside>
 
   <dialog id="sources" aria-labelledby="ref-title">
-    <button type="button" class="close" aria-label="关闭">×</button>
-    <h2 id="ref-title">GPT-3 175B 论文资料</h2>
-    <p>OpenAI · GPT-3 175B（Brown et al., 2020）：96 层 Pre-LayerNorm 解码器，d_model = 12,288，96 头 × 128 维，交替使用全因果与局部带状稀疏注意力，4× 稠密 GELU 前馈，50,257 BPE 绑定词表，2,048 绝对位置上下文。</p>
-    <a href="https://arxiv.org/abs/2005.14165" target="_blank" rel="noopener">GPT-3 原论文 <small>Language Models are Few-Shot Learners (2020, §2.1)</small></a>
-    <a href="https://github.com/openai/gpt-2/blob/master/src/model.py" target="_blank" rel="noopener">OpenAI GPT-2 参考实现 <small>Pre-LN / GELU / 融合 QKV / 权重绑定源码依据</small></a>
-    <a href="https://arxiv.org/abs/1904.10509" target="_blank" rel="noopener">Sparse Transformer <small>局部带状稀疏注意力出处 (Child et al., 2019)</small></a>
-    <a href="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf" target="_blank" rel="noopener">GPT-2 报告 <small>Pre-LN 与 Byte-level BPE 架构基础 (2019)</small></a>
+    <button type="button" class="close" aria-label="Close">×</button>
+    <h2 id="ref-title">GPT-3 175B sources</h2>
+    <p>OpenAI · GPT-3 175B (Brown et al., 2020): a 96-layer Pre-LayerNorm decoder, d_model = 12,288, 96 heads × 128, alternating dense and locally banded sparse attention, a 4× dense GELU feed-forward, a tied 50,257-token BPE vocabulary and a 2,048-token absolute-position context.</p>
+    <a href="https://arxiv.org/abs/2005.14165" target="_blank" rel="noopener">GPT-3 paper <small>Language Models are Few-Shot Learners (2020, §2.1)</small></a>
+    <a href="https://github.com/openai/gpt-2/blob/master/src/model.py" target="_blank" rel="noopener">OpenAI GPT-2 reference implementation <small>Source for Pre-LN / GELU / fused QKV / weight tying</small></a>
+    <a href="https://arxiv.org/abs/1904.10509" target="_blank" rel="noopener">Sparse Transformer <small>Origin of locally banded sparse attention (Child et al., 2019)</small></a>
+    <a href="https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf" target="_blank" rel="noopener">GPT-2 report <small>Pre-LN and byte-level BPE foundations (2019)</small></a>
   </dialog>
 
-  <script src="data.js"></script>
-  <script src="math.js"></script>
-  <script src="lessons.js"></script>
-  <script src="math-rendered.js"></script>
-  <script src="../atlas-core/registry.js"></script>
-  <script src="operators.js"></script>
-  <script src="notation.js"></script>
-  <script src="atomic.js"></script>
-  <script src="../atlas-core/flow-view.js"></script>
-  <script src="../atlas-core/atlas-shared.js"></script>
-  <script src="atlas.js"></script>
-  <script src="token-guide.js"></script>
+  <script src="data.js?v=20261220a"></script>
+  <script src="math.js?v=20261220a"></script>
+  <script src="lessons.js?v=20261220a"></script>
+  <script src="math-rendered.js?v=20261220a"></script>
+  <script src="../atlas-core/registry.js?v=20261220a"></script>
+  <script src="operators.js?v=20261220a"></script>
+  <script src="notation.js?v=20261220a"></script>
+  <script src="atomic.js?v=20261220a"></script>
+  <script src="../atlas-core/flow-view.js?v=20261220a"></script>
+  <script src="../atlas-core/atlas-shared.js?v=20261220a"></script>
+  <script src="atlas.js?v=20261220a"></script>
+  <script src="token-guide.js?v=20261220a"></script>
 </body>
 </html>

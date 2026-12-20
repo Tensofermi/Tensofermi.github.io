@@ -1,15 +1,15 @@
-// 10-step token walkthrough for Llama 3.1-8B ("跟着一个 token 读图")
+// 10-step token walkthrough for Llama 3.1-8B ("follow one token through the graph")
 const tokenPath = [
-  ['Tiktoken 编号', 'bpe', 'Tiktoken BPE 分词', 'tok', '在例句「猫｜看｜猫」中跟踪末位“猫”（t = 2）。Tiktoken BPE 将其切分为 128,256 大词表内的整数 ID。'],
-  ['词嵌入查表', 'tokLookup', '词嵌入查表', 'tok', '按编号读取非绑定词嵌入矩阵 E_tok，得到 4,096 维初始残差流 H^(0)。注意：与 GPT-3 不同，这里不加绝对位置向量，首尾两个“猫”此时仍完全一致。'],
-  ['128K 平滑 RoPE 表', 'ropeTable', 'Llama 3.1 三段平滑频率缩放', 'rope', '模型入口一次性以 θ = 500,000 计算 64 组频率对（29 高频不变 / 6 中频平滑插值 / 29 低频 ÷8），生成位置 t = 2 对应的 128 维 (cos, sin) 旋转表并广播到全部 32 层。'],
-  ['Pre-RMSNorm', 'preRms', '除以均方根并乘增益 γ（无偏置）', 'backbone', '进入 L00 子层前先在 FP32 下计算均方根 ν_t = √(mean(h²)+10⁻⁵)，直接缩放并乘增益 γ——去掉了 GPT-3 LayerNorm 的减均值 μ 与偏置 β。'],
-  ['独立 Q/K/V (32:8)', 'qkvProj', '重排为 32 个 Q 头与 8 个 KV 头', 'backbone', '三条无偏置投影分别产出 32 个 128 维 Q 头（4,096 维）和 8 组 128 维 K/V 头（1,024 维），先把 KV 宽度压到 Q 的 1/4。'],
-  ['RoPE 旋转注入', 'applyRope', '施加成对平面旋转位置编码（RoPE）', 'backbone', '用前后半维配对的 rotate_half 与 (C_2, R_2) 对末位“猫”的 Q、K 做保范数平面旋转——从这一步起，t = 2 与 t = 0 的两个“猫”才在注意力点积中携带精确相对距离差 (2 − 0)。'],
-  ['GQA 32:8 注意力', 'gqaScore', 'repeat_kv 映射 32:8 头组', 'backbone', 'repeat_kv 把 8 组旋转后的 K 与 V 逻辑共享给 32 个 Q 头（每 4 头共用 1 组，全模型仅需 128 KiB/tok BF16 KV），经 /√128 与 FP32 因果 Softmax 加权读取上下文。'],
-  ['单路残差相加', 'resAdd', '单路残差相加', 'backbone', '拼接 32 头输出并经无偏置 W_o 投影回 4,096 维后，直接加回未归一化的单路主残差流 H。'],
-  ['SwiGLU 门控前馈', 'swigluGate', 'SiLU 门控逐元素相乘', 'backbone', '第二次 Pre-RMSNorm 后，gate_proj 与 up_proj 并行升维至 14,336（3.5×），经 SiLU(G) ⊙ U 动态门控并由 down_proj 映回残差，取代经典单分支 GELU。'],
-  ['非绑定 LM Head', 'untiedHead', '独立无偏置 LM Head', 'output', '走完全部 32 层并经最终 RMSNorm 后，取末位“猫”的 4,096 维表示右乘独立学习的 4,096 × 128,256 非绑定输出头 W_lmᵀ，输出 128,256 个词表 logit 并采样下一词元。']
+  ['Tiktoken id', 'bpe', 'Tiktoken BPE tokenisation', 'tok', 'Follow the last “cat” (t = 2) in “cat | sees | cat”. Tiktoken BPE turns it into an integer id in the large 128,256-entry vocabulary.'],
+  ['Embedding lookup', 'tokLookup', 'Embedding lookup', 'tok', 'The id selects a row of the untied embedding matrix E_tok, giving the 4,096-dim initial residual stream H^(0). Unlike GPT-3, no absolute position vector is added, so the first and last “cat” are still identical here.'],
+  ['128K smoothed RoPE table', 'ropeTable', 'Llama 3.1 three-band smoothed frequency scaling', 'rope', 'At the model entry, θ = 500,000 gives 64 frequency pairs (29 high unchanged / 6 mid smoothly interpolated / 29 low ÷8), and the 128-dim (cos, sin) rotation table for position t = 2 is built once and broadcast to all 32 layers.'],
+  ['Pre-RMSNorm', 'preRms', 'Divide by the RMS and multiply by gain γ (no bias)', 'backbone', 'Before the L00 sub-layer, the RMS ν_t = √(mean(h²)+10⁻⁵) is computed in FP32, then the vector is rescaled and multiplied by the gain γ: GPT-3’s LayerNorm mean subtraction μ and bias β are gone.'],
+  ['Separate Q/K/V (32:8)', 'qkvProj', 'Reshape into 32 Q heads and 8 KV heads', 'backbone', 'Three bias-free projections produce 32 Q heads of 128 dims (4,096 total) and 8 K/V head groups of 128 dims (1,024 total), cutting the KV width to a quarter of Q from the start.'],
+  ['Inject RoPE rotation', 'applyRope', 'Apply the pairwise planar rotary position encoding (RoPE)', 'backbone', 'rotate_half (front/back pairing) with (C_2, R_2) applies a norm-preserving planar rotation to the last “cat”’s Q and K. From this step on, the “cat” at t = 2 and the one at t = 0 carry their exact relative distance (2 − 0) in the attention dot product.'],
+  ['GQA 32:8 attention', 'gqaScore', 'repeat_kv maps the 32:8 head groups', 'backbone', 'repeat_kv logically shares the 8 rotated K and V groups among the 32 Q heads (4 heads per group; the whole model needs only 128 KiB/tok of BF16 KV). After /√128 and an FP32 causal softmax, the context is read out by weight.'],
+  ['Residual add, single stream', 'resAdd', 'Residual add, single stream', 'backbone', 'The 32 head outputs are concatenated, projected back to 4,096 dims by the bias-free W_o, and added straight to the unnormalised single residual stream H.'],
+  ['SwiGLU gated feed-forward', 'swigluGate', 'Element-wise SiLU-gated product', 'backbone', 'After the second Pre-RMSNorm, gate_proj and up_proj project up to 14,336 (3.5×) in parallel, SiLU(G) ⊙ U gates them and down_proj maps back to the residual, replacing the classic single-branch GELU.'],
+  ['Untied LM head', 'untiedHead', 'Separate bias-free LM head', 'output', 'After all 32 layers and the final RMSNorm, the last “cat”’s 4,096-dim state is multiplied by the separately learned 4,096 × 128,256 untied head W_lmᵀ, giving 128,256 vocabulary logits from which the next token is sampled.']
 ];
 
 const guideBox = document.querySelector('#token-guide');
@@ -32,7 +32,7 @@ function showTokenStage(index) {
 
   guideBody.innerHTML =
     '<div class="trace-copy"><h3>' + htmlEscape(label) + '</h3><p>' + htmlEscape(text) + '</p></div>' +
-    '<button type="button" class="trace-open" data-locate="' + currentTrace + '">在架构总图中定位</button>' +
+    '<button type="button" class="trace-open" data-locate="' + currentTrace + '">Find in the main graph</button>' +
     '<div class="trace-flow">' + renderFlow('trace-' + key, key, 'tok', book[key].title) + '</div>';
 
   document.querySelectorAll('#diagram .box.traced').forEach(el => el.classList.remove('traced'));
@@ -50,11 +50,11 @@ guideTabs.innerHTML = tokenPath.map(([name], i) =>
 
 // Every convention symbol matches an existing glossary symbol so KaTeX pre-compilation always includes it.
 const conventions = [
-  [tex`\mathrm{id}_{bt}`, 'Tiktoken 编号'],
-  [tex`E_{\mathrm{tok}}`, '非绑定词表'],
-  [tex`\widetilde\theta_i`, '128K RoPE 频率'],
-  ['H', '单路残差流'],
-  ['X', 'RMSNorm 输入']
+  [tex`\mathrm{id}_{bt}`, 'Tiktoken id'],
+  [tex`E_{\mathrm{tok}}`, 'Untied vocabulary'],
+  [tex`\widetilde\theta_i`, '128K RoPE frequencies'],
+  ['H', 'Single residual stream'],
+  ['X', 'RMSNorm input']
 ];
 
 guideBox.querySelector('.trace-conventions').innerHTML = conventions

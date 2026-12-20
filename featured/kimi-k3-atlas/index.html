@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Kimi K3（2.8T 总参 / 104B 激活）交互式架构图谱：93 层 3:1 KDA+MLA 混合注意力、Block AttnRes 深度残差、896 选 16 Stable LatentMoE 与 SiTU-GLU 原子算子有向图。">
+  <meta name="description" content="Kimi K3 (2.8T total / 104B active) as an interactive architecture atlas: 93 layers of 3:1 KDA + MLA hybrid attention, Block AttnRes depth residuals, 16-of-896 Stable LatentMoE and SiTU-GLU, down to a graph of atomic operators.">
   <meta name="theme-color" content="#fbfcfe">
-  <title>Kimi K3 · 架构图谱 | Tensofermi</title>
+  <title>Kimi K3 · Architecture atlas | Tensofermi</title>
   <link rel="shortcut icon" href="../../images/main.png">
   <script>
     (function () {
@@ -20,13 +20,16 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="../atlas-core/atlas-core.css">
+  <link rel="stylesheet" href="../../css/lab-bar.css?v=20261220a">
+  <link rel="stylesheet" href="../atlas-core/atlas-core.css?v=20261220a">
 </head>
 <body data-model="kimi">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#ai">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Kimi K3 atlas</span></nav>
+  </header>
   <header class="toolbar">
     <div class="identity">
-      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">←<span class="back-label"> Featured</span></a>
-      <span class="sep" aria-hidden="true"></span>
       <svg class="brandmark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M9 5v22M22 6L10 16l12 10" fill="none" stroke="var(--brand-stroke)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
         <circle cx="23" cy="6" r="2.5" fill="var(--brand-ink)"/>
@@ -34,25 +37,25 @@
       <h1>Kimi <em>K3</em></h1>
     </div>
 
-    <nav aria-label="计算路径">
-      <button type="button" data-mode="overview" aria-pressed="true">架构总览</button>
+    <nav aria-label="Computation path">
+      <button type="button" data-mode="overview" aria-pressed="true">Overview</button>
       <button type="button" data-mode="prefill" aria-pressed="false">Prefill</button>
       <button type="button" data-mode="decode" aria-pressed="false">Decode</button>
     </nav>
 
     <div class="tools">
-      <button type="button" id="reset" title="收起全部展开模块" aria-label="收起全部模块" disabled>
+      <button type="button" id="reset" title="Collapse every expanded block" aria-label="Collapse all blocks" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v4H4m16 0h-4V4M4 16h4v4m8 0v-4h4"/></svg>
-        <span>收起全部</span>
+        <span>Collapse all</span>
       </button>
-      <button type="button" id="share" title="复制当前展开状态链接" aria-label="分享当前视图">
+      <button type="button" id="share" title="Copy a link to this view" aria-label="Share this view">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.93M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 1 0 7.07 7.07L13 19.07"/></svg>
-        <span id="share-label">分享</span>
+        <span id="share-label">Share</span>
       </button>
-      <button type="button" id="refs" aria-label="模型资料" title="模型资料">
+      <button type="button" id="refs" aria-label="Sources" title="Sources">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zm9 1v15"/></svg>
       </button>
-      <button type="button" id="theme-toggle" aria-label="切换浅色或深色主题" title="切换浅色 / 深色模式">
+      <button type="button" id="theme-toggle" aria-label="Switch between light and dark theme" title="Light / dark theme">
         <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="4"/>
           <path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2.5 12h2M19.5 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
@@ -67,15 +70,15 @@
   <main>
     <section class="map-head">
       <div class="map-head-copy">
-        <h2 id="title">模型计算图</h2>
-        <p id="guide">点击任意节点即可在原位逐层展开至单个原子公式。L00–L92 以 3 KDA : 1 MLA 交替，并由 Block AttnRes 跨深度聚合。</p>
-        <div class="spec-line" aria-label="核心规格">
-          <span><b>2.8T</b> 总参数</span>
-          <span><b>~104B</b> 激活</span>
-          <span><b>1M</b> 上下文</span>
-          <span><b>93</b> 层 (69 KDA + 24 MLA)</span>
+        <h2 id="title">Model graph</h2>
+        <p id="guide">Click any node to expand it in place, layer by layer, down to single atomic formulas. L00–L92 alternate 3 KDA : 1 MLA, with Block AttnRes aggregating across depth.</p>
+        <div class="spec-line" aria-label="Key specs">
+          <span><b>2.8T</b> total parameters</span>
+          <span><b>~104B</b> active</span>
+          <span><b>1M</b> context</span>
+          <span><b>93</b> layers (69 KDA + 24 MLA)</span>
           <span><b>16/896</b> LatentMoE</span>
-          <span><b>AttnRes</b> 每 12 层归档</span>
+          <span><b>AttnRes</b> archived every 12 layers</span>
         </div>
       </div>
       <div id="phase"></div>
@@ -85,74 +88,74 @@
 
     <details class="concept-guide">
       <summary>
-        <span><strong>核心术语速览</strong><small>5 个关键机制（KDA / NoPE MLA / Block AttnRes / LatentMoE / SiTU-GLU）</small></span>
+        <span><strong>Key terms</strong><small>5 key mechanisms (KDA / NoPE MLA / Block AttnRes / LatentMoE / SiTU-GLU)</small></span>
       </summary>
       <div class="concept-grid">
-        <div class="concept-item"><b>KDA 线性增量注意力</b>占 69/93 层：维护固定 96×128×128 递推状态矩阵，按通道衰减后再以 Delta Rule 写入预测误差，解码 O(1)。</div>
-        <div class="concept-item"><b>Gated NoPE MLA</b>每第 4 层及末层 L92 穿插的全局注意力：压缩 KV 潜维至 512+64，无 RoPE 衰减，并在输出加 Sigmoid 门控。</div>
-        <div class="concept-item"><b>Block AttnRes 深度残差</b>每 12 层归档一次历史块快照；各子层入口用可学习查询对历史块做 Softmax 深度加权读出。</div>
-        <div class="concept-item"><b>Stable LatentMoE</b>L01–L92 先将 7,168 维压至 3,584 维潜空间，再由 16/896 路由专家与 2 个共享专家并行计算。</div>
-        <div class="concept-item"><b>SiTU-GLU 门控激活</b>用有界 tanh 压缩门分支（β=4）与内容分支（β_lin=25），用于抑制超大规模训练中的激活尖峰。</div>
+        <div class="concept-item"><b>KDA linear delta attention</b>69 of the 93 layers: a fixed 96×128×128 recurrent state matrix is decayed per channel, then the prediction error is written with the delta rule. O(1) decode.</div>
+        <div class="concept-item"><b>Gated NoPE MLA</b>Global attention inserted every 4th layer and at the last layer L92: the KV latent is compressed to 512+64, there is no RoPE decay, and the output gets a sigmoid gate.</div>
+        <div class="concept-item"><b>Block AttnRes depth residual</b>A past-block snapshot is archived every 12 layers; at each sub-layer entry a learned query reads the past blocks with softmax depth weights.</div>
+        <div class="concept-item"><b>Stable LatentMoE</b>L01–L92 first squeeze 7,168 dims into a 3,584-dim latent space; 16/896 routed experts and 2 shared experts then run in parallel.</div>
+        <div class="concept-item"><b>SiTU-GLU gated activation</b>A bounded tanh squashes the gate branch (β = 4) and the content branch (β_lin = 25), suppressing activation spikes in very large-scale training.</div>
       </div>
     </details>
 
     <details id="token-guide">
       <summary>
         <span class="guide-summary-left">
-          <strong>跟着一个 token 读图</strong>
-          <small>文本主路径 · 10 步从「猫｜看｜猫」穿过 KDA / MLA / AttnRes / LatentMoE</small>
+          <strong>Follow one token through the graph</strong>
+          <small>The text path · 10 steps taking “cat | sees | cat” through KDA / MLA / AttnRes / LatentMoE</small>
         </span>
         <span class="guide-summary-symbols" id="summary-symbols" aria-hidden="true"></span>
       </summary>
       <div class="trace-inner">
-        <div class="trace-conventions" aria-label="语言主干统一记号"></div>
+        <div class="trace-conventions" aria-label="Notation for the language trunk"></div>
         <div class="trace-bar">
-          <div class="trace-stages" id="token-stages" role="group" aria-label="前向计算阶段"></div>
+          <div class="trace-stages" id="token-stages" role="group" aria-label="Forward-pass stages"></div>
           <div class="trace-stepper">
-            <button type="button" id="trace-prev" aria-label="上一步">‹</button>
+            <button type="button" id="trace-prev" aria-label="Previous step">‹</button>
             <span id="trace-count">1 / 10</span>
-            <button type="button" id="trace-next" aria-label="下一步">›</button>
+            <button type="button" id="trace-next" aria-label="Next step">›</button>
           </div>
         </div>
         <div id="token-stage" aria-live="polite"></div>
       </div>
     </details>
 
-    <section id="canvas" aria-label="交互架构图">
+    <section id="canvas" aria-label="Interactive architecture graph">
       <svg id="edges" aria-hidden="true"></svg>
       <div id="diagram"></div>
-      <noscript><div class="noscript-summary"><strong>Kimi K3 架构摘要</strong>：2.8T 总参（~104B 激活），93 层 3:1 混合主干（69 层 KDA 线性增量注意力 + 24 层 Gated NoPE MLA），Block AttnRes（每 12 层归档），L00 稠密 SiTU-GLU MLP + L01–L92 896 选 16 Stable LatentMoE，支持 1M 上下文。请启用 JavaScript 查看交互式计算图与公式推导。</div></noscript>
+      <noscript><div class="noscript-summary"><strong>Kimi K3 in brief</strong>: 2.8T total parameters (~104B active), a 93-layer 3:1 hybrid trunk (69 KDA linear delta-attention layers + 24 Gated NoPE MLA layers), Block AttnRes (archived every 12 layers), a dense SiTU-GLU MLP at L00 and a 16-of-896 Stable LatentMoE in L01–L92, with 1M context. Enable JavaScript to explore the interactive graph and the formulas.</div></noscript>
     </section>
   </main>
 
-  <aside id="floating-dock" class="floating-dock" hidden aria-label="快捷导航">
-    <span id="dock-status">已展开 1 个模块</span>
-    <button type="button" id="dock-top" title="回到顶部">↑ 顶部</button>
-    <button type="button" id="dock-reset" title="收起全部展开模块">收起全部</button>
+  <aside id="floating-dock" class="floating-dock" hidden aria-label="Quick navigation">
+    <span id="dock-status">Expanded: 1 block</span>
+    <button type="button" id="dock-top" title="Back to top">↑ Top</button>
+    <button type="button" id="dock-reset" title="Collapse every expanded block">Collapse all</button>
   </aside>
 
   <dialog id="sources" aria-labelledby="ref-title">
-    <button type="button" class="close" aria-label="关闭">×</button>
-    <h2 id="ref-title">Kimi K3 官方资料</h2>
-    <p>Moonshot AI · Kimi-K3 原生多模态开源前沿模型：2.8T 总参数（~104B 激活），93 层 3:1 KDA+MLA 混合主干，Block AttnRes（每 12 层归档），896 选 16 Stable LatentMoE（SiTU-GLU），支持 1M 上下文。</p>
-    <a href="https://arxiv.org/abs/2607.24653" target="_blank" rel="noopener">Kimi K3 技术报告 <small>公式 (1) KDA 递推、Block AttnRes 与 LatentMoE</small></a>
-    <a href="https://huggingface.co/moonshotai/Kimi-K3" target="_blank" rel="noopener">HuggingFace 模型页 <small>moonshotai/Kimi-K3</small></a>
-    <a href="https://huggingface.co/moonshotai/Kimi-K3/blob/main/config.json" target="_blank" rel="noopener">官方配置 config.json <small>93 层主干与 MoonViT-V2 参数</small></a>
-    <a href="https://huggingface.co/moonshotai/Kimi-K3/blob/main/modeling_kimi_linear.py" target="_blank" rel="noopener">语言主干参考实现 <small>KDA / MLA / AttnRes / LatentMoE / SiTU</small></a>
-    <a href="https://huggingface.co/moonshotai/Kimi-K3/blob/main/modeling_kimi_k3.py" target="_blank" rel="noopener">多模态视觉参考实现 <small>MoonViT-V2 与 PatchMergerMLPV2</small></a>
+    <button type="button" class="close" aria-label="Close">×</button>
+    <h2 id="ref-title">Kimi K3 official sources</h2>
+    <p>Moonshot AI · Kimi-K3, a natively multimodal open frontier model: 2.8T total parameters (~104B active), a 93-layer 3:1 KDA + MLA hybrid trunk, Block AttnRes (archived every 12 layers), a 16-of-896 Stable LatentMoE (SiTU-GLU), 1M context.</p>
+    <a href="https://arxiv.org/abs/2607.24653" target="_blank" rel="noopener">Kimi K3 technical report <small>Formula (1) KDA recurrence, Block AttnRes and LatentMoE</small></a>
+    <a href="https://huggingface.co/moonshotai/Kimi-K3" target="_blank" rel="noopener">Hugging Face model page <small>moonshotai/Kimi-K3</small></a>
+    <a href="https://huggingface.co/moonshotai/Kimi-K3/blob/main/config.json" target="_blank" rel="noopener">Official config.json <small>93-layer trunk and MoonViT-V2 parameters</small></a>
+    <a href="https://huggingface.co/moonshotai/Kimi-K3/blob/main/modeling_kimi_linear.py" target="_blank" rel="noopener">Language trunk reference implementation <small>KDA / MLA / AttnRes / LatentMoE / SiTU</small></a>
+    <a href="https://huggingface.co/moonshotai/Kimi-K3/blob/main/modeling_kimi_k3.py" target="_blank" rel="noopener">Multimodal vision reference implementation <small>MoonViT-V2 and PatchMergerMLPV2</small></a>
   </dialog>
 
-  <script src="data.js"></script>
-  <script src="math.js"></script>
-  <script src="lessons.js"></script>
-  <script src="math-rendered.js"></script>
-  <script src="../atlas-core/registry.js"></script>
-  <script src="operators.js"></script>
-  <script src="notation.js"></script>
-  <script src="atomic.js"></script>
-  <script src="../atlas-core/flow-view.js"></script>
-  <script src="../atlas-core/atlas-shared.js"></script>
-  <script src="atlas.js"></script>
-  <script src="token-guide.js"></script>
+  <script src="data.js?v=20261220a"></script>
+  <script src="math.js?v=20261220a"></script>
+  <script src="lessons.js?v=20261220a"></script>
+  <script src="math-rendered.js?v=20261220a"></script>
+  <script src="../atlas-core/registry.js?v=20261220a"></script>
+  <script src="operators.js?v=20261220a"></script>
+  <script src="notation.js?v=20261220a"></script>
+  <script src="atomic.js?v=20261220a"></script>
+  <script src="../atlas-core/flow-view.js?v=20261220a"></script>
+  <script src="../atlas-core/atlas-shared.js?v=20261220a"></script>
+  <script src="atlas.js?v=20261220a"></script>
+  <script src="token-guide.js?v=20261220a"></script>
 </body>
 </html>

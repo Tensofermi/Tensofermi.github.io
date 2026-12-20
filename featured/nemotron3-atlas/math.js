@@ -60,7 +60,7 @@ function rms(name, x, width, rows = 'T', output) {
         entry(Y, row + col) + tex`=\gamma_{` + col + tex`}\,\frac{` + entry(X, row + col) + '}{' + denominator + '}'
       ],
       '[' + rows + ', ' + width + '] → [' + rows + ', ' + width + ']',
-      'NemotronHRMSNorm 在 FP32 下求逐行均方根，乘以可学习增益 γ 后转回 BF16。'
+      'NemotronHRMSNorm computes each row’s RMS in FP32, multiplies by the learned gain γ and casts back to BF16.'
     ),
     normSymbols: [X, Y],
     perToken

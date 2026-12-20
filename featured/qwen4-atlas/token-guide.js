@@ -1,15 +1,15 @@
-// 10-step token walkthrough for Qwen4-35B-A3B ("跟着一个 token 读图")
+// 10-step token walkthrough for Qwen4-35B-A3B ("follow one token through the graph")
 const tokenPath = [
-  ['词表编号', 'ids', '编码输入序列', 'text', '在示意序列「猫｜看｜猫」中跟踪末位“猫”（t = 2）。分词器将其编码为 248,320 词表内的整数 ID，原始 ID 同时留作第 2 层 N-gram PLE 查表键。'],
-  ['查表成向量', 'lookup', '按行读取词嵌入', 'text', '按整数编号从非绑定词嵌入表取出 2,048 维向量。此时首尾两个“猫”的初始表示完全相同。'],
-  ['M-RoPE 与 4 路展开', 'hcExpand', '复制为 4 路并行残差流', 'embed', '按 [11, 11, 10] 交错生成前 64 维部分 3D M-RoPE 频率后，将 2,048 维嵌入复制为 4 路并行残差流（8,192 维）送入主干。'],
-  ['第 2 层 N-gram PLE', 'pleHash', '查 20.48B 哈希词表并拼接 16 头', 'backbone', '行至 L01（配置 1-based ple_layer_ids=[2]）入口，将“看｜猫”与“猫｜看｜猫”用 16 个素数哈希头检索 20.48B 词表，再经有符号开方门控与膨胀卷积注入 4 路流。'],
-  ['4 路门控读出', 'hcRead', '按 4 路加权均值读出子层输入', 'backbone', '每个子层入口对 4 路流做分组零中心 RMSNorm，经 256 维低秩瓶颈产生逐通道门并求 4 路均值得到 2,048 维输入 X，同时算出 4 路 2σ 写回权重。'],
-  ['Gated DeltaNet 递推', 'gdnRec', '外积修正得新 FP32 状态', 'backbone', '在占 3/4 的 30 层线性注意力中，末位“猫”先以头级标量遗忘门 α 衰减旧状态，再按 Delta Rule 写入预测残差外积修正，每层仅占恒定 2.0 MiB FP32 状态。'],
-  ['QSA 压缩块索引', 'qsaIndex', '因果精选 Top-512 块并拼当前尾块', 'backbone', '每第 4 层（L03/07/…/39）进入 QSA：4:1 MQA 索引器对 4-token 均值压缩块做 4 头 ReLU 打分，精选 Top-512 块（2,048 tok）并拼上当前未满尾块。'],
-  ['稀疏 GQA 与输出门', 'qsaAttn', '在稀疏集合上做 FP32 Softmax', 'backbone', '16:2 GQA 仅在索引器选出的稀疏 KV 集合（≤ 2,051 槽位）上执行前 64 维 M-RoPE 因果注意力，随后乘 Sigmoid 输出门并经 2σ 注回 4 路流。'],
-  ['8/256 MoE + 共享门', 'moeRoute', '选 Top-8 并重归一化权重', 'backbone', '全 40 层前馈均采用 FP32 Softmax 路由选出 8/256 个 512 维 SwiGLU 专家并重归一化权重，同时并行叠加 1 个 Sigmoid 标量门控共享专家。'],
-  ['4 路坍缩与词表投影', 'logits', '投影到 248,320 词表', 'output', '40 层结束后由终末 hyper_connection_mixer 将 4 路流坍缩回单路 2,048 维，右乘非绑定 LM Head 输出 248,320 个候选分数（推理可配 2B 混合 MTP 多步起草）。']
+  ['Vocabulary id', 'ids', 'Encode the input sequence', 'text', 'In the example sentence “cat | sees | cat”, follow the last “cat” (t = 2). The tokenizer encodes it as an integer id in the 248,320-entry vocabulary; the raw id is also kept as the lookup key for the layer-2 N-gram PLE.'],
+  ['Look up as a vector', 'lookup', 'Read embedding rows', 'text', 'Reads a 2,048-dim vector from the untied embedding table by integer id. At this point the first and last “cat” have exactly the same initial representation.'],
+  ['M-RoPE and 4-stream expansion', 'hcExpand', 'Copy into 4 parallel residual streams', 'embed', 'After building the partial 3D M-RoPE frequencies for the first 64 dims, interleaved as [11, 11, 10], the 2,048-dim embedding is copied into 4 parallel residual streams (8,192 dims) for the trunk.'],
+  ['Layer-2 N-gram PLE', 'pleHash', 'Look up the 20.48B hash table and concatenate 16 heads', 'backbone', 'At the entry of L01 (1-based ple_layer_ids = [2] in the config), “sees | cat” and “cat | sees | cat” are looked up in the 20.48B table with 16 prime hash heads, then injected into the 4 streams through a signed-sqrt gate and a dilated conv.'],
+  ['4-stream gated read', 'hcRead', 'Read the sub-layer input as a weighted 4-stream mean', 'backbone', 'At each sub-layer entry the 4 streams get a grouped zero-centred RMSNorm; a 256-dim low-rank bottleneck produces per-channel gates, and the 4-stream mean gives the 2,048-dim input X, while the 4-stream 2σ write weights are computed.'],
+  ['Gated DeltaNet recurrence', 'gdnRec', 'Outer-product correction gives the new FP32 state', 'backbone', 'In the 30 linear-attention layers (three quarters of the trunk), the last “cat” first decays the old state with the per-head scalar forget gate α, then writes the outer-product correction of the prediction residual with the delta rule. Each layer keeps only a constant 2.0 MiB FP32 state.'],
+  ['QSA compressed-block index', 'qsaIndex', 'Causally pick the Top-512 blocks and append the current tail block', 'backbone', 'Every 4th layer (L03/07/…/39) enters QSA: the 4:1 MQA indexer scores 4-token mean-compressed blocks with a 4-head ReLU, picks the Top-512 blocks (2,048 tok) and appends the current unfilled tail block.'],
+  ['Sparse GQA and output gate', 'qsaAttn', 'FP32 softmax over the sparse set', 'backbone', '16:2 GQA runs causal attention with M-RoPE on the first 64 dims only over the sparse KV set chosen by the indexer (≤ 2,051 slots), then multiplies by the sigmoid output gate and writes back into the 4 streams with 2σ.'],
+  ['8/256 MoE + shared gate', 'moeRoute', 'Pick the Top-8 and renormalise the weights', 'backbone', 'The feed-forward of all 40 layers uses FP32 softmax routing to pick 8 of 256 SwiGLU experts (512 wide) and renormalise their weights, with 1 sigmoid scalar-gated shared expert added in parallel.'],
+  ['4-stream collapse and vocabulary projection', 'logits', 'Project onto the 248,320-entry vocabulary', 'output', 'After 40 layers, the final hyper_connection_mixer collapses the 4 streams back into one 2,048-dim stream, and the untied LM head gives 248,320 candidate scores (a 2B hybrid MTP can draft several steps at inference).']
 ];
 
 const guideBox = document.querySelector('#token-guide');
@@ -32,7 +32,7 @@ function showTokenStage(index) {
 
   guideBody.innerHTML =
     '<div class="trace-copy"><h3>' + htmlEscape(label) + '</h3><p>' + htmlEscape(text) + '</p></div>' +
-    '<button type="button" class="trace-open" data-locate="' + currentTrace + '">在架构总图中定位</button>' +
+    '<button type="button" class="trace-open" data-locate="' + currentTrace + '">Find in the main graph</button>' +
     '<div class="trace-flow">' + renderFlow('trace-' + key, key, 'text', book[key].title) + '</div>';
 
   document.querySelectorAll('#diagram .box.traced').forEach(el => el.classList.remove('traced'));
@@ -50,11 +50,11 @@ guideTabs.innerHTML = tokenPath.map(([name], i) =>
 
 // Every symbol here appears verbatim in book glossaries so KaTeX pre-compilation always covers them.
 const conventions = [
-  [tex`\mathrm{id}_{bt}`, '词表编号'],
-  [tex`X_{\mathrm{emb}}`, '2048 维词向量'],
-  ['H', '4 路残差总线'],
-  ['X', '门控读出输入'],
-  ['Y', '子层输出回写']
+  [tex`\mathrm{id}_{bt}`, 'Vocabulary id'],
+  [tex`X_{\mathrm{emb}}`, '2048-dim token vector'],
+  ['H', '4-stream residual bus'],
+  ['X', 'Gated read-out input'],
+  ['Y', 'Sub-layer output written back']
 ];
 
 guideBox.querySelector('.trace-conventions').innerHTML = conventions

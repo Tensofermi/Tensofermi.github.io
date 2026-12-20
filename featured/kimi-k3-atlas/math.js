@@ -63,7 +63,7 @@ function rms(name, x, width, rows = 'T', output) {
         entry(Y, row + col) + tex`=\gamma_{` + col + tex`}\,\frac{` + entry(X, row + col) + '}{' + denominator + '}'
       ],
       '[' + rows + ', ' + width + '] → [' + rows + ', ' + width + ']',
-      '每行独立计算均方根分母，再用该通道学习到的缩放系数 γ 调整。'
+      'Each row computes its RMS denominator on its own, then the learned per-channel scale γ adjusts it.'
     ),
     normSymbols: [X, Y],
     perToken

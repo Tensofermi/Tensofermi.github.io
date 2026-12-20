@@ -41,7 +41,7 @@ function layerNorm(name, inSym = 'H', outSym = 'X', width = 12288) {
         outSym + tex`_{td}=\gamma_d\,\frac{` + inSym + tex`_{td}-\mu_t}{\sqrt{\sigma_t^2+\varepsilon}}+\beta_d`
       ],
       '[T, ' + width + '] → [T, ' + width + ']',
-      '完整 LayerNorm：减去行均值 μ 并除以行标准差，再乘缩放 γ 加偏置 β。'
+      'Full LayerNorm: subtract the row mean μ, divide by the row standard deviation, then scale by γ and add the bias β.'
     ),
     lnSymbols: [inSym, outSym, width]
   };

@@ -1,15 +1,15 @@
-// 10-step token walkthrough for GPT-3 175B ("跟着一个 token 读图")
+// 10-step token walkthrough for GPT-3 175B ("follow one token through the graph")
 const tokenPath = [
-  ['BPE 词表编号', 'bpe', 'Byte-level BPE 分词', 'tok', '在示意序列「猫｜看｜猫」中跟踪末位“猫”（t = 2）。Byte-level BPE 将其切分为 50,257 词表内的整数 ID。'],
-  ['词嵌入查表', 'tokLookup', '词嵌入查表', 'tok', '按编号读取共享词嵌入矩阵 E_tok 的整行，得到 12,288 维词向量。此时首尾两个“猫”完全一致。'],
-  ['加绝对位置嵌入', 'embAdd', '词嵌入与位置嵌入相加', 'embed', '直接加上可学习位置表 W_pos 的第 t = 2 行。这一步使末位“猫”在进入 L00 前就与句首的“猫”区分开来，但也限定了 2,048 上下文上限。'],
-  ['Pre-LayerNorm', 'preLn', '标准化并施加仿射变换 γ, β', 'backbone', '每层子块前先做完整 LayerNorm：先减去 12,288 个通道的均值 μ，再除以标准差 √(σ²+ε)，最后施加 γ 与偏置 β 得到 X。'],
-  ['融合 QKV 分头', 'qkv', '拆出 Q、K、V 与 96 个头', 'backbone', '通过单次 12,288 → 36,864 线性投影与偏置，拆出 96 个 128 维的 Q、K、V 头；每层 K、V 均全量缓存。'],
-  ['因果注意力读取', 'denseScore', '沿历史位置做 Softmax', 'backbone', 'Dense 层读取全部历史（0…t），Banded Sparse 层按稀疏集合读取（两类层交替排布，本页假设按偶/奇交替）；按权重对 Value 加权求和，融入上下文。'],
-  ['残差相加', 'resAdd', '单路残差相加', 'backbone', '拼接 96 头输出并投影回 12,288 维后，直接加回未归一化的单路主残差流 H。'],
-  ['4× 升维与 GELU', 'ffnUp', '执行 tanh 近似 GELU', 'backbone', '经第二次 Pre-LN 后，通过全稠密 4× 升维（12,288 → 49,152）与单分支 GELU 激活——无 SwiGLU 门控也无 MoE 稀疏路由。'],
-  ['最终 LayerNorm', 'finalLn', '取序列末位置', 'output', '走完全部 96 层解码器块后，执行最终 LayerNorm 并取出末位“猫”对应的 12,288 维隐藏表示。'],
-  ['绑定词表打分', 'tiedHead', '复用 E_tokᵀ 投影词表', 'output', '直接右乘输入词嵌入矩阵的转置 E_tok^T，产出 50,257 个候选词元分数，再贪心或按温度采样下一词元。']
+  ['BPE vocabulary id', 'bpe', 'Byte-level BPE tokenisation', 'tok', 'Follow the last “cat” (t = 2) in the example sentence “cat | sees | cat”. Byte-level BPE turns it into an integer id in the 50,257-token vocabulary.'],
+  ['Embedding lookup', 'tokLookup', 'Embedding lookup', 'tok', 'The id selects a whole row of the shared embedding matrix E_tok: a 12,288-dim token vector. At this point the first and last “cat” are identical.'],
+  ['Add the absolute position embedding', 'embAdd', 'Add token and position embeddings', 'embed', 'Row t = 2 of the learned position table W_pos is added. This is what tells the last “cat” apart from the first one before L00, and also what caps the context at 2,048.'],
+  ['Pre-LayerNorm', 'preLn', 'Normalise and apply the affine γ, β', 'backbone', 'Each sub-block starts with a full LayerNorm: subtract the mean μ of the 12,288 channels, divide by the standard deviation √(σ²+ε), then apply γ and the bias β to get X.'],
+  ['Fused QKV and head split', 'qkv', 'Split out Q, K, V and 96 heads', 'backbone', 'One 12,288 → 36,864 linear projection with a bias splits into 96 Q, K and V heads of 128 dims; every layer caches the full K and V.'],
+  ['Causal attention read', 'denseScore', 'Softmax over past positions', 'backbone', 'Dense layers read the whole history (0…t); banded sparse layers read the sparse set (the two alternate; this page assumes even/odd). The values are summed with those weights, mixing in context.'],
+  ['Residual add', 'resAdd', 'Residual add, single stream', 'backbone', 'The 96 head outputs are concatenated, projected back to 12,288 dims and added straight to the unnormalised single residual stream H.'],
+  ['4× up-projection and GELU', 'ffnUp', 'Apply the tanh-approximated GELU', 'backbone', 'After the second Pre-LN comes a fully dense 4× up-projection (12,288 → 49,152) with a single-branch GELU: no SwiGLU gate, no sparse MoE routing.'],
+  ['Final LayerNorm', 'finalLn', 'Take the last position', 'output', 'After all 96 decoder blocks, the final LayerNorm is applied and the 12,288-dim hidden state of the last “cat” is taken.'],
+  ['Score with the tied vocabulary', 'tiedHead', 'Vocabulary projection reusing E_tokᵀ', 'output', 'It is multiplied by the transposed input embedding E_tok^T, giving scores for 50,257 candidate tokens; the next token is then picked greedily or by temperature sampling.']
 ];
 
 const guideBox = document.querySelector('#token-guide');
@@ -32,7 +32,7 @@ function showTokenStage(index) {
 
   guideBody.innerHTML =
     '<div class="trace-copy"><h3>' + htmlEscape(label) + '</h3><p>' + htmlEscape(text) + '</p></div>' +
-    '<button type="button" class="trace-open" data-locate="' + currentTrace + '">在架构总图中定位</button>' +
+    '<button type="button" class="trace-open" data-locate="' + currentTrace + '">Find in the main graph</button>' +
     '<div class="trace-flow">' + renderFlow('trace-' + key, key, 'tok', book[key].title) + '</div>';
 
   document.querySelectorAll('#diagram .box.traced').forEach(el => el.classList.remove('traced'));
@@ -49,11 +49,11 @@ guideTabs.innerHTML = tokenPath.map(([name], i) =>
 ).join('');
 
 const conventions = [
-  [tex`\mathrm{id}`, 'BPE 编号'],
-  [tex`E_{\mathrm{tok}}`, '共享词表'],
-  [tex`W_{\mathrm{pos}}`, '绝对位置表'],
-  ['H', '单路残差流'],
-  ['X', 'LayerNorm 输入']
+  [tex`\mathrm{id}`, 'BPE id'],
+  [tex`E_{\mathrm{tok}}`, 'Shared vocabulary'],
+  [tex`W_{\mathrm{pos}}`, 'Absolute position table'],
+  ['H', 'Single residual stream'],
+  ['X', 'LayerNorm input']
 ];
 
 guideBox.querySelector('.trace-conventions').innerHTML = conventions

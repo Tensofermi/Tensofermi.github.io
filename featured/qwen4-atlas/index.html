@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Qwen4-35B-A3B（35B 主干 / 3B 激活 + 20B N-gram PLE + 2B MTP）交互式架构图谱：40 层 3:1 Gated DeltaNet + Qwen Sparse Attention 压缩索引、4 路门控残差总线、第 2 层 N-gram PLE 与 256 选 8 稀疏 MoE 原子算子有向图。">
+  <meta name="description" content="Qwen4-35B-A3B (35B trunk / 3B active + 20B N-gram PLE + 2B MTP) as an interactive architecture atlas: 40 layers of 3:1 Gated DeltaNet + Qwen Sparse Attention with a compressed indexer, a 4-stream gated residual bus, a layer-2 N-gram PLE and an 8-of-256 sparse MoE, down to a graph of atomic operators.">
   <meta name="theme-color" content="#fbfcfe">
-  <title>Qwen4-35B-A3B · 架构图谱 | Tensofermi</title>
+  <title>Qwen4-35B-A3B · Architecture atlas | Tensofermi</title>
   <link rel="shortcut icon" href="../../images/main.png">
   <script>
     (function () {
@@ -20,13 +20,16 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="../atlas-core/atlas-core.css">
+  <link rel="stylesheet" href="../../css/lab-bar.css?v=20261220a">
+  <link rel="stylesheet" href="../atlas-core/atlas-core.css?v=20261220a">
 </head>
 <body data-model="qwen4">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#ai">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Qwen4-35B-A3B atlas</span></nav>
+  </header>
   <header class="toolbar">
     <div class="identity">
-      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">←<span class="back-label"> Featured</span></a>
-      <span class="sep" aria-hidden="true"></span>
       <svg class="brandmark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
         <circle cx="15" cy="15" r="9.5" fill="none" stroke="var(--brand-stroke)" stroke-width="2.5"/>
         <path d="M18.5 18.5 26 26" fill="none" stroke="var(--brand-stroke)" stroke-width="2.6" stroke-linecap="round"/>
@@ -35,25 +38,25 @@
       <h1>Qwen4 <em>35B-A3B</em></h1>
     </div>
 
-    <nav aria-label="计算路径">
-      <button type="button" data-mode="overview" aria-pressed="true">架构总览</button>
+    <nav aria-label="Computation path">
+      <button type="button" data-mode="overview" aria-pressed="true">Overview</button>
       <button type="button" data-mode="prefill" aria-pressed="false">Prefill</button>
       <button type="button" data-mode="decode" aria-pressed="false">Decode</button>
     </nav>
 
     <div class="tools">
-      <button type="button" id="reset" title="收起全部展开模块" aria-label="收起全部模块" disabled>
+      <button type="button" id="reset" title="Collapse every expanded block" aria-label="Collapse all blocks" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v4H4m16 0h-4V4M4 16h4v4m8 0v-4h4"/></svg>
-        <span>收起全部</span>
+        <span>Collapse all</span>
       </button>
-      <button type="button" id="share" title="复制当前展开状态链接" aria-label="分享当前视图">
+      <button type="button" id="share" title="Copy a link to this view" aria-label="Share this view">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.93M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 1 0 7.07 7.07L13 19.07"/></svg>
-        <span id="share-label">分享</span>
+        <span id="share-label">Share</span>
       </button>
-      <button type="button" id="refs" aria-label="模型资料" title="模型资料">
+      <button type="button" id="refs" aria-label="Sources" title="Sources">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zm9 1v15"/></svg>
       </button>
-      <button type="button" id="theme-toggle" aria-label="切换浅色或深色主题" title="切换浅色 / 深色模式">
+      <button type="button" id="theme-toggle" aria-label="Switch between light and dark theme" title="Light / dark theme">
         <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="4"/>
           <path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2.5 12h2M19.5 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
@@ -68,15 +71,15 @@
   <main>
     <section class="map-head">
       <div class="map-head-copy">
-        <h2 id="title">模型计算图</h2>
-        <p id="guide">点击任意节点即可在原位逐层展开至单个原子公式。40 层主干以 3 Gated DeltaNet : 1 QSA 交替，第 2 层（L01）注入 20B N-gram PLE，全层运行于 4 路门控残差总线之上。</p>
-        <div class="spec-line" aria-label="核心规格">
-          <span><b>35B</b> 主干 (+20B PLE / 2B MTP)</span>
-          <span><b>~3B</b> 激活</span>
-          <span><b>1M</b> 上下文</span>
-          <span><b>40</b> 层 (30 DeltaNet + 10 QSA)</span>
-          <span><b>8/256</b> MoE + 1 门控共享</span>
-          <span><b>4 路</b> Gated Residual</span>
+        <h2 id="title">Model graph</h2>
+        <p id="guide">Click any node to expand it in place, layer by layer, down to single atomic formulas. The 40-layer trunk alternates 3 Gated DeltaNet : 1 QSA, layer 2 (L01) injects a 20B N-gram PLE, and every layer runs on a 4-stream gated residual bus.</p>
+        <div class="spec-line" aria-label="Key specs">
+          <span><b>35B</b> trunk (+20B PLE / 2B MTP)</span>
+          <span><b>~3B</b> active</span>
+          <span><b>1M</b> context</span>
+          <span><b>40</b> layers (30 DeltaNet + 10 QSA)</span>
+          <span><b>8/256</b> MoE + 1 gated shared</span>
+          <span><b>4-stream</b> Gated Residual</span>
         </div>
       </div>
       <div id="phase"></div>
@@ -86,75 +89,75 @@
 
     <details class="concept-guide">
       <summary>
-        <span><strong>核心术语速览</strong><small>6 个关键机制（4 路 Gated Residual / 第 2 层 N-gram PLE / Gated DeltaNet / QSA 压缩索引 / 3D 部分 M-RoPE / 稀疏 MoE + MTP）</small></span>
+        <span><strong>Key terms</strong><small>6 key mechanisms (4-stream gated residual / layer-2 N-gram PLE / Gated DeltaNet / QSA compressed indexer / 3D partial M-RoPE / sparse MoE + MTP)</small></span>
       </summary>
       <div class="concept-grid">
-        <div class="concept-item"><b>4 路门控残差 (Gated Residual)</b>隐藏总线拓宽为 4 路并行流（4×2,048=8,192 维）。每个子层入口经 256 维低秩瓶颈生成逐通道权重并加权均值读出，出口按 2σ 标量门注回 4 路流。</div>
-        <div class="concept-item"><b>第 2 层 N-gram PLE (20.48B)</b>仅在 1-based 第 2 层（即 L01，<code>ple_layer_ids=[2]</code>）注入：用 16 个素数哈希头检索 2-gram/3-gram 词表（约 1.6 亿行 × 128 维，可 CPU 卸载），经有符号开方门控与膨胀短卷积写入 4 路流。</div>
-        <div class="concept-item"><b>Gated DeltaNet (30/40 层)</b>占 3/4 的线性注意力层：16 QK 头对 32 V 头（头宽 128），经长度 4 因果卷积与 L2 归一化，用头级标量遗忘门 α 与步长 β 更新恒定 FP32 状态（30 层共 60.0 MiB）。</div>
-        <div class="concept-item"><b>Qwen Sparse Attention (10/40 层)</b>每第 4 层（L03/07/…/39）采用 16:2 GQA（头宽 256、QK-Norm、Sigmoid 输出门），配 4:1 MQA 压缩索引器按 4-token 块打分并精选 Top-512 块（2,048 token + 尾块）。</div>
-        <div class="concept-item"><b>3D 交错部分 M-RoPE</b>在 256 维注意力头中仅对前 25%（64 维 = 32 频对，按 <code>[11, 11, 10]</code> 交错编码 T/H/W）施加旋转位置编码，其余 192 维保持 NoPE，支持原生 1M 上下文与视频/图像坐标。</div>
-        <div class="concept-item"><b>8/256 MoE 与混合 MTP</b>全 40 层均采用 Softmax Top-8 路由（256 专家，中间维 512）叠加 1 个 Sigmoid 门控共享专家；另附 1 层约 2B 的全注意力混合 MTP 头用于多步推测解码。</div>
+        <div class="concept-item"><b>4-stream gated residual</b>The hidden bus is widened to 4 parallel streams (4 × 2,048 = 8,192 dims). At each sub-layer entry a 256-dim low-rank bottleneck produces per-channel weights for a weighted-mean read-out; at the exit a 2σ scalar gate writes back into the 4 streams.</div>
+        <div class="concept-item"><b>Layer-2 N-gram PLE (20.48B)</b>Injected only at the 1-based layer 2 (i.e. L01, <code>ple_layer_ids=[2]</code>): 16 prime hash heads look up a 2-gram/3-gram table (about 160M rows × 128 dims, can be offloaded to CPU), written into the 4 streams through a signed-sqrt gate and a dilated short conv.</div>
+        <div class="concept-item"><b>Gated DeltaNet (30/40 layers)</b>The linear-attention layers, three quarters of the trunk: 16 QK heads over 32 V heads (head width 128), a length-4 causal conv and L2 normalisation, and a per-head scalar forget gate α and step β updating a constant FP32 state (60.0 MiB over 30 layers).</div>
+        <div class="concept-item"><b>Qwen Sparse Attention (10/40 layers)</b>Every 4th layer (L03/07/…/39) uses 16:2 GQA (head width 256, QK-norm, sigmoid output gate) with a 4:1 MQA compressed indexer that scores 4-token blocks and picks the Top-512 (2,048 tokens + the tail block).</div>
+        <div class="concept-item"><b>3D interleaved partial M-RoPE</b>Of each 256-dim attention head only the first 25% (64 dims = 32 frequency pairs, interleaved as <code>[11, 11, 10]</code> over T/H/W) gets rotary position encoding; the other 192 dims stay NoPE, supporting native 1M context and video/image coordinates.</div>
+        <div class="concept-item"><b>8/256 MoE and hybrid MTP</b>All 40 layers use softmax Top-8 routing (256 experts, intermediate 512) plus 1 sigmoid-gated shared expert; there is also a 1-layer, ~2B full-attention hybrid MTP head for multi-step speculative decoding.</div>
       </div>
     </details>
 
     <details id="token-guide">
       <summary>
         <span class="guide-summary-left">
-          <strong>跟着一个 token 读图</strong>
-          <small>文本主路径 · 10 步从「猫｜看｜猫」穿过 4 路残差 / N-gram PLE / DeltaNet / QSA 稀疏索引 / MoE</small>
+          <strong>Follow one token through the graph</strong>
+          <small>The text path · 10 steps taking “cat | sees | cat” through the 4-stream residual / N-gram PLE / DeltaNet / QSA sparse indexer / MoE</small>
         </span>
         <span class="guide-summary-symbols" id="summary-symbols" aria-hidden="true"></span>
       </summary>
       <div class="trace-inner">
-        <div class="trace-conventions" aria-label="语言主干统一记号"></div>
+        <div class="trace-conventions" aria-label="Notation for the language trunk"></div>
         <div class="trace-bar">
-          <div class="trace-stages" id="token-stages" role="group" aria-label="前向计算阶段"></div>
+          <div class="trace-stages" id="token-stages" role="group" aria-label="Forward-pass stages"></div>
           <div class="trace-stepper">
-            <button type="button" id="trace-prev" aria-label="上一步">‹</button>
+            <button type="button" id="trace-prev" aria-label="Previous step">‹</button>
             <span id="trace-count">1 / 10</span>
-            <button type="button" id="trace-next" aria-label="下一步">›</button>
+            <button type="button" id="trace-next" aria-label="Next step">›</button>
           </div>
         </div>
         <div id="token-stage" aria-live="polite"></div>
       </div>
     </details>
 
-    <section id="canvas" aria-label="交互架构图">
+    <section id="canvas" aria-label="Interactive architecture graph">
       <svg id="edges" aria-hidden="true"></svg>
       <div id="diagram"></div>
-      <noscript><div class="noscript-summary"><strong>Qwen4-35B-A3B 架构摘要</strong>：35B 主干（~3B 激活）+ 20B 第 2 层 N-gram PLE 词表 + 2B 混合 MTP，原生多模态 27 层 ViT（16×16×2 时空分块、2×2 合并），40 层 3:1 混合主干（30 层 Gated DeltaNet 恒定 60 MiB FP32 状态 + 10 层 Qwen Sparse Attention 16:2 GQA 与 4-token 压缩 Top-2048 索引器），4 路门控残差总线（低秩 256），全 40 层 256 选 8 路由 + 1 门控共享 SwiGLU MoE，原生 1M 上下文。请启用 JavaScript 查看交互式计算图与公式推导。</div></noscript>
+      <noscript><div class="noscript-summary"><strong>Qwen4-35B-A3B in brief</strong>: a 35B trunk (~3B active) + a 20B layer-2 N-gram PLE table + a 2B hybrid MTP; a natively multimodal 27-layer ViT (16×16×2 spatio-temporal patches, 2×2 merge); a 40-layer 3:1 hybrid trunk (30 Gated DeltaNet layers with a constant 60 MiB FP32 state + 10 Qwen Sparse Attention layers with 16:2 GQA and a 4-token compressed Top-2048 indexer); a 4-stream gated residual bus (rank 256); an 8-of-256 routed + 1 gated shared SwiGLU MoE in all 40 layers; native 1M context. Enable JavaScript to explore the interactive graph and the formulas.</div></noscript>
     </section>
   </main>
 
-  <aside id="floating-dock" class="floating-dock" hidden aria-label="快捷导航">
-    <span id="dock-status">已展开 1 个模块</span>
-    <button type="button" id="dock-top" title="回到顶部">↑ 顶部</button>
-    <button type="button" id="dock-reset" title="收起全部展开模块">收起全部</button>
+  <aside id="floating-dock" class="floating-dock" hidden aria-label="Quick navigation">
+    <span id="dock-status">Expanded: 1 block</span>
+    <button type="button" id="dock-top" title="Back to top">↑ Top</button>
+    <button type="button" id="dock-reset" title="Collapse every expanded block">Collapse all</button>
   </aside>
 
   <dialog id="sources" aria-labelledby="ref-title">
-    <button type="button" class="close" aria-label="关闭">×</button>
-    <h2 id="ref-title">Qwen4-35B-A3B 官方资料</h2>
-    <p>Qwen Team · Qwen4-35B-A3B 原生多模态开源模型：35B 主干（~3B 激活）+ 20B 第 2 层 N-gram PLE + 2B 混合 MTP，40 层 3:1 Gated DeltaNet + Qwen Sparse Attention，4 路门控残差总线，原生 1,048,576 上下文。</p>
-    <a href="https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920" target="_blank" rel="noopener">HuggingFace 模型页（固定 SHA）<small>Qwen/Qwen4-35B-A3B @ 849378c8</small></a>
-    <a href="https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/849378c8db0d4537b7c6731738147378729d8920/config.json" target="_blank" rel="noopener">官方配置 config.json <small>40 层 3:1 主干、PLE、QSA 索引器与 27 层 ViT</small></a>
-    <a href="https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/849378c8db0d4537b7c6731738147378729d8920/README.md" target="_blank" rel="noopener">官方模型卡片 README.md <small>参数构成、MTP 与推理最佳实践</small></a>
-    <a href="https://github.com/huggingface/transformers/blob/c7dbc44b01662fbf53f9e39bd0ab1902f3e4a20c/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py" target="_blank" rel="noopener">官方 Transformers 参考实现 <small>modeling_qwen4_moe.py @ c7dbc44b</small></a>
-    <a href="https://github.com/huggingface/transformers/blob/c7dbc44b01662fbf53f9e39bd0ab1902f3e4a20c/src/transformers/models/qwen4_moe/configuration_qwen4_moe.py" target="_blank" rel="noopener">官方配置定义 <small>configuration_qwen4_moe.py @ c7dbc44b</small></a>
+    <button type="button" class="close" aria-label="Close">×</button>
+    <h2 id="ref-title">Qwen4-35B-A3B official sources</h2>
+    <p>Qwen Team · Qwen4-35B-A3B, a natively multimodal open model: a 35B trunk (~3B active) + a 20B layer-2 N-gram PLE + a 2B hybrid MTP, 40 layers of 3:1 Gated DeltaNet + Qwen Sparse Attention, a 4-stream gated residual bus, native 1,048,576-token context.</p>
+    <a href="https://huggingface.co/Qwen/Qwen4-35B-A3B/tree/849378c8db0d4537b7c6731738147378729d8920" target="_blank" rel="noopener">Hugging Face model page (pinned SHA)<small>Qwen/Qwen4-35B-A3B @ 849378c8</small></a>
+    <a href="https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/849378c8db0d4537b7c6731738147378729d8920/config.json" target="_blank" rel="noopener">Official config.json <small>40-layer 3:1 trunk, PLE, QSA indexer and 27-layer ViT</small></a>
+    <a href="https://huggingface.co/Qwen/Qwen4-35B-A3B/blob/849378c8db0d4537b7c6731738147378729d8920/README.md" target="_blank" rel="noopener">Official model card README.md <small>Parameter breakdown, MTP and inference best practice</small></a>
+    <a href="https://github.com/huggingface/transformers/blob/c7dbc44b01662fbf53f9e39bd0ab1902f3e4a20c/src/transformers/models/qwen4_moe/modeling_qwen4_moe.py" target="_blank" rel="noopener">Official Transformers reference implementation <small>modeling_qwen4_moe.py @ c7dbc44b</small></a>
+    <a href="https://github.com/huggingface/transformers/blob/c7dbc44b01662fbf53f9e39bd0ab1902f3e4a20c/src/transformers/models/qwen4_moe/configuration_qwen4_moe.py" target="_blank" rel="noopener">Official config definition <small>configuration_qwen4_moe.py @ c7dbc44b</small></a>
   </dialog>
 
-  <script src="data.js"></script>
-  <script src="math.js"></script>
-  <script src="lessons.js"></script>
-  <script src="math-rendered.js"></script>
-  <script src="../atlas-core/registry.js"></script>
-  <script src="operators.js"></script>
-  <script src="notation.js"></script>
-  <script src="atomic.js"></script>
-  <script src="../atlas-core/flow-view.js"></script>
-  <script src="../atlas-core/atlas-shared.js"></script>
-  <script src="atlas.js"></script>
-  <script src="token-guide.js"></script>
+  <script src="data.js?v=20261220a"></script>
+  <script src="math.js?v=20261220a"></script>
+  <script src="lessons.js?v=20261220a"></script>
+  <script src="math-rendered.js?v=20261220a"></script>
+  <script src="../atlas-core/registry.js?v=20261220a"></script>
+  <script src="operators.js?v=20261220a"></script>
+  <script src="notation.js?v=20261220a"></script>
+  <script src="atomic.js?v=20261220a"></script>
+  <script src="../atlas-core/flow-view.js?v=20261220a"></script>
+  <script src="../atlas-core/atlas-shared.js?v=20261220a"></script>
+  <script src="atlas.js?v=20261220a"></script>
+  <script src="token-guide.js?v=20261220a"></script>
 </body>
 </html>

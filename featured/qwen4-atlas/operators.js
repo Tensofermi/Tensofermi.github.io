@@ -8,152 +8,152 @@ const section = (title, source, ops) => ({
 });
 
 const swigluBody = (inSym, outSym, interDim) => [
-  mm('gate 投影', inSym, 'N', 2048, 'W1', interDim, 'G', '门控分支投影（无偏置）。'),
-  mm('up 投影', inSym, 'N', 2048, 'W3', interDim, 'U', '内容分支投影（无偏置）。'),
-  { ...op('SwiGLU 门控激活', '[N, ' + interDim + '] ⊙ [N, ' + interDim + '] → [N, ' + interDim + ']', 'SwiGLU 逐元素门控激活：SiLU(G) ⊙ U。'), example: [tex`G=(2,-1),\,U=(1.5,2)\Rightarrow F\approx(2.642,-0.538)`] },
-  mm('down 投影', 'F', 'N', interDim, 'W2', 2048, outSym, '映回 2,048 维隐藏空间。')
+  mm('Gate projection', inSym, 'N', 2048, 'W1', interDim, 'G', 'Gate-branch projection (no bias).'),
+  mm('Up projection', inSym, 'N', 2048, 'W3', interDim, 'U', 'Content-branch projection (no bias).'),
+  { ...op('SwiGLU gated activation', '[N, ' + interDim + '] ⊙ [N, ' + interDim + '] → [N, ' + interDim + ']', 'SwiGLU element-wise gated activation: SiLU(G) ⊙ U.'), example: [tex`G=(2,-1),\,U=(1.5,2)\Rightarrow F\approx(2.642,-0.538)`] },
+  mm('Down projection', 'F', 'N', interDim, 'W2', 2048, outSym, 'Maps back to the 2,048-dim hidden space.')
 ];
 
 const book = {
-  ids: section('分词与整型 ID', 'modeling_qwen4_moe.py#L2345', [
-    op('编码输入序列', '文本 → int[B, S]', '词表大小 248,320，含图像/视频媒体占位符 ID（248056 / 248057）。')
+  ids: section('Tokenisation and integer ids', 'modeling_qwen4_moe.py#L2345', [
+    op('Encode the input sequence', 'text → int[B, S]', 'Vocabulary of 248,320, including the image/video media placeholder ids (248056 / 248057).')
   ]),
-  lookup: section('词表查表', 'modeling_qwen4_moe.py#L1587', [
-    op('按行读取词嵌入', '[B, S] → [B, S, 2048]', '独立非绑定词嵌入表；原始整数 ID 同时传入 L01（第 2 层）用于 N-gram PLE。')
+  lookup: section('Vocabulary lookup', 'modeling_qwen4_moe.py#L1587', [
+    op('Read embedding rows', '[B, S] → [B, S, 2048]', 'Separate, untied embedding table; the raw integer ids are also passed to L01 (layer 2) for the N-gram PLE.')
   ]),
-  vpatch: section('2×16×16 时空切块与位置插值', 'modeling_qwen4_moe.py#L1790', [
-    op('展开 2×16×16 时空块', '[P, 3, 2, 16, 16] → [P, 1536]'),
-    mm('Conv3d 时空投影', 'patch', 'P', 1536, 'Wpatch', 1152, 'Xvis', '带偏置 3D 卷积将 1,536 维像素块映射至 1,152 维视觉宽度。'),
-    op('双线性插值 2D 位置嵌入', '[P, 1152] + [P, 1152] → [P, 1152]', '从 48×48（2,304）可学习位置网格双线性重采样至当前图像分辨率（L2000）。')
+  vpatch: section('2×16×16 spatio-temporal patches and position interpolation', 'modeling_qwen4_moe.py#L1790', [
+    op('Unfold 2×16×16 spatio-temporal patches', '[P, 3, 2, 16, 16] → [P, 1536]'),
+    mm('Conv3d spatio-temporal projection', 'patch', 'P', 1536, 'Wpatch', 1152, 'Xvis', 'A biased 3D convolution maps 1,536-dim pixel blocks to the 1,152-dim vision width.'),
+    op('Bilinearly interpolated 2D position embedding', '[P, 1152] + [P, 1152] → [P, 1152]', 'Bilinearly resamples the learned 48×48 (2,304) position grid to the current image resolution (L2000).')
   ]),
-  vit: section('原生 ViT 块 × 27', 'modeling_qwen4_moe.py#L1847', [
-    op('视觉块前置 LayerNorm', '[P, 1152] → [P, 1152]'),
-    mm('融合 QKV 投影', 'Xvn', 'P', 1152, 'Wqkv', 3456, 'QKV', '16 头 × 72 维 × 3 = 3,456（带偏置）。'),
-    op('拆分 QKV 并施加轴向 2D RoPE', '[P, 3456] → 3 × [P, 16, 72]'),
-    mm('每头视觉打分', 'Qh', 'P', 72, 'Khᵀ', 'P', 'S', '16 个视觉头按图像/视频块变长 cu_seqlens 做全双向注意力。'),
-    op('视觉注意力 Softmax', '[16, P, P] → [16, P, P]'),
-    mm('每头读取视觉值', 'softmax(S/√72)', 'P', 'P', 'Vh', 72, 'Oh'),
-    mm('视觉多头输出投影', 'concat(Oh)', 'P', 1152, 'Wo', 1152, 'Y', '映回 1,152 维并接残差与 4,304 维 GELU-tanh MLP（共 27 层）。')
+  vit: section('Native ViT blocks × 27', 'modeling_qwen4_moe.py#L1847', [
+    op('Vision block pre-LayerNorm', '[P, 1152] → [P, 1152]'),
+    mm('Fused QKV projection', 'Xvn', 'P', 1152, 'Wqkv', 3456, 'QKV', '16 heads × 72 dims × 3 = 3,456 (with bias).'),
+    op('Split QKV and apply axial 2D RoPE', '[P, 3456] → 3 × [P, 16, 72]'),
+    mm('Per-head vision scores', 'Qh', 'P', 72, 'Khᵀ', 'P', 'S', 'The 16 vision heads run fully bidirectional attention over variable-length image/video blocks (cu_seqlens).'),
+    op('Vision attention softmax', '[16, P, P] → [16, P, P]'),
+    mm('Per-head read of vision values', 'softmax(S/√72)', 'P', 'P', 'Vh', 72, 'Oh'),
+    mm('Vision multi-head output projection', 'concat(Oh)', 'P', 1152, 'Wo', 1152, 'Y', 'Maps back to 1,152 dims, followed by the residual and a 4,304-wide GELU-tanh MLP (27 layers in all).')
   ]),
-  vmerge: section('PatchMerger (2×2 合并)', 'modeling_qwen4_moe.py#L1805', [
-    op('2×2 空间合并', '[P, 1152] → [P′, 4608]', '先对每 patch 做 LayerNorm(1152)，再将相邻 2×2 拼成 4,608 维。'),
-    mm('视觉对齐第一层', 'U', 'P′', 4608, 'W1', 4608, 'A'),
-    mm('视觉对齐第二层', 'F', 'P′', 4608, 'W2', 2048, 'Y', '投影对齐至语言主干宽度 2,048 维。')
+  vmerge: section('PatchMerger (2×2 merge)', 'modeling_qwen4_moe.py#L1805', [
+    op('2×2 spatial merge', '[P, 1152] → [P′, 4608]', 'First LayerNorm(1152) on each patch, then 2×2 neighbours are joined into 4,608 dims.'),
+    mm('Vision projector, layer 1', 'U', 'P′', 4608, 'W1', 4608, 'A'),
+    mm('Vision projector, layer 2', 'F', 'P′', 4608, 'W2', 2048, 'Y', 'Projected to the language trunk width of 2,048.')
   ]),
-  merge: section('写入多模态槽位', 'modeling_qwen4_moe.py#L2372', [
-    op('替换图像与视频占位符', '[P′, 2048] → [B, S, 2048]', '通过 masked_scatter 将对齐后的视觉向量写入媒体占位符。')
+  merge: section('Write into multimodal slots', 'modeling_qwen4_moe.py#L2372', [
+    op('Replace the image and video placeholders', '[P′, 2048] → [B, S, 2048]', 'Writes the aligned vision vectors into the media placeholders with masked_scatter.')
   ]),
-  mrope: section('3D 交错部分 M-RoPE', 'modeling_qwen4_moe.py#L1083', [
-    op('交错生成 64 维 3D M-RoPE', '[3, B, S] → cos, sin:[B, S, 64]', '在 256 维 QSA 头中仅旋转前 64 维（rope_theta = 10⁷），文本位置三轴相同、视觉按 (T,H,W) 网格编码。')
+  mrope: section('3D interleaved partial M-RoPE', 'modeling_qwen4_moe.py#L1083', [
+    op('Interleaved 64-dim 3D M-RoPE', '[3, B, S] → cos, sin:[B, S, 64]', 'In the 256-dim QSA heads only the first 64 dims rotate (rope_theta = 10⁷); text positions have equal coordinates on the three axes, vision uses the (T,H,W) grid.')
   ]),
-  hcExpand: section('4 路残差流展开', 'modeling_qwen4_moe.py#L1662', [
-    op('复制为 4 路并行残差流', '[B, S, 2048] → [B, S, 8192]', '沿通道维重复 4 份建立 4 路并行总线，贯穿全部 40 层。')
+  hcExpand: section('Expand into 4 residual streams', 'modeling_qwen4_moe.py#L1662', [
+    op('Copy into 4 parallel residual streams', '[B, S, 2048] → [B, S, 8192]', 'Repeats the channels 4 times to build the 4-stream parallel bus through all 40 layers.')
   ]),
 
   // 4-Stream Gated Residual
-  hcRead: section('4 路门控读出与写回权重', 'modeling_qwen4_moe.py#L1509', [
-    rms('4 路分组零中心 RMSNorm', 'H', 2048, 'T', tex`\widehat H`, { grouped: true, outPort: 'Hnorm' }),
-    op('低秩 SiLU 缩放降维', '[T, 8192] → [T, 256]', '先除以 hc_count = 4 再经 SiLU 压缩至 256 维低秩瓶颈（L1510）。'),
-    op('生成逐通道混合门并 4 路均值读出', '[T, 256] → [T, 4, 2048] → [T, 2048]'),
-    mm('写回门线性投影', 'Hnorm', 'T', 8192, 'WinjHC', 4, 'Jhc', '从归一化 4 路流预测每路标量注入门 logit。'),
-    { ...op('生成 4 路标量写回门', '[T, 4] → [T, 4]', '经 2·σ(J_hc / 4) 映射至 (0, 2)，初始值约为 1（L1518）。'), example: [tex`J_{\mathrm{hc}}=(4,0,-4,2)\Rightarrow g\approx(1.462,1.000,0.538,1.245)`] }
+  hcRead: section('4-stream gated read and write weights', 'modeling_qwen4_moe.py#L1509', [
+    rms('4-stream grouped zero-centred RMSNorm', 'H', 2048, 'T', tex`\widehat H`, { grouped: true, outPort: 'Hnorm' }),
+    op('Low-rank SiLU down-projection', '[T, 8192] → [T, 256]', 'First divides by hc_count = 4, then SiLU squashes into the 256-dim low-rank bottleneck (L1510).'),
+    op('Per-channel mixing gates and a 4-stream mean read-out', '[T, 256] → [T, 4, 2048] → [T, 2048]'),
+    mm('Write-gate linear projection', 'Hnorm', 'T', 8192, 'WinjHC', 4, 'Jhc', 'Predicts each stream’s scalar write-gate logit from the normalised 4 streams.'),
+    { ...op('Produce 4-stream scalar write gates', '[T, 4] → [T, 4]', 'Mapped into (0, 2) by 2·σ(J_hc / 4), initially about 1 (L1518).'), example: [tex`J_{\mathrm{hc}}=(4,0,-4,2)\Rightarrow g\approx(1.462,1.000,0.538,1.245)`] }
   ]),
-  hcWrite: section('4 路门控残差写回', 'modeling_qwen4_moe.py#L1564', [
-    op('按标量门注回 4 路残差流', '[T, 4, 2048] + [T, 4] × [T, 2048] → [T, 4, 2048]', '每路流按各自标量权重 g_{tc} 吸收子层输出 Y（L1564–1565）。')
+  hcWrite: section('4-stream gated residual write-back', 'modeling_qwen4_moe.py#L1564', [
+    op('Write back into the 4 residual streams with the scalar gates', '[T, 4, 2048] + [T, 4] × [T, 2048] → [T, 4, 2048]', 'Each stream absorbs the sub-layer output Y with its own scalar weight g_{tc} (L1564–1565).')
   ]),
 
   // Layer 2 (L01) N-gram PLE
-  pleHash: section('16 头 N-gram 素数哈希查表', 'modeling_qwen4_moe.py#L891', [
-    op('段内提取 2-gram 与 3-gram 窗口', 'int[B, S] → 3 × int[B, S]', '按 eos_token_id = 248044 隔离文档边界，构造最近 3 个 token 的滑动窗口。'),
-    op('16 头 SplitMix64 素数哈希', '3 × int[B, S] → int[B, S, 16]', '8 个 2-gram 头 + 8 个 3-gram 头，各自模不同 10⁷ 级素数（10,000,019 起）。'),
-    op('查 20.48B 哈希词表并拼接 16 头', 'int[B, S, 16] → [B, S, 2048]', '总词表 160,003,584 × 128 维 ≈ 20.48B 参数（默认支持 CPU/主机内存卸载，零显存占用）。')
+  pleHash: section('16-head n-gram prime-hash lookup', 'modeling_qwen4_moe.py#L891', [
+    op('Extract 2-gram and 3-gram windows within the segment', 'int[B, S] → 3 × int[B, S]', 'Isolates document boundaries at eos_token_id = 248044 and builds a sliding window of the last 3 tokens.'),
+    op('16-head SplitMix64 prime hashing', '3 × int[B, S] → int[B, S, 16]', '8 2-gram heads + 8 3-gram heads, each modulo a different prime of order 10⁷ (from 10,000,019).'),
+    op('Look up the 20.48B hash table and concatenate 16 heads', 'int[B, S, 16] → [B, S, 2048]', 'The whole table is 160,003,584 × 128 ≈ 20.48B parameters (CPU/host-memory offload supported by default, no GPU memory).')
   ]),
-  pleInject: section('门控流注入与膨胀短卷积', 'modeling_qwen4_moe.py#L978', [
-    mm('PLE 4 路键投影', 'Eple', 'T', 2048, 'WkPle', 8192, 'KpleRaw', '为 4 路残差流分别投影 2,048 维键向量。'),
-    rms('PLE 键分组 RMSNorm', 'KpleRaw', 2048, 'T', tex`K_{\mathrm{ple}}`, { grouped: true, outPort: 'Kple' }),
-    mm('PLE 共享值投影', 'Eple', 'T', 2048, 'WvPle', 2048, 'Vple', '4 路流共享同一 2,048 维词组值向量。'),
-    rms('4 路隐藏查询分组 RMSNorm', 'H', 2048, 'T', tex`Q_{\mathrm{ple}}`, { grouped: true, outPort: 'Qple' }),
-    op('有符号开方流门控', '[T, 4, 2048] → [T, 4, 2048]'),
-    op('膨胀短卷积并注入 4 路残差', '[T, 8192] → [T, 8192]')
+  pleInject: section('Gated stream injection and dilated short conv', 'modeling_qwen4_moe.py#L978', [
+    mm('PLE 4-stream key projection', 'Eple', 'T', 2048, 'WkPle', 8192, 'KpleRaw', 'Projects a 2,048-dim key vector for each of the 4 residual streams.'),
+    rms('Grouped RMSNorm of the PLE keys', 'KpleRaw', 2048, 'T', tex`K_{\mathrm{ple}}`, { grouped: true, outPort: 'Kple' }),
+    mm('PLE shared value projection', 'Eple', 'T', 2048, 'WvPle', 2048, 'Vple', 'The 4 streams share the same 2,048-dim phrase value vector.'),
+    rms('Grouped RMSNorm of the 4-stream hidden queries', 'H', 2048, 'T', tex`Q_{\mathrm{ple}}`, { grouped: true, outPort: 'Qple' }),
+    op('Signed-sqrt stream gate', '[T, 4, 2048] → [T, 4, 2048]'),
+    op('Dilated short conv, injected into 4 streams', '[T, 8192] → [T, 8192]')
   ]),
 
   // Gated DeltaNet (30 linear_attention layers)
-  gdnQkv: section('Gated DeltaNet 投影与短卷积', 'modeling_qwen4_moe.py#L526', [
-    mm('融合 QKV 线性投影', 'X', 'T', 2048, 'WqkvGDN', 8192, 'QKVgdn', 'Q(2,048) + K(2,048) + V(4,096) 联合投影（无偏置）。'),
-    op('因果短卷积与 SiLU 拆分', '[T, 8192] → Q:[16,128], K:[16,128], V:[32,128]'),
-    op('Q/K 分组复用、L2 归一化与缩放', 'Q, K:[T, 16, 128] → [T, 32, 128]', 'FP32 中做 L2 归一化并将 Q 除以 √128（L416–420）。')
+  gdnQkv: section('Gated DeltaNet projection and short conv', 'modeling_qwen4_moe.py#L526', [
+    mm('Fused QKV projection', 'X', 'T', 2048, 'WqkvGDN', 8192, 'QKVgdn', 'Joint Q (2,048) + K (2,048) + V (4,096) projection (no bias).'),
+    op('Causal short conv and SiLU split', '[T, 8192] → Q:[16,128], K:[16,128], V:[32,128]'),
+    op('Group-reuse Q/K, L2-normalise and scale', 'Q, K:[T, 16, 128] → [T, 32, 128]', 'L2 normalisation in FP32, and Q divided by √128 (L416–420).')
   ]),
-  gdnGate: section('头级遗忘门 α 与步长 β', 'modeling_qwen4_moe.py#L559', [
-    mm('步长投影 β', 'X', 'T', 2048, 'WbGDN', 32, 'B', '为 32 个 V 头预测写入步长 logit。'),
-    mm('衰减门投影 a', 'X', 'T', 2048, 'WaGDN', 32, 'Agate', '为 32 个 V 头预测标量衰减 logit。'),
-    op('头级遗忘门与更新步长', 'α:[T, 32], β:[T, 32]')
+  gdnGate: section('Per-head forget gate α and step β', 'modeling_qwen4_moe.py#L559', [
+    mm('Step projection β', 'X', 'T', 2048, 'WbGDN', 32, 'B', 'Predicts the write-step logits of the 32 V heads.'),
+    mm('Decay-gate projection a', 'X', 'T', 2048, 'WaGDN', 32, 'Agate', 'Predicts the scalar decay logits of the 32 V heads.'),
+    op('Per-head forget gate and update step', 'α:[T, 32], β:[T, 32]')
   ]),
-  gdnRec: section('Gated Delta Rule 状态递推', 'modeling_qwen4_moe.py#L435', [
-    op('Gated Delta Rule 状态递推', 'S_t: 恒定 [32, 128, 128] / 层 (2.0 MiB FP32)', 'Prefill 用 64-token 并行分块 UT 变换，Decode 用单步 O(1) 递推。')
+  gdnRec: section('Gated delta-rule state recurrence', 'modeling_qwen4_moe.py#L435', [
+    op('Gated delta-rule state recurrence', 'S_t: constant [32, 128, 128] per layer (2.0 MiB FP32)', 'Prefill uses a parallel chunked UT transform over 64-token chunks; decode uses the single-step O(1) recurrence.')
   ]),
-  gdnOut: section('门控 RMSNorm 与输出投影', 'modeling_qwen4_moe.py#L644', [
-    mm('输出门控投影 z', 'X', 'T', 2048, 'WzGDN', 4096, 'Zgate', '生成 32 × 128 维输出门控张量。'),
-    op('逐头 RMSNorm 与 Sigmoid 门控', '[T, 32, 128] ⊙ [T, 32, 128] → [T, 4096]', 'output_gate_type = "sigmoid"（L496, L118）。'),
-    mm('DeltaNet 输出回投', 'Og', 'T', 4096, 'Wo', 2048, 'Y')
+  gdnOut: section('Gated RMSNorm and output projection', 'modeling_qwen4_moe.py#L644', [
+    mm('Output-gate projection z', 'X', 'T', 2048, 'WzGDN', 4096, 'Zgate', 'Produces the 32 × 128-dim output-gate tensor.'),
+    op('Per-head RMSNorm and sigmoid gate', '[T, 32, 128] ⊙ [T, 32, 128] → [T, 4096]', 'output_gate_type = "sigmoid" (L496, L118).'),
+    mm('DeltaNet output projection', 'Og', 'T', 4096, 'Wo', 2048, 'Y')
   ]),
 
   // Qwen Sparse Attention (10 full_attention layers)
-  qsaQkv: section('QSA 投影、QK-Norm 与部分 M-RoPE', 'modeling_qwen4_moe.py#L1439', [
-    mm('查询 Q 与输出门联合投影', 'X', 'T', 2048, 'WqQSA', 8192, 'QG', '一次输出 16×256 维 Q 与 16×256 维输出门 G。'),
-    op('拆分查询 Q 与输出门 G', '[T, 8192] → Q:[T, 16, 256], G:[T, 4096]'),
-    mm('2 头键投影 K', 'X', 'T', 2048, 'WkQSA', 512, 'K0', '16:2 GQA：仅 2 个 256 维 KV 头。'),
-    mm('2 头值投影 V', 'X', 'T', 2048, 'WvQSA', 512, 'V0', '与 K 共同构成每层 2.0 KiB/tok 的 BF16 KV 缓存。'),
-    op('逐头 QK-Norm 与部分 M-RoPE', 'Q:[T, 16, 256], K:[T, 2, 256]')
+  qsaQkv: section('QSA projection, QK-norm and partial M-RoPE', 'modeling_qwen4_moe.py#L1439', [
+    mm('Joint projection of the query Q and the output gate', 'X', 'T', 2048, 'WqQSA', 8192, 'QG', 'Outputs the 16×256-dim Q and the 16×256-dim output gate G at once.'),
+    op('Split the query Q and the output gate G', '[T, 8192] → Q:[T, 16, 256], G:[T, 4096]'),
+    mm('2-head key projection K', 'X', 'T', 2048, 'WkQSA', 512, 'K0', '16:2 GQA: only 2 KV heads of 256 dims.'),
+    mm('2-head value projection V', 'X', 'T', 2048, 'WvQSA', 512, 'V0', 'Together with K, a BF16 KV cache of 2.0 KiB/tok per layer.'),
+    op('Per-head QK-norm and partial M-RoPE', 'Q:[T, 16, 256], K:[T, 2, 256]')
   ]),
-  qsaIndex: section('QSA 压缩块稀疏索引器', 'modeling_qwen4_moe.py#L1345', [
-    mm('索引器 MQA 联合投影', 'X', 'T', 2048, 'Widx', 640, 'QKidx', '4 Q 头 + 1 共享 K 头 × 128 维 = 640 维。'),
-    op('索引器 MQA 拆分与 4-token 块压缩', '[T, 640] → Q_idx:[4,128], K_blk:[⌊T/4⌋,128]'),
-    op('4 头 ReLU 块打分与 Top-512 选址', '→ 稀疏索引集 I_t (≤ 2,048 + 3 位置)')
+  qsaIndex: section('QSA compressed-block sparse indexer', 'modeling_qwen4_moe.py#L1345', [
+    mm('Indexer MQA joint projection', 'X', 'T', 2048, 'Widx', 640, 'QKidx', '4 Q heads + 1 shared K head × 128 dims = 640 dims.'),
+    op('Indexer MQA split and 4-token block compression', '[T, 640] → Q_idx:[4,128], K_blk:[⌊T/4⌋,128]'),
+    op('4-head ReLU block scoring and Top-512 selection', '→ sparse index set I_t (≤ 2,048 + 3 positions)')
   ]),
-  qsaAttn: section('稀疏 GQA 因果注意力', 'modeling_qwen4_moe.py#L1462', [
-    mm('稀疏 Q·Kᵀ 缩放打分', 'Qrot', 'T', 256, 'Krotᵀ', 'T', 'S', '每组 8 个 Q 头共享 1 个 KV 头，仅保留索引器选出的稀疏列。'),
-    op('稀疏因果掩码与 Softmax', '[16, T, |I_i|] → [16, T, |I_i|]'),
-    mm('按稀疏权重读取 Value', 'P', 'T', 'T', 'V0', 256, 'O')
+  qsaAttn: section('Sparse GQA causal attention', 'modeling_qwen4_moe.py#L1462', [
+    mm('Sparse scaled Q·Kᵀ scores', 'Qrot', 'T', 256, 'Krotᵀ', 'T', 'S', 'Each group of 8 Q heads shares 1 KV head; only the sparse columns chosen by the indexer are kept.'),
+    op('Sparse causal mask and softmax', '[16, T, |I_i|] → [16, T, |I_i|]'),
+    mm('Read values by sparse weight', 'P', 'T', 'T', 'V0', 256, 'O')
   ]),
-  qsaOut: section('QSA 门控输出回投', 'modeling_qwen4_moe.py#L1486', [
-    op('乘 Sigmoid 输出门控', '[T, 4096] ⊙ [T, 4096] → [T, 4096]'),
-    mm('QSA 输出回投', 'Og', 'T', 4096, 'Wo', 2048, 'Y')
+  qsaOut: section('QSA gated output projection', 'modeling_qwen4_moe.py#L1486', [
+    op('Multiply by the sigmoid output gate', '[T, 4096] ⊙ [T, 4096] → [T, 4096]'),
+    mm('QSA output projection', 'Og', 'T', 4096, 'Wo', 2048, 'Y')
   ]),
 
   // Sparse MoE (all 40 layers)
-  moeRoute: section('256 专家 Softmax 路由器', 'modeling_qwen4_moe.py#L719', [
-    mm('路由线性打分', 'X', 'T', 2048, 'Wrouter', 256, 'Lroute', '256 列分别对应 256 个路由专家。'),
-    op('Softmax 路由与 Top-8 归一化', '[T, 256] → Top-8 索引与归一化权重')
+  moeRoute: section('256-expert softmax router', 'modeling_qwen4_moe.py#L719', [
+    mm('Router linear scores', 'X', 'T', 2048, 'Wrouter', 256, 'Lroute', 'The 256 columns are the 256 routed experts.'),
+    op('Softmax routing and Top-8 normalisation', '[T, 256] → Top-8 indices and normalised weights')
   ]),
-  moeExperts: section('8 个入选 SwiGLU 路由专家', 'modeling_qwen4_moe.py#L698', [
-    op('按专家收集 token 行', '[T, 2048] → 各专家 [N, 2048]'),
+  moeExperts: section('8 selected SwiGLU routed experts', 'modeling_qwen4_moe.py#L698', [
+    op('Gather token rows by expert', '[T, 2048] → [N, 2048] per expert'),
     ...swigluBody('Xe', 'Ye', 512),
-    op('加权汇总 8 个专家输出', '8 路专家输出按路由权重相加 → [T, 2048]')
+    op('Weighted sum of the 8 expert outputs', 'The 8 expert outputs added by routing weight → [T, 2048]')
   ]),
-  moeShared: section('1 个门控共享专家', 'modeling_qwen4_moe.py#L743', [
+  moeShared: section('1 gated shared expert', 'modeling_qwen4_moe.py#L743', [
     ...swigluBody('X', 'Y', 512),
-    mm('共享专家门控投影', 'X', 'T', 2048, 'WshGate', 1, 'Lsh', '为每个 token 预测 1 个共享分支标量门。'),
-    op('施加共享专家 Sigmoid 标量门', '[T, 1] × [T, 2048] → [T, 2048]')
+    mm('Shared-expert gate projection', 'X', 'T', 2048, 'WshGate', 1, 'Lsh', 'Predicts 1 scalar gate for the shared branch per token.'),
+    op('Apply the shared expert’s sigmoid scalar gate', '[T, 1] × [T, 2048] → [T, 2048]')
   ]),
-  moeJoin: section('汇合路由与共享分支', 'modeling_qwen4_moe.py#L745', [
-    op('汇合路由与共享分支', '[T, 2048] + [T, 2048] → [T, 2048]')
+  moeJoin: section('Merge routed and shared branches', 'modeling_qwen4_moe.py#L745', [
+    op('Merge routed and shared branches', '[T, 2048] + [T, 2048] → [T, 2048]')
   ]),
 
   // Output Head & Hybrid MTP
-  outCollapse: section('终末 4 路流坍缩与读出', 'modeling_qwen4_moe.py#L1675', [
-    rms('4 路分组零中心 RMSNorm', 'H', 2048, 'T', tex`\widehat H`, { grouped: true, outPort: 'Hnorm' }),
-    op('低秩 SiLU 缩放降维', '[T, 8192] → [T, 256]', '终末 hyper_connection_mixer（use_combine = False）将 4 路汇聚为单路。'),
-    op('生成逐通道混合门并 4 路均值读出', '[T, 256] → [T, 2048]'),
-    op('取序列末位置', '[B, S, 2048] → [B, 2048]')
+  outCollapse: section('Final 4-stream collapse and read-out', 'modeling_qwen4_moe.py#L1675', [
+    rms('4-stream grouped zero-centred RMSNorm', 'H', 2048, 'T', tex`\widehat H`, { grouped: true, outPort: 'Hnorm' }),
+    op('Low-rank SiLU down-projection', '[T, 8192] → [T, 256]', 'The final hyper_connection_mixer (use_combine = False) merges the 4 streams into one.'),
+    op('Per-channel mixing gates and a 4-stream mean read-out', '[T, 256] → [T, 2048]'),
+    op('Take the last position', '[B, S, 2048] → [B, 2048]')
   ]),
-  logits: section('词表投影', 'modeling_qwen4_moe.py#L2697', [
-    mm('投影到 248,320 词表', 'Xlast', 'B', 2048, 'Wlmᵀ', 248320, 'logits', '独立非绑定 lm_head 权重矩阵。')
+  logits: section('Vocabulary projection', 'modeling_qwen4_moe.py#L2697', [
+    mm('Project onto the 248,320-entry vocabulary', 'Xlast', 'B', 2048, 'Wlmᵀ', 248320, 'logits', 'Separate, untied lm_head weight matrix.')
   ]),
-  sample: section('选择下一词元', 'modeling_qwen4_moe.py#L2697', [
-    op('采样或贪心选下一 ID', '[B, 248320] → int[B]')
+  sample: section('Pick the next token', 'modeling_qwen4_moe.py#L2697', [
+    op('Sample, or take the argmax id', '[B, 248320] → int[B]')
   ]),
-  mtp: section('1 层全注意力混合 MTP 头', 'config.json#L79', [
-    op('1 层全注意力混合 MTP 预测', '[T, 2048] → 多步草稿 logits [T, 248320]')
+  mtp: section('1-layer full-attention hybrid MTP head', 'config.json#L79', [
+    op('1-layer full-attention hybrid MTP prediction', '[T, 2048] → multi-step draft logits [T, 248320]')
   ])
 };
 
@@ -183,14 +183,14 @@ function matrixExample(id, f) {
     data.map((r, i) => r.map((x, j) => {
       const cls = mark(i, j) ? ' class="hit"' : '';
       return clickable
-        ? '<button type="button" data-cell="' + id + '" data-r="' + i + '" data-c="' + j + '" aria-label="输出第 ' + (i + 1) + ' 行第 ' + (j + 1) + ' 列" aria-pressed="' + mark(i, j) + '"' + cls + '>' + x + '</button>'
+        ? '<button type="button" data-cell="' + id + '" data-r="' + i + '" data-c="' + j + '" aria-label="Output row ' + (i + 1) + ', column ' + (j + 1) + ' " aria-pressed="' + mark(i, j) + '"' + cls + '>' + x + '</button>'
         : '<span' + cls + '>' + x + '</span>';
     }).join('')).join('') + '</div></div>';
   const selected = left[value.row].map((x, i) => [x, right[i][value.col]]);
-  return '<details class="demo" data-demo="' + id + '"' + (value.open ? ' open' : '') + '><summary>手算一个输出元素</summary><div class="example"><p>缩维示例 · 点选输出元素，查看对应行和列内积。</p><div class="sampleflow">' +
-    matrix('左矩阵', left, 'lhs', i => i === value.row, false) + '<span>×</span>' +
-    matrix('右矩阵', right, 'rhs', (_, j) => j === value.col, false) + '<span>=</span>' +
-    matrix('输出', product, 'res', (i, j) => i === value.row && j === value.col, true) +
+  return '<details class="demo" data-demo="' + id + '"' + (value.open ? ' open' : '') + '><summary>Compute one output element by hand</summary><div class="example"><p>Small worked example · pick an output element to see the row and column it comes from.</p><div class="sampleflow">' +
+    matrix('Left matrix', left, 'lhs', i => i === value.row, false) + '<span>×</span>' +
+    matrix('Right matrix', right, 'rhs', (_, j) => j === value.col, false) + '<span>=</span>' +
+    matrix('Output', product, 'res', (i, j) => i === value.row && j === value.col, true) +
     '</div><output>' + typeset(toyTex(value.row, value.col, selected)) + '</output></div></details>';
 }
 
@@ -221,9 +221,9 @@ function fmtNum(n) {
 function gdnTraceText(r, c, d) {
   const f = v => v < 0 ? '(' + v.toFixed(2) + ')' : v.toFixed(2);
   return '<div class="widget-trace">' +
-    '<div><span>① 头级标量衰减</span><code>S̃[' + (r + 1) + ',' + (c + 1) + '] = α · S_{t-1}[' + (r + 1) + ',' + (c + 1) + '] = ' + d.alpha.toFixed(2) + ' × ' + f(d.Sprev[r][c]) + ' = <b>' + d.Sdec[r][c].toFixed(4) + '</b></code></div>' +
-    '<div><span>② 键查询与缩放残差</span><code>v̂' + (c + 1) + ' = ' + d.Sdec[0][c].toFixed(2) + '·' + d.k[0].toFixed(1) + ' + ' + d.Sdec[1][c].toFixed(2) + '·' + d.k[1].toFixed(1) + ' = ' + d.vhat[c].toFixed(3) + '　⇒　δ' + (c + 1) + ' = ' + d.beta.toFixed(1) + '×(' + f(d.v[c]) + ' − ' + f(d.vhat[c]) + ') = <b>' + d.delta[c].toFixed(3) + '</b></code></div>' +
-    '<div><span>③ 外积写入新状态</span><code>S_t[' + (r + 1) + ',' + (c + 1) + '] = ' + f(d.Sdec[r][c]) + ' + k' + (r + 1) + '·δ' + (c + 1) + ' = ' + f(d.Sdec[r][c]) + ' + ' + d.k[r].toFixed(1) + ' × ' + f(d.delta[c]) + ' = <b>' + d.Snew[r][c].toFixed(4) + '</b></code></div>' +
+    '<div><span>① Per-head scalar decay</span><code>S̃[' + (r + 1) + ',' + (c + 1) + '] = α · S_{t-1}[' + (r + 1) + ',' + (c + 1) + '] = ' + d.alpha.toFixed(2) + ' × ' + f(d.Sprev[r][c]) + ' = <b>' + d.Sdec[r][c].toFixed(4) + '</b></code></div>' +
+    '<div><span>② Key query and scaled residual</span><code>v̂' + (c + 1) + ' = ' + d.Sdec[0][c].toFixed(2) + '·' + d.k[0].toFixed(1) + ' + ' + d.Sdec[1][c].toFixed(2) + '·' + d.k[1].toFixed(1) + ' = ' + d.vhat[c].toFixed(3) + ' ⇒ δ' + (c + 1) + ' = ' + d.beta.toFixed(1) + '×(' + f(d.v[c]) + ' − ' + f(d.vhat[c]) + ') = <b>' + d.delta[c].toFixed(3) + '</b></code></div>' +
+    '<div><span>③ Outer-product write of the new state</span><code>S_t[' + (r + 1) + ',' + (c + 1) + '] = ' + f(d.Sdec[r][c]) + ' + k' + (r + 1) + '·δ' + (c + 1) + ' = ' + f(d.Sdec[r][c]) + ' + ' + d.k[r].toFixed(1) + ' × ' + f(d.delta[c]) + ' = <b>' + d.Snew[r][c].toFixed(4) + '</b></code></div>' +
   '</div>';
 }
 
@@ -238,20 +238,20 @@ function kdaStateDemo(id) {
     data.map((row, i) => row.map((x, j) => {
       const cls = mark(i, j) ? ' class="hit"' : '';
       return clickable
-        ? '<button type="button" data-gdn-cell="' + id + '" data-r="' + i + '" data-c="' + j + '" aria-label="新状态第 ' + (i + 1) + ' 行第 ' + (j + 1) + ' 列" aria-pressed="' + mark(i, j) + '"' + cls + '>' + fmtNum(x) + '</button>'
+        ? '<button type="button" data-gdn-cell="' + id + '" data-r="' + i + '" data-c="' + j + '" aria-label="New state row ' + (i + 1) + ', column ' + (j + 1) + ' " aria-pressed="' + mark(i, j) + '"' + cls + '>' + fmtNum(x) + '</button>'
         : '<span' + cls + '>' + fmtNum(x) + '</span>';
     }).join('')).join('') + '</div></div>';
   return '<details class="demo kda-demo" data-gdn-demo="' + id + '"' + (cur.open ? ' open' : '') + '>' +
-    '<summary>手算 Gated DeltaNet 状态演化（点选 S_t 格看递推）</summary>' +
+    '<summary>Work out the Gated DeltaNet state by hand (pick an S_t cell to follow the recurrence)</summary>' +
     '<div class="example">' +
-      '<p>2×2 缩维示例（标量遗忘 α = 0.80，步长 β = 0.50，k = [0.6, 0.8]，v = [1.0, −0.4]）：点击右侧新状态 <b>S_t</b> 任意一格，追踪标量衰减、键预测误差与外积覆盖三步运算。</p>' +
+      '<p>A 2×2 reduced example (scalar forget α = 0.80, step β = 0.50, k = [0.6, 0.8], v = [1.0, −0.4]): click any cell of the new state <b>S_t</b> on the right to trace the three steps: scalar decay, key prediction error and outer-product overwrite.</p>' +
       '<div class="sampleflow">' +
-        scalarBox('标量 α', d.alpha) +
-        mat('旧状态 S_{t-1}', d.Sprev, 'lhs', (_, j) => j === cur.col, false) +
+        scalarBox('scalar α', d.alpha) +
+        mat('Old state S_{t-1}', d.Sprev, 'lhs', (_, j) => j === cur.col, false) +
         '<span>→</span>' +
-        mat('衰减后 S̃', d.Sdec, 'rhs', (_, j) => j === cur.col, false) +
+        mat('Decayed S̃', d.Sdec, 'rhs', (_, j) => j === cur.col, false) +
         '<span>→</span>' +
-        mat('新状态 S_t', d.Snew, 'res', (i, j) => i === cur.row && j === cur.col, true) +
+        mat('New state S_t', d.Snew, 'res', (i, j) => i === cur.row && j === cur.col, true) +
       '</div>' +
       '<output>' + gdnTraceText(cur.row, cur.col, d) + '</output>' +
     '</div></details>';
@@ -286,10 +286,10 @@ const idxStates = new Map();
 const IDX_TOY = {
   // 4 compressed blocks (4 tokens each), 4 MQA query heads dot products before ReLU (toy d_idx = 4 -> /sqrt(4) = 2)
   blocks: [
-    { name: '块 B0 (t0–3)', dots: [2.4, -0.6, 1.2, 0.8] },
-    { name: '块 B1 (t4–7)', dots: [-0.5, 0.4, -1.0, 0.6] },
-    { name: '块 B2 (t8–11)', dots: [1.8, 2.2, 0.6, -0.4] },
-    { name: '块 B3 (t12–15)', dots: [0.8, -0.3, 1.0, 0.4] }
+    { name: 'block B0 (t0–3)', dots: [2.4, -0.6, 1.2, 0.8] },
+    { name: 'block B1 (t4–7)', dots: [-0.5, 0.4, -1.0, 0.6] },
+    { name: 'block B2 (t8–11)', dots: [1.8, 2.2, 0.6, -0.4] },
+    { name: 'block B3 (t12–15)', dots: [0.8, -0.3, 1.0, 0.4] }
   ],
   budgetBlocks: 2,
   denom: 2 // sqrt(4)
@@ -312,9 +312,9 @@ function idxTraceHtml(blkIdx, d) {
   const r = d.rows[blkIdx];
   const f = v => v < 0 ? '−' + Math.abs(v).toFixed(1) : v.toFixed(1);
   return '<div class="widget-trace">' +
-    '<div><span>① 4 头原始内积</span><code>' + r.name + '：⟨q_h, k̄_b⟩ = [' + r.dots.map(f).join(', ') + ']</code></div>' +
-    '<div><span>② ReLU 去负并求和</span><code>ReLU → [' + r.relus.map(x => x.toFixed(1)).join(', ') + ']　⇒　总和 = ' + r.sum.toFixed(2) + ' / √4 = <b>' + r.score.toFixed(2) + '</b></code></div>' +
-    '<div><span>③ Top-2 稀疏选址</span><code>排名第 <b>' + r.rank + '</b> / 4：' + (r.selected ? '<b>✓ 入选稀疏集合</b>（展开为 4 个物理 KV 槽位，实机选 Top-512 块 = 2,048 tok + 当前尾块）' : '<b>✗ 落选被掩码屏蔽</b>（主注意力跳过该块全部 4 个 token）') + '</code></div>' +
+    '<div><span>① Raw 4-head inner products</span><code>' + r.name + ': ⟨q_h, k̄_b⟩ = [' + r.dots.map(f).join(', ') + ']</code></div>' +
+    '<div><span>② ReLU drops negatives, then sum</span><code>ReLU → [' + r.relus.map(x => x.toFixed(1)).join(', ') + '] ⇒ sum = ' + r.sum.toFixed(2) + ' / √4 = <b>' + r.score.toFixed(2) + '</b></code></div>' +
+    '<div><span>③ Top-2 sparse selection</span><code>rank <b>' + r.rank + '</b> / 4: ' + (r.selected ? '<b>✓ in the sparse set</b> (expands to 4 physical KV slots; the real model selects Top-512 blocks = 2,048 tok + the current tail block)' : '<b>✗ masked out</b> (main attention skips all 4 tokens of this block)') + '</code></div>' +
   '</div>';
 }
 
@@ -329,14 +329,14 @@ function resampleDemo(id) {
       : '<span' + (i === hitIdx ? ' class="hit"' : '') + '>' + txt + '</span>'
     ).join('') + '</div></div>';
   return '<details class="demo resamp-demo" data-idx-demo="' + id + '"' + (cur.open ? ' open' : '') + '>' +
-    '<summary>手算稀疏索引器 Top-K 选块（点选压缩块 B0–B3）</summary>' +
+    '<summary>Work out the sparse indexer’s Top-K block selection by hand (pick a compressed block B0–B3)</summary>' +
     '<div class="example">' +
-      '<p>4 块缩维示例（每块均值压缩 4 个 token，4 个 MQA 索引头，缩维头宽 d_idx = 4 ⇒ /√4 = 2，预算 Top-2 块）：点击任意压缩块查看 4 头 ReLU 打分与稀疏选址结果。</p>' +
+      '<p>A 4-block reduced example (each block mean-compresses 4 tokens; 4 MQA index heads; reduced head width d_idx = 4 ⇒ /√4 = 2; budget Top-2 blocks): click any compressed block to see its 4-head ReLU scores and the sparse selection.</p>' +
       '<div class="resamp-grid">' +
-        rowHtml('压缩块 (点选)', 'lhs', d.rows.map(r => 'B' + r.idx + ' (4 tok)'), true, cur.blk) +
-        rowHtml('4 头 ReLU 和', 'lhs', d.rows.map(r => r.sum.toFixed(1)), false, cur.blk) +
-        rowHtml('块得分 s_{t,b}', 'rhs', d.rows.map(r => r.score.toFixed(2)), false, cur.blk) +
-        rowHtml('Top-2 稀疏结果', 'res', d.rows.map(r => r.selected ? '✓ 入选 (#' + r.rank + ')' : '✗ 屏蔽'), false, cur.blk) +
+        rowHtml('Compressed block (click)', 'lhs', d.rows.map(r => 'B' + r.idx + ' (4 tok)'), true, cur.blk) +
+        rowHtml('4-head ReLU sum', 'lhs', d.rows.map(r => r.sum.toFixed(1)), false, cur.blk) +
+        rowHtml('Block score s_{t,b}', 'rhs', d.rows.map(r => r.score.toFixed(2)), false, cur.blk) +
+        rowHtml('Top-2 sparse result', 'res', d.rows.map(r => r.selected ? '✓ selected (#' + r.rank + ')' : '✗ masked'), false, cur.blk) +
       '</div>' +
       '<output>' + idxTraceHtml(cur.blk, d) + '</output>' +
     '</div></details>';
@@ -370,7 +370,7 @@ document.addEventListener('click', e => {
 
 function opNode(id, key, theme, title, sub = '') {
   const count = graphFor(key).nodes.length;
-  const hint = sub ? sub + ' · ' + count + ' 步' : book[key].title + ' · ' + count + ' 步原子运算';
+  const hint = sub ? sub + ' · ' + count + ' steps' : book[key].title + ' · ' + count + ' atomic steps';
   return node(id, theme, () => renderFlow(id + '-dag', key, theme, title, { hideTitle: true }), hint, title);
 }
 
@@ -378,7 +378,7 @@ function opChain(id, items, theme) {
   const childIds = items.map((_, i) => id + '-op' + i);
   const allOpen = childIds.length > 1 && childIds.every(cid => state.open.has(cid));
   const bar = childIds.length > 1
-    ? '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? '收起本组公式' : '展开本组全部 ' + childIds.length + ' 步公式') + '</button></div>'
+    ? '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? 'Collapse this group’s formulas' : 'Expand all ' + childIds.length + ' formulas in this group') + '</button></div>'
     : '';
   return bar + seq(...items.map(([key, title, sub], i) => {
     const pos = childIds[i];

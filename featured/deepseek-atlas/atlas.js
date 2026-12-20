@@ -35,18 +35,18 @@ const themes = {
 };
 
 const titles = {
-  text: '文本嵌入', vision: '视觉编码器', embed: '多模态嵌入', encoder: '因果编码器',
-  decoder: '因果解码器', cache: '全局 KV 投影', output: 'LM Head', attention: 'CSA2 注意力',
-  local: '滑窗注意力', moe: 'DeepSeekMoE', engram: 'Engram', mhc: 'Single-Pass mHC',
-  indexer: '分层索引', replay: 'SWA 有界重放', dspark: 'DSpark'
+  text: 'Text embedding', vision: 'Vision encoder', embed: 'Multimodal embedding', encoder: 'Causal encoder',
+  decoder: 'Causal decoder', cache: 'Global KV projection', output: 'LM Head', attention: 'CSA2 attention',
+  local: 'Sliding-window attention', moe: 'DeepSeekMoE', engram: 'Engram', mhc: 'Single-Pass mHC',
+  indexer: 'Hierarchical indexer', replay: 'Bounded SWA replay', dspark: 'DSpark'
 };
 
 const secondary = {
-  text: 'Token Embedding', vision: 'DeepSeek-ViT · 32 层', embed: 'd = 5,120',
-  encoder: 'L00–L19 · 20 层', decoder: 'L20–L39 · 20 层', cache: 'L19 输出 → L20',
-  output: '5,120 → 129,280', attention: '局部窗口 + 全局稀疏读取', local: 'window = 128',
-  moe: '共享 × 1 · 路由 6 / 384', engram: '2 / 3 / 4-gram', mhc: '4 路残差流',
-  indexer: '最多 16,384 个候选位置', replay: '末尾 min(N, 128)', dspark: '可选推测解码'
+  text: 'Token Embedding', vision: 'DeepSeek-ViT · 32 layers', embed: 'd = 5,120',
+  encoder: 'L00–L19 · 20 layers', decoder: 'L20–L39 · 20 layers', cache: 'L19 output → L20',
+  output: '5,120 → 129,280', attention: 'Local window + global sparse read', local: 'window = 128',
+  moe: '1 shared · 6 / 384 routed', engram: '2 / 3 / 4-gram', mhc: '4 residual streams',
+  indexer: 'Up to 16,384 candidate positions', replay: 'Last min(N, 128)', dspark: 'Optional speculative decoding'
 };
 
 const layerLabel = n => 'L' + String(n).padStart(2, '0');
@@ -84,31 +84,31 @@ function facts(key) {
 }
 
 const moduleOps = {
-  text: [['ids', '分词与索引'], ['lookup', '词表查找']],
-  vision: [['patch', '图像分块与投影'], ['vit', '单个视觉 Transformer 块', '32 层 · 16 头 × 64 维'], ['unshuffle', '空间降采样'], ['align', '两层 MLP']],
-  embed: [['merge', '写入视觉向量'], ['streams', '初始化 4 路残差']],
-  cache: [['boundary', '读取编码器边界状态'], ['full1', 'L20 主 KV 投影'], ['write', '索引键与主 KV 缓存']],
-  engram: [['ngram', '取 n-gram 并哈希'], ['table', '记忆表查找'], ['inject', '投影与门控注入']],
-  mhc: [['mix', '按流预测系数'], ['subnorm', '混合与归一化'], ['post', '混合残差并写回']],
-  replay: [['tail', '截取尾部隐藏状态'], ['replayKV', '重建局部 KV'], ['startDecode', '生成下一 token']],
+  text: [['ids', 'Tokenise and index'], ['lookup', 'Vocabulary lookup']],
+  vision: [['patch', 'Patchify and project the image'], ['vit', 'One vision Transformer block', '32 layers · 16 heads × 64'], ['unshuffle', 'Spatial downsampling'], ['align', 'Two-layer MLP']],
+  embed: [['merge', 'Write the vision vectors'], ['streams', 'Initialise 4 residual streams']],
+  cache: [['boundary', 'Read the encoder’s boundary state'], ['full1', 'L20 main KV projection'], ['write', 'Index keys and main KV cache']],
+  engram: [['ngram', 'Take n-grams and hash'], ['table', 'Memory table lookup'], ['inject', 'Project and inject through a gate']],
+  mhc: [['mix', 'Predict per-stream coefficients'], ['subnorm', 'Mix and normalise'], ['post', 'Mix the residual and write back']],
+  replay: [['tail', 'Take the tail hidden states'], ['replayKV', 'Rebuild the local KV'], ['startDecode', 'Generate the next token']],
   dspark: [
-    ['draftIn', '融合主干特征'],
-    ['draftAttention', '草稿块注意力', '3 层 · 主干窗口与块内 5 个位置'],
-    ['draftExpert', '草稿块专家', '每层共享 1 个、路由 3 / 128'],
-    ['draftNet', '五位置词表投影与 Markov 头'],
-    ['conf', '置信度与调度'],
-    ['verify', '验证草稿前缀']
+    ['draftIn', 'Fuse trunk features'],
+    ['draftAttention', 'Draft block attention', '3 layers · trunk window and 5 in-block positions'],
+    ['draftExpert', 'Draft block experts', 'Per layer 1 shared, 3 / 128 routed'],
+    ['draftNet', 'Five-position vocabulary projection and Markov head'],
+    ['conf', 'Confidence and scheduling'],
+    ['verify', 'Verify the draft prefix']
   ]
 };
 
 function basic(id, type) {
-  const note = type === 'cache' ? '890 B/token 是全模型的全局 KV 合计。' : type === 'replay' ? info.replay.note : '';
+  const note = type === 'cache' ? '890 B/token is the global KV for the whole model.' : type === 'replay' ? info.replay.note : '';
   return node(id, type, () => opChain(id, moduleOps[type], type) + (note ? '<p class="caption">' + note + '</p>' : '') + facts(type));
 }
 
 function groupExpandBar(childIds) {
   const allOpen = childIds.every(cid => state.open.has(cid));
-  return '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? '收起本块公式' : '展开本块全部公式') + '</button></div>';
+  return '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? 'Collapse this block’s formulas' : 'Expand every formula in this block') + '</button></div>';
 }
 
 function moe(id) {
@@ -116,10 +116,10 @@ function moe(id) {
     const x = id + '-x', router = id + '-router', shared = id + '-shared', routed = id + '-routed', sum = id + '-sum';
     line(x, shared); line(x, router); line(x, routed); line(router, routed); line(shared, sum); line(routed, sum);
     return groupExpandBar([x, shared, router, routed, sum]) + seq(
-      row(opNode(x, 'subnorm', 'moe', '子块输入', '4 路残差读出 + RMSNorm')),
-      row(opNode(shared, 'shared', 'moe', '共享专家', 'gate / up / down · 全 token'), opNode(router, 'router', 'moe', '路由器', '5120 × 384 · Top-6')),
-      row(opNode(routed, 'routed', 'moe', '被选中的路由专家', '独立 SwiGLU × 路由权重')),
-      row(opNode(sum, 'scatter', 'moe', '按 token 汇合', '共享 + 6 路路由贡献相加'))
+      row(opNode(x, 'subnorm', 'moe', 'Sub-block input', '4-stream residual read + RMSNorm')),
+      row(opNode(shared, 'shared', 'moe', 'Shared expert', 'gate / up / down · every token'), opNode(router, 'router', 'moe', 'Router', '5120 × 384 · Top-6')),
+      row(opNode(routed, 'routed', 'moe', 'Selected routed experts', 'Separate SwiGLU × routing weight')),
+      row(opNode(sum, 'scatter', 'moe', 'Merge per token', 'Shared + 6 routed contributions added'))
     ) + facts('moe');
   });
 }
@@ -131,25 +131,25 @@ function attention(id, i) {
     const input = id + '-x', q = id + '-q', w = id + '-s', g = id + '-g', join = id + '-out', project = id + '-proj';
     line(input, q); line(input, w); line(q, join); line(w, join); line(join, project);
     const branches = [
-      opNode(q, 'q', theme, '本层查询 Q', '5120 → 1280 → 64 × 512'),
-      opNode(w, 'window', 'local', '局部 KV', '5120 → 512 · 最近 128 位置')
+      opNode(q, 'q', theme, 'This layer’s query Q', '5120 → 1280 → 64 × 512'),
+      opNode(w, 'window', 'local', 'Local KV', '5120 → 512 · last 128 positions')
     ];
     const allIds = [input, q, w, join, project];
     if (sparse) {
       allIds.push(g);
       line(input, g, true); line(g, join, true);
       const ops = kind === 'Full'
-        ? [[i === 20 ? 'full1' : 'full2', '生成主 KV'], ['write', '派生索引键并存储 KV']]
-        : [['reuseKV', '读取 ' + source + ' 的 KV']];
-      ops.push(kind === 'Reuse' ? ['reuseIdx', '读取 ' + indices + ' 的 Top-K'] : ['idx', '索引查询与选址']);
-      if (i === 20) ops.push(['candidates', '为后续层构造候选池']);
-      branches.push(node(g, 'cache', () => opChain(g, ops, 'cache'), 'KV ' + source + ' · 索引 ' + indices, '全局稀疏读取'));
+        ? [[i === 20 ? 'full1' : 'full2', 'Produce the main KV'], ['write', 'Derive index keys and store the KV']]
+        : [['reuseKV', 'Read ' + source + '’s KV']];
+      ops.push(kind === 'Reuse' ? ['reuseIdx', 'Read ' + indices + '’s Top-K'] : ['idx', 'Index query and selection']);
+      if (i === 20) ops.push(['candidates', 'Build the candidate pool for later layers']);
+      branches.push(node(g, 'cache', () => opChain(g, ops, 'cache'), 'KV ' + source + ' · index ' + indices, 'Global sparse read'));
     }
     return groupExpandBar(allIds) + seq(
-      row(opNode(input, 'subnorm', theme, '注意力输入', '4 路残差读出 + RMSNorm')),
+      row(opNode(input, 'subnorm', theme, 'Attention input', '4-stream residual read + RMSNorm')),
       row(...branches),
-      row(opNode(join, 'weight', theme, sparse ? '联合注意力' : '窗口注意力', 'Q × KVᵀ · 归一化 · P × KV')),
-      row(opNode(project, 'out', theme, '分组输出投影', '8 × (4096 → 1024) → 5120'))
+      row(opNode(join, 'weight', theme, sparse ? 'Joint attention' : 'Window attention', 'Q × KVᵀ · normalise · P × KV')),
+      row(opNode(project, 'out', theme, 'Grouped output projection', '8 × (4096 → 1024) → 5120'))
     ) + facts(theme);
   }, kind + (sparse ? ' · ' + (i < 20 ? '2 : 1' : '1 : 1') : ' · window 128'));
 }
@@ -162,7 +162,7 @@ function layerStrip(side, start, current) {
     return '<button type="button" class="l-pill m-' + m.toLowerCase() + (n === current ? ' active' : '') + (hasEngram ? ' engram' : '') + '" data-pick="' + side + ':' + n + '" title="' + layerLabel(n) + ' · ' + m + (hasEngram ? ' + Engram' : '') + '">' + String(n).padStart(2, '0') + '</button>';
   }).join('');
   return '<div class="layer-strip-wrap">' +
-    '<div class="layer-strip" role="group" aria-label="20 层稀疏模式速览">' + pills + '</div>' +
+    '<div class="layer-strip" role="group" aria-label="Sparse pattern of the 20 layers at a glance">' + pills + '</div>' +
     '<div class="strip-legend"><span><i class="sw swa"></i>SWA</span><span><i class="sw full"></i>Full</span><span><i class="sw reindex"></i>Reindex</span><span><i class="sw reuse"></i>Reuse</span><span><i class="sw eng"></i>Engram</span></div>' +
   '</div>';
 }
@@ -173,20 +173,20 @@ function layerBlock(side) {
     const n = start + j;
     return '<option value="' + n + '" ' + (i === n ? 'selected' : '') + '>' + layerInfo(n).name + (config.engram.includes(n) ? ' + Engram' : '') + '</option>';
   }).join('');
-  const controls = '<div class="controls"><label for="pick-' + side + '">查看层</label>' +
-    '<button type="button" data-step="-1" data-side="' + side + '" aria-label="上一层" ' + (i === start ? 'disabled' : '') + '>‹</button>' +
+  const controls = '<div class="controls"><label for="pick-' + side + '">Layer</label>' +
+    '<button type="button" data-step="-1" data-side="' + side + '" aria-label="Previous layer" ' + (i === start ? 'disabled' : '') + '>‹</button>' +
     '<select id="pick-' + side + '" data-layer="' + side + '">' + options + '</select>' +
-    '<button type="button" data-step="1" data-side="' + side + '" aria-label="下一层" ' + (i === start + 19 ? 'disabled' : '') + '>›</button>' +
-    '<span class="layer-facts-inline">KV ' + desc.rows[0][1] + ' · 索引 ' + desc.rows[1][1] + '</span></div>';
+    '<button type="button" data-step="1" data-side="' + side + '" aria-label="Next layer" ' + (i === start + 19 ? 'disabled' : '') + '>›</button>' +
+    '<span class="layer-facts-inline">KV ' + desc.rows[0][1] + ' · index ' + desc.rows[1][1] + '</span></div>';
   const p = side + '-' + i, a = p + '-att', m = p + '-moe';
   const components = [];
   if (config.engram.includes(i)) { components.push(row(basic(p + '-engram', 'engram'))); line(p + '-engram', a); }
   components.push(row(attention(a, i)), row(moe(m))); line(a, m);
   return controls + layerStrip(side, start, i) + '<p>' + desc.desc + '</p>' +
     '<div class="mhc-bus-frame">' +
-      '<div class="mhc-bus-head"><strong>4 路残差读写总线（Single-Pass mHC）</strong><span>包裹本层注意力与 MoE 两个子块 · 先混合读出再残差写回</span></div>' +
+      '<div class="mhc-bus-head"><strong>4-stream residual read/write bus (single-pass mHC)</strong><span>wraps this layer’s attention and MoE sub-blocks · mixed read first, residual write after</span></div>' +
       row(basic(p + '-mhc', 'mhc')) +
-      '<div class="frame"><p>' + layerLabel(i) + ' · 子块计算顺序（每步均经由上方 mHC 残差总线读写）</p>' + seq(...components) + '</div>' +
+      '<div class="frame"><p>' + layerLabel(i) + ' · sub-block order (every step reads and writes through the mHC residual bus above)</p>' + seq(...components) + '</div>' +
     '</div>' +
     (side === 'decoder' && state.mode === 'prefill' ? row(basic('replay', 'replay')) : '');
 }
@@ -194,11 +194,11 @@ function layerBlock(side) {
 function output() {
   return node('output', 'output', () => {
     const s = opChain('head', [
-      ['readout', '残差读出与归一化'],
-      ['logits', '词表投影', '[B,5120] × [5120,129280]'],
-      ['sample', '选择下一 token']
+      ['readout', 'Residual read and normalisation'],
+      ['logits', 'Vocabulary projection', '[B,5120] × [5120,129280]'],
+      ['sample', 'Pick the next token']
     ], 'output');
-    return s + '<div class="frame"><p>可选生成路径</p>' + row(basic('draft', 'dspark')) + '</div>';
+    return s + '<div class="frame"><p>Optional generation path</p>' + row(basic('draft', 'dspark')) + '</div>';
   });
 }
 
@@ -209,15 +209,15 @@ function stage() {
   line('text', 'embed'); if (!decode) line('vision', 'embed');
   line('embed', 'encoder'); line('encoder', 'hidden'); line('encoder', 'kv', true);
   line('hidden', 'decoder'); line('kv', 'decoder', true); line('decoder', 'output'); line('output', 'next');
-  const enc = prefill ? state.length.toLocaleString() + ' 个位置 · 20 层' : decode ? '当前 token · L00–L19' : secondary.encoder;
-  const dec = prefill ? '末尾 ' + Math.min(state.length, config.window) + ' 个位置 · 20 层' : decode ? '当前 token · L20–L39' : secondary.decoder;
+  const enc = prefill ? state.length.toLocaleString() + ' positions · 20 layers' : decode ? 'Current token · L00–L19' : secondary.encoder;
+  const dec = prefill ? 'Last ' + Math.min(state.length, config.window) + ' positions · 20 layers' : decode ? 'Current token · L20–L39' : secondary.decoder;
   return first +
     row(basic('embed', 'embed')) +
     row(node('encoder', 'encoder', () => layerBlock('encoder'), enc)) +
-    row(node('hidden', 'encoder', () => renderFlow('hidden-read-dag', 'boundary', 'encoder', '四路残差读出', { hideTitle: true }), 'L19 → L20 · 4 路残差读出', '末层隐状态'), basic('kv', 'cache')) +
+    row(node('hidden', 'encoder', () => renderFlow('hidden-read-dag', 'boundary', 'encoder', 'Four-stream residual read', { hideTitle: true }), 'L19 → L20 · 4-stream residual read', 'Last-layer hidden state'), basic('kv', 'cache')) +
     row(node('decoder', 'decoder', () => layerBlock('decoder'), dec)) +
     row(output()) +
-    row(term('next', '下一 token', '', 'end'));
+    row(term('next', 'Next token', '', 'end'));
 }
 
 function draw() {
@@ -241,17 +241,17 @@ function renderModeMetrics() {
     const avgActive = (8 + 8 * (tail / N)).toFixed(1);
     box.hidden = false;
     box.innerHTML =
-      '<div class="mm-item"><span>全局 KV 合计</span><strong>' + formatBytes(kvBytes) + '</strong><small>890 B × ' + N.toLocaleString() + '</small></div>' +
-      '<div class="mm-item"><span>解码器尾窗重放</span><strong>' + tail + ' / ' + N.toLocaleString() + '</strong><small>仅覆盖 ' + ratioText + ' · 约 ' + avgActive + 'B/tok 激活</small>' +
+      '<div class="mm-item"><span>Global KV in total</span><strong>' + formatBytes(kvBytes) + '</strong><small>890 B × ' + N.toLocaleString() + '</small></div>' +
+      '<div class="mm-item"><span>Decoder tail-window replay</span><strong>' + tail + ' / ' + N.toLocaleString() + '</strong><small>covers only ' + ratioText + ' · about ' + avgActive + 'B/tok active</small>' +
         '<div class="mm-bar"><i style="width:' + Math.max(2, Math.min(100, ratio)) + '%"></i></div></div>' +
-      '<div class="mm-item"><span>编码器 2:1 压缩 KV</span><strong>' + encEntries.toLocaleString() + ' 条</strong><small>L02 / L08 / L14 写入 · FP4 存储</small></div>';
+      '<div class="mm-item"><span>Encoder 2:1 compressed KV</span><strong>' + encEntries.toLocaleString() + ' entries</strong><small>written at L02 / L08 / L14 · stored in FP4</small></div>';
     return;
   }
   box.hidden = false;
   box.innerHTML =
-    '<div class="mm-item"><span>单步计算深度</span><strong>40 层全主干</strong><small>L00–L39 · 每 token 约 16B 激活量</small></div>' +
-    '<div class="mm-item"><span>局部滑窗缓存</span><strong>≤ 128 tokens</strong><small>每层环形覆盖 · FP8</small></div>' +
-    '<div class="mm-item"><span>全局稀疏读取</span><strong>Top-512</strong><small>解码器在 ≤16,384 块级候选池内重选</small></div>';
+    '<div class="mm-item"><span>Compute depth per step</span><strong>all 40 trunk layers</strong><small>L00–L39 · about 16B active per token</small></div>' +
+    '<div class="mm-item"><span>Local sliding-window cache</span><strong>≤ 128 tokens</strong><small>ring buffer per layer · FP8</small></div>' +
+    '<div class="mm-item"><span>Global sparse read</span><strong>Top-512</strong><small>the decoder re-selects within a block-level candidate pool of ≤ 16,384</small></div>';
 }
 
 function updateDock() {
@@ -259,7 +259,7 @@ function updateDock() {
   const show = state.open.size > 0 && window.scrollY > 300;
   dock.hidden = !show;
   if (show) {
-    $('#dock-status').textContent = '已展开 ' + state.open.size + ' 个模块';
+    $('#dock-status').textContent = 'Expanded: ' + state.open.size + ' blocks';
   }
 }
 
@@ -303,14 +303,14 @@ function loadHash() {
 function render(pushHistory = false) {
   document.querySelectorAll('[data-mode]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.mode === state.mode)));
   $('#reset').disabled = !state.open.size;
-  $('#title').textContent = { overview: '模型计算图', prefill: 'Prefill · 预填充', decode: 'Decode · 逐步生成' }[state.mode];
+  $('#title').textContent = { overview: 'Model graph', prefill: 'Prefill · reading the prompt', decode: 'Decode · one token at a time' }[state.mode];
   $('#guide').textContent = {
-    overview: '点击任意节点即可在原位展开完整算子图。每个卡片对应一步原子运算，箭头指向使用该结果的下一步。',
-    prefill: '编码器处理完整输入序列，解码器仅重放末尾滑窗（≤ 128 位置）。',
-    decode: '新 token 依次经过全部 40 层并追加缓存，最后从词表中选择下一个 token。'
+    overview: 'Click any node to expand its full operator graph in place. Each card is one atomic operation; arrows point to the steps that use its result.',
+    prefill: 'The encoder processes the whole input sequence; the decoder replays only the trailing sliding window (≤ 128 positions).',
+    decode: 'A new token passes through all 40 layers in turn and appends to the caches; the next token is then picked from the vocabulary.'
   }[state.mode];
   $('#phase').innerHTML = state.mode === 'prefill'
-    ? '<div class="len-group" role="group" aria-label="输入长度"><span>输入长度</span>' +
+    ? '<div class="len-group" role="group" aria-label="Input length"><span>Input length</span>' +
         LENGTH_PRESETS.map(p => '<button type="button" data-length="' + p.val + '" aria-pressed="' + (p.val === state.length) + '">' + p.label + '</button>').join('') +
       '</div>'
     : '';
@@ -411,8 +411,8 @@ document.addEventListener('click', e => {
   if (b.id === 'share') {
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(window.location.href).then(() => {
-        $('#share-label').textContent = '已复制';
-        setTimeout(() => { $('#share-label').textContent = '分享'; }, 1400);
+        $('#share-label').textContent = 'Copied';
+        setTimeout(() => { $('#share-label').textContent = 'Share'; }, 1400);
       }).catch(() => {});
     }
   }

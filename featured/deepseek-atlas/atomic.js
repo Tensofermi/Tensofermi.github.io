@@ -2,84 +2,84 @@
 // creates a fork; reading two produced ports creates a join.
 const atom=(name,formula,ports,extra={})=>({name,formula,ports,...extra});
 const singlePorts={
-  '编码输入序列':'text>ids','按行读取权重':'ids>embedding','展开 RGB 小块':'pixels>patch',
-  '广播并加上 patch 偏置':'Z>Xvis','展开残差流':'embedding>H','替换图像槽':'embedding Y>embedding',
-  '增加流轴并复制':'embedding>H','初始化读取系数':'>initialMix','沿 4 路残差求和':'H a>h',
-  '拆出头轴':'Qflat>Q','收集有效条目':'addresses cache>V','缩放注意力分数':'S>A',
-  '撤销输出上的位置旋转':'O>Orot','将头划为 8 组':'Orot>Gg','在两个位置间归一化':'G>alpha',
-  '按通道加权合并':'V alpha>Z','逐头执行 ReLU':'S>rectified','用头权重求和':'A rectified>score',
-  '每 8 个位置取最大值':'score>blocks','沿用源层缓存':'sourceCache>cache','读取位置列表':'sourceIndices>addresses',
-  '加选择偏置':'rawScore>rankScore','按排名选出 6 个专家':'rankScore>chosen','按排名选出 3 个专家':'rankScore>chosen',
-  '两支逐元素相乘':'F clippedU>A','乘路由权重':'A weights>A′','Scatter-add':'Yₑ shared>Y','逐元素相加':'R U>Hnext',
-  '取最近四个地址':'ids>history','切换输入范围':'nextId>embedding','选择末位置':'X>Xlast',
-  '写回滚动窗口':'quantKV>windowCache','构造草稿位置':'ids>draftIds',
-  '合并主干窗口与草稿位置':'mainCache draftCache>V','拆分投影结果':'GU>G U',
-  '加入第一层偏置':'A>affine','逐元素执行 GELU':'affine>F','加入第二层偏置':'Z>Y',
-  '与前馈输入残差相加':'Y Z>XvisOut','将两路词表分数相加':'Lbase Δ>draftLogits',
-  '汇合':'Yₑ shared>Y',
-  '目标模型转为概率分布':'Ltarget>targetProbs',
-  '计算草稿词元的接受概率':'targetProbs>acceptRho',
-  '拒绝采样判定通过标记':'acceptRho>acceptFlag',
-  '计算连续前缀通过指示量':'acceptFlag>prefixFlags',
-  '求出连续接受长度':'prefixFlags>acceptedLen',
-  '全部通过：主模型采奖励 token':'targetProbs acceptedLen>bonusToken',
-  '拼接本轮提交词元序列':'acceptedLen resampledToken bonusToken>committed',
+  'Encode the input sequence':'text>ids','Read weight rows':'ids>embedding','Unfold RGB patches':'pixels>patch',
+  'Broadcast and add the patch bias':'Z>Xvis','Unfold the residual stream':'embedding>H','Replace the image slots':'embedding Y>embedding',
+  'Add a stream axis and copy':'embedding>H','Initialise the read coefficients':'>initialMix','Sum over the 4 residual streams':'H a>h',
+  'Split out the head axis':'Qflat>Q','Gather the valid entries':'addresses cache>V','Scale the attention scores':'S>A',
+  'Undo the position rotation on the output':'O>Orot','Split the heads into 8 groups':'Orot>Gg','Normalise across the two positions':'G>alpha',
+  'Weighted merge per channel':'V alpha>Z','ReLU per head':'S>rectified','Sum with the head weights':'A rectified>score',
+  'Max over every 8 positions':'score>blocks','Reuse the source layer’s cache':'sourceCache>cache','Read the position list':'sourceIndices>addresses',
+  'Add the selection bias':'rawScore>rankScore','Select the top 6 experts by rank':'rankScore>chosen','Select the top 3 experts by rank':'rankScore>chosen',
+  'Multiply the two branches element-wise':'F clippedU>A','Multiply by the routing weight':'A weights>A′','Scatter-add':'Yₑ shared>Y','Element-wise add':'R U>Hnext',
+  'Take the last four addresses':'ids>history','Switch the input range':'nextId>embedding','Pick the last position':'X>Xlast',
+  'Write back to the rolling window':'quantKV>windowCache','Build the draft positions':'ids>draftIds',
+  'Merge the trunk window and the draft positions':'mainCache draftCache>V','Split the projection result':'GU>G U',
+  'Add the first-layer bias':'A>affine','Element-wise GELU':'affine>F','Add the second-layer bias':'Z>Y',
+  'Add to the feed-forward input residual':'Y Z>XvisOut','Add the two vocabulary scores':'Lbase Δ>draftLogits',
+  'Merge':'Yₑ shared>Y',
+  'Target model to a probability distribution':'Ltarget>targetProbs',
+  'Acceptance probability of each draft token':'targetProbs>acceptRho',
+  'Rejection-sampling pass flags':'acceptRho>acceptFlag',
+  'Prefix-survival indicators':'acceptFlag>prefixFlags',
+  'Length of the accepted prefix':'prefixFlags>acceptedLen',
+  'All accepted: the main model samples a bonus token':'targetProbs acceptedLen>bonusToken',
+  'Concatenate the tokens committed this round':'acceptedLen resampledToken bonusToken>committed',
 };
 const unitRecipes={
-  '温度缩放与 Softplus':[
-    atom('按路由温度缩放',0,'Lroute>scaled'),
-    atom('对每个专家分数做 Softplus',tex`p_{te}=\log(1+\exp z_{te})`,'scaled>positive',{terms:[[tex`p_{te}`,'位置 t 对专家 e 的正值激活。']]}),
-    atom('对激活分数开平方',tex`s_{te}=\sqrt{p_{te}}`,'positive>rawScore',{terms:[[tex`p_{te}`,'上一步的 Softplus 输出。']]})
+  'Temperature scaling and softplus':[
+    atom('Scale by the routing temperature',0,'Lroute>scaled'),
+    atom('Softplus on every expert score',tex`p_{te}=\log(1+\exp z_{te})`,'scaled>positive',{terms:[[tex`p_{te}`,'Positive activation of expert e at position t.']]}),
+    atom('Square root of the activation scores',tex`s_{te}=\sqrt{p_{te}}`,'positive>rawScore',{terms:[[tex`p_{te}`,'Softplus output of the previous step.']]})
   ],
-  '取原始分数并归一化':[
-    atom('按入选编号取回原始分数',tex`g_{te}=s_{te}\quad(e\in I_t)`,'chosen rawScore>gathered',{terms:[['g','只保留入选专家的原始激活分数。']]}),
-    atom('求入选分数的归一化分母',tex`D_t=\sum_{j\in I_t}g_{tj}+10^{-20}`,'gathered>denom',{terms:[['g','按入选地址从原始分数读出的值。']]}),
-    atom('对入选权重归一化',tex`u_{te}=g_{te}/D_t`,'gathered denom>normalized',{terms:[['g,u','g 是取回的原始分数，u 是归一化后的权重。']]}),
-    atom('乘路由缩放系数',tex`w_{te}=1.5\,u_{te}`,'normalized>weights',{terms:[['u','同一位置的入选专家归一化权重。']]})
+  'Take the raw scores and normalise':[
+    atom('Fetch the raw scores of the selected ids',tex`g_{te}=s_{te}\quad(e\in I_t)`,'chosen rawScore>gathered',{terms:[['g','Keeps only the raw activation scores of the selected experts.']]}),
+    atom('Normalising denominator of the selected scores',tex`D_t=\sum_{j\in I_t}g_{tj}+10^{-20}`,'gathered>denom',{terms:[['g','Values read from the raw scores at the selected addresses.']]}),
+    atom('Normalise the selected weights',tex`u_{te}=g_{te}/D_t`,'gathered denom>normalized',{terms:[['g,u','g is the fetched raw score, u the normalised weight.']]}),
+    atom('Multiply by the routing scale',tex`w_{te}=1.5\,u_{te}`,'normalized>weights',{terms:[['u','Normalised weights of the experts selected at the same position.']]})
   ],
-  '裁剪两个分支':[atom('裁剪 gate 分支',0,'G>clippedG'),atom('裁剪 up 分支',1,'U>clippedU')],
-  '在 gate 上执行 SiLU':[atom('计算 sigmoid 门值',tex`v_{ij}=\sigma(g_{ij})`,'clippedG>sigmoidGate',{terms:[['v','每个通道的 sigmoid 门值。']],equivalent:0,equivalenceLabel:'函数定义'}),atom('门值乘回 gate 输入',tex`F_{ij}=g_{ij}\,v_{ij}`,'sigmoidGate clippedG>F',{terms:[['v','由裁剪后的 gate 分支计算的门值。']]})],
-  '加入 sink 并归一化':[atom('将 sink 计入归一化分母',0,'A>attDenom'),atom('得到各条目的读取权重',1,'A attDenom>P')],
-  '拆头、旋转、量化':[atom('拆出索引查询头',0,'Qi>iHeads'),atom('旋转索引查询',tex`Q'_{I}=\operatorname{RoPE}_{64}(Q_I^{(t)},t)`,'iHeads>iRot',{terms:[["Q'_I",'位置旋转后的索引查询。']]}),atom('量化索引查询',tex`\widehat Q_I^{(t)}=\operatorname{FP4}(Q'_I)`,'iRot>quantQi',{terms:[["Q'_I",'旋转后的索引查询。']]})],
-  '选出全局地址':[atom('筛出因果可见的候选',0,'candidatePool>visible'),atom('按检索分数选地址',1,'visible score>addresses')],
-  '旋转并缓存索引键':[atom('旋转索引键',tex`K'_I=\operatorname{RoPE}_{64}(K_{I,\mathrm{norm}},p)`,'Kn>iKeyRot',{terms:[["K'_I",'旋转后的索引键。']]}),atom('将索引键量化为 FP4',tex`\widehat K_I=\operatorname{FP4}(K'_I)`,'iKeyRot>packedKey',{terms:[["K'_I",'旋转后的索引键。']]}),atom('把索引键写入缓存',tex`C_{I,g,:}\leftarrow\widehat K_I`,'packedKey>quantKi',{terms:[[tex`C_I`,'按压缩组存储的索引键缓存。'],['g','当前写入的压缩组地址。'],[tex`\widehat K_I`,'已量化的索引键。']]})],
-  '保存主缓存':[atom('旋转主 KV',tex`Z'=\operatorname{RoPE}(Z_{\mathrm{norm}},p_g)`,'Zn>mainRot',{terms:[["Z'",'按压缩组位置旋转后的主 KV。']]}),atom('将旋转的主 KV 量化',tex`Z_4=\operatorname{FP4}(Z')`,'mainRot>packedMain',{terms:[["Z'",'已旋转的主 KV。'],['Z_4','该组的 FP4 表示。']]}),atom('把主 KV 写入缓存',tex`(\mathrm{KV}_{\mathrm{main}})_{g,:}\leftarrow Z_4`,'packedMain>mainCache',{terms:[['Z_4','待写入的量化主 KV。'],['g','当前压缩组的缓存地址。']]})],
-  '写窗口并读取':[atom('把旋转后的 KV 量化为 FP8',tex`K_8=\operatorname{FP8}(x')`,'rotated>quantKV',{terms:[["x'",'上一步旋转后的局部 KV。'],['K_8','已量化的局部键值。']]}),atom('写入环形缓存槽',tex`C_{b,\,t\bmod128,\,:}\leftarrow K_8`,'quantKV>windowCache',{terms:[['K_8','本位置待写入的 FP8 键值。']]}),atom('确定当前可读的位置',1,'position>visibleWindow')],
-  '补齐并重排':[atom('补齐图像网格',0,'Xvis>padded'),atom('提取不重叠的 3 × 3 图像块',1,'padded>U')],
-  '加偏置，再拆成 Q、K、V':[atom('加入融合投影偏置',tex`Z'=Z_{qkv}+\mathbf1 b_{qkv}^{\top}`,'QKV>biasedQKV',{terms:[["Z'",'加过偏置的融合投影。']]}),atom('沿通道拆成查询、键、值',tex`[Q\,\Vert\,K\,\Vert\,V]=Z'`,'biasedQKV>visionQ visionK Vh',{terms:[["Z'",'加偏置后的融合投影。']]})],
-  '对 Q 和 K 施加二维旋转':[atom('旋转视觉查询 Q',0,'visionQ>Qh'),atom('旋转视觉键 K',1,'visionK>Kh')],
-  '加输出偏置与残差':[atom('加注意力输出偏置',0,'A>attUpdate'),atom('加回视觉块输入',1,'attUpdate Xvis>Y')],
-  '激活并逐元素相乘':[atom('门控分支经过 SiLU',0,'G>visionGate'),atom('与内容分支逐元素相乘',1,'visionGate U>F')],
-  '筛块并展开地址':[atom('保留最新可见块',0,'blocks>pinned'),atom('选最高分的位置块',1,'pinned>chosenBlocks'),atom('展开为可见位置集合',2,'chosenBlocks>candidatePool')],
-  '按展平输入的 RMS 缩放':[
-    atom('按 token 求展平残差的均方',tex`m_t=\frac{1}{20480}\sum_{j=1}^{20480}(H_f)_{tj}^2`,'flatH>hcMean',{terms:[['m_t','该位置四路残差展平后的通道均方。']]}),
-    atom('对均方加稳定项并开平方',tex`d_t=\sqrt{m_t+\varepsilon}`,'hcMean>hcRms',{terms:[['m_t','上一步得到的通道均方。']]}),
-    atom('缩放混合系数投影',1,'M hcRms>scaledMix')],
-  '拆出三组并施加仿射变换':[
-    atom('拆分三组混合系数',0,'scaledMix>mixGroups'),
-    atom('乘各组学习到的系数',tex`v_j=\alpha_j M_j`,'mixGroups>groupScaled',{terms:[['v_j','已缩放、尚未加偏置的一组分量。']]}),
-    atom('加入各组的偏置',tex`u_j=v_j+b_j`,'groupScaled>uGroups',{terms:[['v_j','上一节点的缩放结果。']]})],
-  '生成读写门控':[
-    atom('激活读取分支',tex`p=\sigma(u_1)`,'uGroups>readGate',{terms:[['p','读取分支的 sigmoid 输出。']]}),
-    atom('读取门控加稳定项',tex`a_{\mathrm{pre}}=p+\varepsilon`,'readGate>pre',{terms:[['p','读取分支激活后的系数。']]}),
-    atom('激活写入分支',tex`w=\sigma(u_2)`,'uGroups>writeGate',{terms:[['w','写入分支的 sigmoid 输出。']]}),
-    atom('把写入门控放大两倍',tex`a_{\mathrm{post}}=2w`,'writeGate>post',{terms:[['w','写入分支激活后的系数。']]})],
-  '初始化 4 × 4 混合矩阵':[
-    atom('重排为四乘四矩阵',0,'uGroups>mixMatrix'),
-    atom('按行做初始 softmax',tex`P_{ij}=\frac{\exp(U_{ij})}{\sum_k\exp(U_{ik})}`,'mixMatrix>rowProbability',{terms:[['P','沿行归一化后的矩阵。']]}),
-    atom('为每个元素加入稳定项',tex`A_{ij}=P_{ij}+\varepsilon`,'rowProbability>rowMix',{terms:[['P','按行做 softmax 的结果。']]}),
-    atom('按列归一化',2,'rowMix>firstMix')],
-  '迭代行、列归一化':[atom('第 n 轮按行归一化',0,'firstMix>iterRow'),atom('第 n 轮按列归一化',1,'iterRow>iterCol'),atom('取第 20 轮混合矩阵',2,'iterCol>C',{note:'行、列归一化交替执行。从第一轮的矩阵出发，重复这两步 19 次。'})],
-  '逐阶构造哈希':[atom('按 n-gram 阶数合成哈希',0,'history>hash'),atom('取模并映射到表地址',1,'hash>memoryAddr')],
-  '取表行并拼接':[atom('按地址取记忆表行',tex`R_{tm}=M[a_{tm},:]`,'memoryAddr>tableRows',{terms:[['R','每个位置、每个哈希头查出的量化记忆行。']]}),atom('反量化每个记忆行',tex`U_{tm}=\operatorname{dequant}(R_{tm})`,'tableRows>dequantRows',{terms:[['R,U','R 是查出的量化行，U 是反量化后的行向量。']]}),atom('拼接 24 个头的向量',tex`(E_{\mathrm{mem}})_{t,:}=\operatorname{concat}_{m=1}^{24}U_{tm}`,'dequantRows>Emem',{terms:[['U','各哈希头的反量化行向量。']]})],
-  '拆分并计算各路相关度':[atom('拆分四个键与共享值',0,'KV>memKeys memValue'),atom('归一化残差查询',tex`q_r=\operatorname{RMSNorm}_{\gamma_q}(H_r)`,'H>memQ'),atom('归一化记忆键',tex`k_r=\operatorname{RMSNorm}_{\gamma_k}(K_r)`,'memKeys>memK'),atom('计算每路相关度',2,'memQ memK>memScore')],
-  '由相关度生成门控':[atom('对相关度做带符号平方根',0,'memScore>memRoot'),atom('计算记忆门控激活',tex`v_r=\sigma(u_r)`,'memRoot>memGate',{terms:[['v_r','应用位置掩码前的门控。']]}),atom('应用位置掩码',tex`g_r=m_t\,v_r`,'memGate>maskedGate',{terms:[['v_r','sigmoid 激活后的门控。']]})],
-  '将记忆写回各路':[atom('按门控缩放共享值',tex`U_{rd}=g_r V_d`,'maskedGate memValue>memDelta',{terms:[['U','写到每条残差流的记忆增量。']]}),atom('与各路旧残差相加',tex`H'_{rd}=H_{rd}+U_{rd}`,'memDelta H>Hnext',{terms:[['U','门控缩放后的记忆增量。']]})],
-  '截取编码器输出':[atom('确定重放长度',0,'length>M'),atom('取出尾部隐藏状态',1,'M encHidden>replay')],
-  '采样或贪心':[atom('温度为零：取最大分数的编号',0,'logits>greedyId'),atom('正温度时缩放词表分数',tex`z_v=(L_{\mathrm{vocab}})_v/\tau,\quad\tau>0`,'logits>tempLogits',{terms:[['z_v','候选词元 v 的温度缩放分数。']]}),atom('将缩放分数转成词表概率',tex`p_v=\frac{\exp z_v}{\sum_j\exp z_j}`,'tempLogits>prob',{terms:[['z_v','温度缩放后的分数。'],['j','遍历词表中的候选编号。']]}),atom('按概率抽取词元编号',tex`\mathrm{id}_{t+1}\sim p`,'prob>sampledId')],
-  '按层收集再拼接':[atom('对各层四路残差取平均',0,'H>layerMeans'),atom('沿通道拼接三层读出',1,'layerMeans>Z')],
-  '选择验证长度':[atom('置信分数映射为概率',0,'c>confidence'),atom('计算前缀存活概率',1,'confidence>survival')],
-  '首次拒绝：残差分布补采':[atom('首次拒绝：残差分布补采',0,'targetProbs acceptedLen>resampledToken',{equivalent:1,equivalenceLabel:'补采动作',widget:'resampleDemo'})]
+  'Clip both branches':[atom('Clip the gate branch',0,'G>clippedG'),atom('Clip the up branch',1,'U>clippedU')],
+  'SiLU on the gate':[atom('Compute the sigmoid gate values',tex`v_{ij}=\sigma(g_{ij})`,'clippedG>sigmoidGate',{terms:[['v','Sigmoid gate value of each channel.']],equivalent:0,equivalenceLabel:'Definition'}),atom('Multiply the gate values back into the gate input',tex`F_{ij}=g_{ij}\,v_{ij}`,'sigmoidGate clippedG>F',{terms:[['v','Gate values computed from the clipped gate branch.']]})],
+  'Add the sink and normalise':[atom('Include the sink in the normalising denominator',0,'A>attDenom'),atom('Read weight of each entry',1,'A attDenom>P')],
+  'Split heads, rotate, quantise':[atom('Split the indexer query heads',0,'Qi>iHeads'),atom('Rotate the indexer queries',tex`Q'_{I}=\operatorname{RoPE}_{64}(Q_I^{(t)},t)`,'iHeads>iRot',{terms:[["Q'_I",'Indexer query after the position rotation.']]}),atom('Quantise the indexer queries',tex`\widehat Q_I^{(t)}=\operatorname{FP4}(Q'_I)`,'iRot>quantQi',{terms:[["Q'_I",'Rotated indexer query.']]})],
+  'Select global addresses':[atom('Keep the causally visible candidates',0,'candidatePool>visible'),atom('Select addresses by retrieval score',1,'visible score>addresses')],
+  'Rotate and cache the index keys':[atom('Rotate the index keys',tex`K'_I=\operatorname{RoPE}_{64}(K_{I,\mathrm{norm}},p)`,'Kn>iKeyRot',{terms:[["K'_I",'Rotated index key.']]}),atom('Quantise the index keys to FP4',tex`\widehat K_I=\operatorname{FP4}(K'_I)`,'iKeyRot>packedKey',{terms:[["K'_I",'Rotated index key.']]}),atom('Write the index keys to the cache',tex`C_{I,g,:}\leftarrow\widehat K_I`,'packedKey>quantKi',{terms:[[tex`C_I`,'Index-key cache stored per compression group.'],['g','Address of the compression group being written.'],[tex`\widehat K_I`,'Quantised index key.']]})],
+  'Store the main cache':[atom('Rotate the main KV',tex`Z'=\operatorname{RoPE}(Z_{\mathrm{norm}},p_g)`,'Zn>mainRot',{terms:[["Z'",'Main KV rotated by its compression-group position.']]}),atom('Quantise the rotated main KV',tex`Z_4=\operatorname{FP4}(Z')`,'mainRot>packedMain',{terms:[["Z'",'Rotated main KV.'],['Z_4','FP4 representation of the group.']]}),atom('Write the main KV to the cache',tex`(\mathrm{KV}_{\mathrm{main}})_{g,:}\leftarrow Z_4`,'packedMain>mainCache',{terms:[['Z_4','Quantised main KV to be written.'],['g','Cache address of the current compression group.']]})],
+  'Write the window and read':[atom('Quantise the rotated KV to FP8',tex`K_8=\operatorname{FP8}(x')`,'rotated>quantKV',{terms:[["x'",'Local KV rotated in the previous step.'],['K_8','Quantised local keys and values.']]}),atom('Write into the ring-buffer slot',tex`C_{b,\,t\bmod128,\,:}\leftarrow K_8`,'quantKV>windowCache',{terms:[['K_8','FP8 keys and values of this position, to be written.']]}),atom('Work out which positions are readable',1,'position>visibleWindow')],
+  'Pad and rearrange':[atom('Pad the image grid',0,'Xvis>padded'),atom('Extract non-overlapping 3 × 3 patches',1,'padded>U')],
+  'Add the bias, then split into Q, K, V':[atom('Add the fused projection bias',tex`Z'=Z_{qkv}+\mathbf1 b_{qkv}^{\top}`,'QKV>biasedQKV',{terms:[["Z'",'Fused projection with the bias added.']]}),atom('Split along channels into queries, keys, values',tex`[Q\,\Vert\,K\,\Vert\,V]=Z'`,'biasedQKV>visionQ visionK Vh',{terms:[["Z'",'Fused projection after the bias.']]})],
+  '2D rotation of Q and K':[atom('Rotate the vision query Q',0,'visionQ>Qh'),atom('Rotate the vision key K',1,'visionK>Kh')],
+  'Add the output bias and the residual':[atom('Add the attention output bias',0,'A>attUpdate'),atom('Add back the vision block input',1,'attUpdate Xvis>Y')],
+  'Activate and multiply element-wise':[atom('Gate branch through SiLU',0,'G>visionGate'),atom('Multiply element-wise with the content branch',1,'visionGate U>F')],
+  'Filter blocks and expand addresses':[atom('Keep the newest visible block',0,'blocks>pinned'),atom('Pick the highest-scoring position blocks',1,'pinned>chosenBlocks'),atom('Expand into the set of visible positions',2,'chosenBlocks>candidatePool')],
+  'Rescale by the RMS of the flattened input':[
+    atom('Mean square of the flattened residual per token',tex`m_t=\frac{1}{20480}\sum_{j=1}^{20480}(H_f)_{tj}^2`,'flatH>hcMean',{terms:[['m_t','Channel mean square of this position’s four flattened residual streams.']]}),
+    atom('Add the stability term to the mean square and take the root',tex`d_t=\sqrt{m_t+\varepsilon}`,'hcMean>hcRms',{terms:[['m_t','Channel mean square from the previous step.']]}),
+    atom('Scale the mixing-coefficient projection',1,'M hcRms>scaledMix')],
+  'Split into three groups and apply the affine map':[
+    atom('Split into three groups of mixing coefficients',0,'scaledMix>mixGroups'),
+    atom('Multiply by each group’s learned coefficient',tex`v_j=\alpha_j M_j`,'mixGroups>groupScaled',{terms:[['v_j','One group’s components, scaled but before the bias.']]}),
+    atom('Add each group’s bias',tex`u_j=v_j+b_j`,'groupScaled>uGroups',{terms:[['v_j','Scaled result of the previous node.']]})],
+  'Produce the read and write gates':[
+    atom('Activate the read branch',tex`p=\sigma(u_1)`,'uGroups>readGate',{terms:[['p','Sigmoid output of the read branch.']]}),
+    atom('Add the stability term to the read gate',tex`a_{\mathrm{pre}}=p+\varepsilon`,'readGate>pre',{terms:[['p','Read-branch coefficient after activation.']]}),
+    atom('Activate the write branch',tex`w=\sigma(u_2)`,'uGroups>writeGate',{terms:[['w','Sigmoid output of the write branch.']]}),
+    atom('Double the write gate',tex`a_{\mathrm{post}}=2w`,'writeGate>post',{terms:[['w','Write-branch coefficient after activation.']]})],
+  'Initialise the 4 × 4 mixing matrix':[
+    atom('Rearrange into a 4 × 4 matrix',0,'uGroups>mixMatrix'),
+    atom('Initial row-wise softmax',tex`P_{ij}=\frac{\exp(U_{ij})}{\sum_k\exp(U_{ik})}`,'mixMatrix>rowProbability',{terms:[['P','Matrix after row normalisation.']]}),
+    atom('Add the stability term to every element',tex`A_{ij}=P_{ij}+\varepsilon`,'rowProbability>rowMix',{terms:[['P','Result of the row-wise softmax.']]}),
+    atom('Column normalisation',2,'rowMix>firstMix')],
+  'Alternate row and column normalisation':[atom('Round n: normalise rows',0,'firstMix>iterRow'),atom('Round n: normalise columns',1,'iterRow>iterCol'),atom('Take the round-20 mixing matrix',2,'iterCol>C',{note:'Row and column normalisation alternate. Starting from the first round’s matrix, the two steps repeat 19 times.'})],
+  'Build hashes order by order':[atom('Combine hashes per n-gram order',0,'history>hash'),atom('Reduce modulo the table size into addresses',1,'hash>memoryAddr')],
+  'Fetch table rows and concatenate':[atom('Fetch memory-table rows by address',tex`R_{tm}=M[a_{tm},:]`,'memoryAddr>tableRows',{terms:[['R','Quantised memory row found for each position and each hash head.']]}),atom('Dequantise each memory row',tex`U_{tm}=\operatorname{dequant}(R_{tm})`,'tableRows>dequantRows',{terms:[['R,U','R is the quantised row found, U the dequantised row vector.']]}),atom('Concatenate the 24 heads’ vectors',tex`(E_{\mathrm{mem}})_{t,:}=\operatorname{concat}_{m=1}^{24}U_{tm}`,'dequantRows>Emem',{terms:[['U','Dequantised row vector of each hash head.']]})],
+  'Split and score each stream':[atom('Split into four keys and a shared value',0,'KV>memKeys memValue'),atom('Normalise the residual queries',tex`q_r=\operatorname{RMSNorm}_{\gamma_q}(H_r)`,'H>memQ'),atom('Normalise the memory keys',tex`k_r=\operatorname{RMSNorm}_{\gamma_k}(K_r)`,'memKeys>memK'),atom('Relevance score per stream',2,'memQ memK>memScore')],
+  'Gates from the relevance scores':[atom('Signed square root of the relevance',0,'memScore>memRoot'),atom('Memory gate activation',tex`v_r=\sigma(u_r)`,'memRoot>memGate',{terms:[['v_r','Gate before the position mask.']]}),atom('Apply the position mask',tex`g_r=m_t\,v_r`,'memGate>maskedGate',{terms:[['v_r','Gate after the sigmoid.']]})],
+  'Write the memory back to each stream':[atom('Scale the shared value by the gates',tex`U_{rd}=g_r V_d`,'maskedGate memValue>memDelta',{terms:[['U','Memory update written to each residual stream.']]}),atom('Add to each stream’s old residual',tex`H'_{rd}=H_{rd}+U_{rd}`,'memDelta H>Hnext',{terms:[['U','Gated memory update.']]})],
+  'Take the encoder output':[atom('Work out the replay length',0,'length>M'),atom('Take the tail hidden states',1,'M encHidden>replay')],
+  'Sample or greedy':[atom('Temperature zero: take the id with the highest score',0,'logits>greedyId'),atom('Positive temperature: scale the vocabulary scores',tex`z_v=(L_{\mathrm{vocab}})_v/\tau,\quad\tau>0`,'logits>tempLogits',{terms:[['z_v','Temperature-scaled score of candidate token v.']]}),atom('Turn the scaled scores into vocabulary probabilities',tex`p_v=\frac{\exp z_v}{\sum_j\exp z_j}`,'tempLogits>prob',{terms:[['z_v','Temperature-scaled scores.'],['j','Runs over the candidate ids in the vocabulary.']]}),atom('Draw a token id by probability',tex`\mathrm{id}_{t+1}\sim p`,'prob>sampledId')],
+  'Gather per layer, then concatenate':[atom('Average the four residual streams of each layer',0,'H>layerMeans'),atom('Concatenate the three layers’ read-outs along channels',1,'layerMeans>Z')],
+  'Choose the verification length':[atom('Map confidence scores to probabilities',0,'c>confidence'),atom('Prefix survival probabilities',1,'confidence>survival')],
+  'First rejection: resample from the residual distribution':[atom('First rejection: resample from the residual distribution',0,'targetProbs acceptedLen>resampledToken',{equivalent:1,equivalenceLabel:'Resampling',widget:'resampleDemo'})]
 };
 
 const portAliases={
@@ -99,29 +99,29 @@ function normParts(s){
   const mean='m_{'+row+'}', divisor=tex`\nu_{`+row+'}', normalized='u_{'+row+col+'}';
   const singleRow=s.shape.split(' → ')[0].replace(/,\s*\d+\]/,', 1]');
   return [
-    atom('按行求通道均方',mean+tex`=\frac{1}{`+width+tex`}\sum_{k=1}^{`+width+'}'+entry(x,row+'k')+'^2',input+'>normMean',{shape:singleRow,terms:[['m','该行所有通道平方的平均值。']]}),
-    atom('加入稳定项后开平方',divisor+tex`=\sqrt{`+mean+tex`+\varepsilon}`,'normMean>normDiv',{shape:singleRow,terms:[['m','上一节点得到的逐行均方。']]}),
-    atom('按行除以均方根',normalized+'='+entry(x,row+col)+'/'+divisor,input+' normDiv>normUnit',{shape:s.shape,terms:[['u','按行归一化后、尚未加通道增益的特征。']]}),
-    atom('乘学习到的通道增益',entry(y,row+col)+tex`=\gamma_{`+col+'}'+normalized,'normUnit>'+output,{shape:s.shape,terms:[['u','已除以均方根的特征。']]})
+    atom('Mean square over each row’s channels',mean+tex`=\frac{1}{`+width+tex`}\sum_{k=1}^{`+width+'}'+entry(x,row+'k')+'^2',input+'>normMean',{shape:singleRow,terms:[['m','Mean of the squares of every channel in the row.']]}),
+    atom('Add the stability term and take the square root',divisor+tex`=\sqrt{`+mean+tex`+\varepsilon}`,'normMean>normDiv',{shape:singleRow,terms:[['m','Row mean square from the previous node.']]}),
+    atom('Divide each row by its RMS',normalized+'='+entry(x,row+col)+'/'+divisor,input+' normDiv>normUnit',{shape:s.shape,terms:[['u','Row-normalised features, before the channel gain.']]}),
+    atom('Multiply by the learned channel gain',entry(y,row+col)+tex`=\gamma_{`+col+'}'+normalized,'normUnit>'+output,{shape:s.shape,terms:[['u','Features already divided by the RMS.']]})
   ];
 }
 function productParts(s,key){
   const [left,,,right,,out]=s.factors, parts=[];
   let a=portAliases[left]||left;
-  if(left==='flatten(H)')parts.push(atom('将四路残差展平',tex`H_f=\operatorname{flatten}(H)`,'H>flatH',{terms:[indexTerms.H,['H_f','将每个位置的四路残差拼成一行的矩阵。']]}));
-  if(left==='concat(Oh)')parts.push(atom('拼接各视觉头输出',tex`O_*=\operatorname{concat}_n(O_n)`,'Oh>joinedHeads',{terms:[['O_n','第 n 个视觉头的输出。'],['O_*','多头视觉输出的拼接矩阵。']]}));
-  if(left==='concat(Ug)')parts.push(atom('拼接八组低秩特征',tex`U_*=\operatorname{concat}_g(U_g)`,'Ug>joinedGroups',{terms:[['U_g','第 g 组的输出。'],['U_*','八组特征拼接后的矩阵。']]}));
-  if(left==='concat(h,e)')parts.push(atom('拼接读出与 Markov 嵌入',tex`X_c=[h\,\Vert\,e]`,'h Eprev>confInput',{terms:[['X_c','置信头的拼接输入。']]}));
+  if(left==='flatten(H)')parts.push(atom('Flatten the four residual streams',tex`H_f=\operatorname{flatten}(H)`,'H>flatH',{terms:[indexTerms.H,['H_f','Matrix with each position’s four residual streams joined into one row.']]}));
+  if(left==='concat(Oh)')parts.push(atom('Concatenate the vision head outputs',tex`O_*=\operatorname{concat}_n(O_n)`,'Oh>joinedHeads',{terms:[['O_n','Output of vision head n.'],['O_*','Concatenated multi-head vision output.']]}));
+  if(left==='concat(Ug)')parts.push(atom('Concatenate the eight low-rank groups',tex`U_*=\operatorname{concat}_g(U_g)`,'Ug>joinedGroups',{terms:[['U_g','Output of group g.'],['U_*','Matrix of the eight groups concatenated.']]}));
+  if(left==='concat(h,e)')parts.push(atom('Concatenate the read-out and the Markov embedding',tex`X_c=[h\,\Vert\,e]`,'h Eprev>confInput',{terms:[['X_c','Concatenated input of the confidence head.']]}));
   if(key==='draftAttention' && left==='X')a='Xd';
   if(key==='draftAttention' && left==='U')a='Ucond';
-  if(left==='Xₑ' && s.name==='gate 分支'){
-    if(key==='routed'||key==='draftExpert')parts.push(atom('按专家编号收集输入行',(key==='draftExpert'?'X_e=X_d':'X_e=X')+tex`[\{t:e\in I_t\},:]`,(key==='draftExpert'?'Xd':'X')+' chosen>Xₑ',{terms:[[key==='draftExpert'?'X_d':'X','当前专家子层的输入，每个 token 位置对应一行。'],['X_e','按分配给专家 e 的 token 位置收集出的输入行。'],[tex`I_t`,'位置 t 入选的专家编号集合。'],['e,t','e 为专家编号，t 为 token 行。']]}));
+  if(left==='Xₑ' && s.name==='Gate branch'){
+    if(key==='routed'||key==='draftExpert')parts.push(atom('Gather input rows by expert id',(key==='draftExpert'?'X_e=X_d':'X_e=X')+tex`[\{t:e\in I_t\},:]`,(key==='draftExpert'?'Xd':'X')+' chosen>Xₑ',{terms:[[key==='draftExpert'?'X_d':'X','Input of the current expert sub-layer, one row per token position.'],['X_e','Input rows gathered at the token positions assigned to expert e.'],[tex`I_t`,'Set of experts selected at position t.'],['e,t','e is the expert id, t the token row.']]}));
   }
   const alias={'concat(Ug)':['U_*','UgroupJoin'],'concat(Oh)':['O_*','OheadJoin'],'concat(h,e)':['X_c','XconfInput']}[left];
   let product=s;
   if(alias)product={...s,factors:[alias[1],...s.factors.slice(1)]};
   const reads=[a,portAliases[right]||right].join(' ');
-  parts.push(atom(alias?s.name.replace('拼接组输出并回投','回投到隐藏宽度'):s.name,equations(product)[0],reads+'>'+out,{product,equivalent:equations(product)[1],terms:alias?[[alias[0],'上一节点沿特征轴拼接后的矩阵。']]:[]}));
+  parts.push(atom(alias?s.name.replace('Concatenate group outputs and project back','Project back to the hidden width'):s.name,equations(product)[0],reads+'>'+out,{product,equivalent:equations(product)[1],terms:alias?[[alias[0],'Matrix concatenated along the feature axis in the previous node.']]:[]}));
   return parts;
 }
 Object.assign(symbols,{UgroupJoin:'U_*',OheadJoin:'O_*',XconfInput:'X_c'});
@@ -129,25 +129,25 @@ function opsFor(s,key){
   const name=s.name;
   if(s.factors)return productParts(s,key);
   if(s.normSymbols)return normParts(s);
-  if(name==='汇合')return [atom('逐位置汇合专家输出',tex`Y_{td}=(Y_{\mathrm{shared}})_{td}+\sum_{e\in I_t}(Y_e)_{td}`,'shared Yₑ>Y',{terms:[[tex`Y_{\mathrm{shared}}`,'共享分支的输出。']]})];
-  if(name==='旋转最后 64 维'){
+  if(name==='Merge')return [atom('Merge the expert outputs per position',tex`Y_{td}=(Y_{\mathrm{shared}})_{td}+\sum_{e\in I_t}(Y_e)_{td}`,'shared Yₑ>Y',{terms:[[tex`Y_{\mathrm{shared}}`,'Output of the shared branch.']]})];
+  if(name==='Rotate the last 64 dims'){
     const read=key==='window'||key==='replayKV'?'Zn':'Q';
-    return [atom('旋转尾部的 32 对通道',0,read+'>rotPairs'),atom('拼回未旋转的 448 维',1,read+' rotPairs>rotated')];
+    return [atom('Rotate the trailing 32 channel pairs',0,read+'>rotPairs'),atom('Join back the unrotated 448 dims',1,read+' rotPairs>rotated')];
   }
-  if(name==='沿键位置做 softmax')return [
-    atom('按视觉头宽缩放分数',tex`A_{ij}=S_{ij}/8`,'S>visionScaled',{terms:[['A','按头宽的平方根缩放的视觉注意力分数。']]}),
-    atom('沿键位置做 softmax',tex`(P_n)_{ij}=\frac{\exp(A_{ij})}{\sum_u\exp(A_{iu})}`,'visionScaled>visionP',{terms:[['A','缩放后的视觉注意力分数。']]})];
-  if(name==='两支逐元素相乘'||name==='按行读取权重')return [atom(name,0,singlePorts[name],{equivalent:1})];
-  if(name==='写回滚动窗口')return [
-    atom('量化重放的局部 KV',tex`\mathrm{KV}_{t,:}=\operatorname{FP8}(x')`,'rotated>quantKV',{terms:[["x'",'旋转后的局部 KV。']]}),atom(name,0,singlePorts[name])];
-  if(name==='合并主干窗口与草稿位置'){
+  if(name==='Softmax over key positions')return [
+    atom('Scale the scores by the vision head width',tex`A_{ij}=S_{ij}/8`,'S>visionScaled',{terms:[['A','Vision attention scores scaled by the square root of the head width.']]}),
+    atom('Softmax over key positions',tex`(P_n)_{ij}=\frac{\exp(A_{ij})}{\sum_u\exp(A_{iu})}`,'visionScaled>visionP',{terms:[['A','Scaled vision attention scores.']]})];
+  if(name==='Multiply the two branches element-wise'||name==='Read weight rows')return [atom(name,0,singlePorts[name],{equivalent:1})];
+  if(name==='Write back to the rolling window')return [
+    atom('Quantise the replayed local KV',tex`\mathrm{KV}_{t,:}=\operatorname{FP8}(x')`,'rotated>quantKV',{terms:[["x'",'Rotated local KV.']]}),atom(name,0,singlePorts[name])];
+  if(name==='Merge the trunk window and the draft positions'){
     const parts=[];
-    for(const [z,port,label,symbol] of [['Z_m','Zmain','主干','m'],['Z_d','Zd','草稿','d']]){
+    for(const [z,port,label,symbol] of [['Z_m','Zmain','Trunk','m'],['Z_d','Zd','Draft','d']]){
       const norm='N_{'+symbol+'}',rot="R_{"+symbol+"}";
       const dest=symbol==='m'?'mainCache':'draftCache';
-      parts.push(atom(label+' KV 归一化',norm+tex`=\operatorname{RMSNorm}(`+z+')',port+'>'+port+'Norm',{terms:[[z,label+'位置的 KV 投影。'],[norm,'归一化后的 KV。']]}),
-        atom(label+' KV 旋转',rot+tex`=\operatorname{RoPE}(`+norm+',t)',port+'Norm>'+port+'Rot',{terms:[[rot,'已注入位置信息的 KV。'],[norm,'前一步的归一化特征。'],indexTerms.t]}),
-        atom(label+' KV 量化',tex`\mathrm{KV}_{\mathrm{`+(symbol==='m'?'window':'draft')+tex`}}=\operatorname{FP8}(`+rot+')',port+'Rot>'+dest,{terms:[[rot,'已旋转的 KV。']]}));
+      parts.push(atom(label+' KV normalisation',norm+tex`=\operatorname{RMSNorm}(`+z+')',port+'>'+port+'Norm',{terms:[[z,label+'-position KV projection.'],[norm,'Normalised KV.']]}),
+        atom(label+' KV rotation',rot+tex`=\operatorname{RoPE}(`+norm+',t)',port+'Norm>'+port+'Rot',{terms:[[rot,'KV with position information applied.'],[norm,'Normalised features from the previous step.'],indexTerms.t]}),
+        atom(label+' KV quantisation',tex`\mathrm{KV}_{\mathrm{`+(symbol==='m'?'window':'draft')+tex`}}=\operatorname{FP8}(`+rot+')',port+'Rot>'+dest,{terms:[[rot,'Rotated KV.']]}));
     }
     return [...parts,atom(name,0,singlePorts[name])];
   }
@@ -175,18 +175,18 @@ function selectTerms(terms,formula){
   });
 }
 const atomShape={
- '按路由温度缩放':'same','对每个专家分数做 Softplus':'same','对激活分数开平方':'same',
- '裁剪 gate 分支':'[N, 2304]','裁剪 up 分支':'[N, 2304]','计算 sigmoid 门值':'[N, 2304]','门值乘回 gate 输入':'[N, 2304]',
- '按入选编号取回原始分数':'same','求入选分数的归一化分母':'每个 token 一个标量','对入选权重归一化':'same','乘路由缩放系数':'same',
- '将 sink 计入归一化分母':'每头一个标量','得到各条目的读取权重':'[64, J]','拆出索引查询头':'[T, 32, 128]',
- '旋转索引查询':'[T, 32, 128]','量化索引查询':'[T, 32, 128]','将四路残差展平':'[T, 20480]','拼接八组低秩特征':'[T, 8192]',
- '拼接各视觉头输出':'[P, 1024]','拼接读出与 Markov 嵌入':'[5B, 5376]'
+ 'Scale by the routing temperature':'same','Softplus on every expert score':'same','Square root of the activation scores':'same',
+ 'Clip the gate branch':'[N, 2304]','Clip the up branch':'[N, 2304]','Compute the sigmoid gate values':'[N, 2304]','Multiply the gate values back into the gate input':'[N, 2304]',
+ 'Fetch the raw scores of the selected ids':'same','Normalising denominator of the selected scores':'one scalar per token','Normalise the selected weights':'same','Multiply by the routing scale':'same',
+ 'Include the sink in the normalising denominator':'one scalar per head','Read weight of each entry':'[64, J]','Split the indexer query heads':'[T, 32, 128]',
+ 'Rotate the indexer queries':'[T, 32, 128]','Quantise the indexer queries':'[T, 32, 128]','Flatten the four residual streams':'[T, 20480]','Concatenate the eight low-rank groups':'[T, 8192]',
+ 'Concatenate the vision head outputs':'[P, 1024]','Concatenate the read-out and the Markov embedding':'[5B, 5376]'
 };
 function atomicGraph(key){
   const group=book[key], nodes=[],producers=new Map();
   const operations=group.ops.flatMap((step,stepIndex)=>{
     const item={step,stepIndex,scope:key};
-    if(key!=='draftExpert'||step.name!=='汇合')return [item];
+    if(key!=='draftExpert'||step.name!=='Merge')return [item];
     return [...book.shared.ops.map(step=>({step,stepIndex,scope:'shared'})),item];
   });
   operations.forEach(({step,stepIndex,scope})=>{
@@ -205,7 +205,7 @@ function atomicGraph(key){
       const equivalent=typeof piece.equivalent==='number'?sources[piece.equivalent]:piece.equivalent;
       const terms=selectTerms([...(piece.terms||[]),...glossaryFor(scope,step)],formula+(equivalent||''));
       const shape=piece.shape || (atomShape[piece.name]==='same'?step.shape:atomShape[piece.name]) || (pieces.length===1?step.shape:'');
-      const node={...piece,name:(sharedBranch?'共享专家 · ':'')+piece.name,id,formula,equivalent,terms,parents,level,shape,step,stepIndex,pieceIndex,
+      const node={...piece,name:(sharedBranch?'Shared expert · ':'')+piece.name,id,formula,equivalent,terms,parents,level,shape,step,stepIndex,pieceIndex,
         note:piece.note||(pieces.length===1?step.note:''),
         example:pieceIndex===pieces.length-1&&!step.factors?step.example:[]};
       nodes.push(node);

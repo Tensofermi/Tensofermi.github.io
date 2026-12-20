@@ -288,17 +288,17 @@ async function cmdNew(args) {
   console.log(JSON.stringify({
     id: manifest.id,
     name: displayName,
-    shortName: `${displayName} · 架构图谱`,
+    shortName: `${displayName} · Architecture atlas`,
     path: `../${slug}/`,
     hfRepo,
     pinnedSha: sha,
     compare: {
-      params: 'TODO: 总参 / 激活',
-      topology: `${layers} 层主干`,
-      position: 'RoPE（TODO 核对上下文上限）',
+      params: 'TODO: total / active params',
+      topology: `${layers}-layer trunk`,
+      position: 'RoPE (TODO: check the context limit)',
       attentionKv: detected[0],
       ffn: routedExperts > 0 ? `${activeExperts}/${routedExperts} MoE` : `Dense ${interSize}`,
-      residual: 'Pre-RMSNorm 单路残差（TODO 核对）'
+      residual: 'Pre-RMSNorm single residual stream (TODO: check)'
     }
   }, null, 2));
 }

@@ -22,39 +22,39 @@ const config = {
 
 const info = {
   tok: {
-    tag: 'INPUT / TIKTOKEN BPE EMBEDDING', name: '词表嵌入',
-    desc: '采用 128,256 大小的 Tiktoken BPE 词表（比 Llama 2 的 32K 扩大 4 倍，显著降低中英文与代码切分长度）。按整数编号查表取出 4,096 维词向量；与 GPT-3 不同，词表不加绝对位置向量，也不与输出头绑定。',
-    rows: [['词表大小', '128,256'], ['隐藏维度 d_model', '4,096'], ['嵌入参数量', '525.34M（非绑定）']]
+    tag: 'INPUT / TIKTOKEN BPE EMBEDDING', name: 'Token embedding',
+    desc: 'A 128,256-entry Tiktoken BPE vocabulary (4× Llama 2’s 32K, which noticeably shortens Chinese, English and code). Integer ids look up 4,096-dim token vectors. Unlike GPT-3, no absolute position vector is added and the table is not tied to the output head.',
+    rows: [['Vocabulary', '128,256'], ['Hidden size d_model', '4,096'], ['Embedding parameters', '525.34M (untied)']]
   },
   rope: {
-    tag: 'POSITION / 128K SMOOTH ROPE', name: 'Llama 3.1 RoPE 频表',
-    desc: '在 LlamaModel.forward 入口一次性计算全序列 (cos, sin) 旋转表并广播到全部 32 层注意力。以 θ = 500,000 为底，按波长将 64 对频率分成三段：29 对高频不变、6 对中频平滑插值、29 对低频除以 8，实现 8K → 128K 平滑外推。',
-    rows: [['底数 θ', '500,000'], ['频率三段', '29 高频 / 6 过渡 / 29 低频(÷8)'], ['支持上下文', '131,072 (128K)']]
+    tag: 'POSITION / 128K SMOOTH ROPE', name: 'Llama 3.1 RoPE frequency table',
+    desc: 'The (cos, sin) rotation table for the whole sequence is computed once at the entry of LlamaModel.forward and broadcast to the attention of all 32 layers. With base θ = 500,000, the 64 frequency pairs are split by wavelength into three bands: 29 high-frequency pairs unchanged, 6 mid-frequency pairs smoothly interpolated, 29 low-frequency pairs divided by 8, extending 8K smoothly to 128K.',
+    rows: [['Base θ', '500,000'], ['Frequency bands', '29 high / 6 transition / 29 low (÷8)'], ['Context supported', '131,072 (128K)']]
   },
   backbone: {
-    tag: 'DECODER-ONLY / 32 LAYERS', name: '32 层现代稠密主干',
-    desc: '32 层结构完全一致的无偏置 Pre-RMSNorm 解码器（每层 218.11M 参数，主干共 6.98B，全模型精确 8.03B 全稠密激活）。每层依次执行 Pre-RMSNorm → 32:8 GQA + RoPE → 残差相加 → Pre-RMSNorm → SwiGLU → 残差相加。',
-    rows: [['总层数', 'L00–L31 (32 层同构)'], ['每层参数', '218.11M (Attn 41.94M + FFN 176.16M)'], ['总参数量', '8,030,261,248 (8.03B)']]
+    tag: 'DECODER-ONLY / 32 LAYERS', name: '32-layer modern dense trunk',
+    desc: '32 structurally identical, bias-free Pre-RMSNorm decoder layers (218.11M parameters each, 6.98B in the trunk, exactly 8.03B in the model, all of it active). Each layer runs Pre-RMSNorm → 32:8 GQA + RoPE → residual add → Pre-RMSNorm → SwiGLU → residual add.',
+    rows: [['Layers', 'L00–L31 (32 identical layers)'], ['Parameters per layer', '218.11M (Attn 41.94M + FFN 176.16M)'], ['Total parameters', '8,030,261,248 (8.03B)']]
   },
   rms: {
-    tag: 'PRE-RMSNORM (NO BIAS)', name: '前置 RMSNorm',
-    desc: 'LlamaRMSNorm 先在归一化内部转为 FP32 计算各通道均方根分母 √(mean(h²) + 10⁻⁵) 并缩放，随后先转回输入精度（BF16）再乘通道可学习增益 γ（self.weight * hidden_states.to(input_dtype)）。相比 GPT-3 的 LayerNorm，去掉了减均值 μ 与偏置 β。',
-    rows: [['归一化维度', '4,096'], ['稳定项 ε', '10⁻⁵ (仅归一化内部 FP32)'], ['参数量', '仅 γ (4,096 · BF16 乘)']]
+    tag: 'PRE-RMSNORM (NO BIAS)', name: 'Pre-RMSNorm',
+    desc: 'LlamaRMSNorm casts to FP32 inside the norm to compute the per-row RMS denominator √(mean(h²) + 10⁻⁵) and rescale, then casts back to the input precision (BF16) before multiplying by the learned per-channel gain γ (self.weight * hidden_states.to(input_dtype)). Compared with GPT-3’s LayerNorm, the mean subtraction μ and the bias β are gone.',
+    rows: [['Normalised width', '4,096'], ['Stability term ε', '10⁻⁵ (FP32 inside the norm only)'], ['Parameters', 'γ only (4,096 · applied in BF16)']]
   },
   gqa: {
-    tag: 'GROUPED-QUERY ATTENTION (32:8)', name: '分组查询注意力 (GQA)',
-    desc: '全模型 32 层均采用 32 个 Query 头与 8 个 KV 头（4:1 分组共享），无任何线性偏置。Q/K 经成对平面 RoPE 旋转后，eager 参考实现通过 repeat_kv（expand + reshape，会实际拷贝一份张量）扩展至 32 头；KV 缓存仍只存 8 头（较 MHA 省 4 倍），融合注意力内核（如 FlashAttention / vLLM）可直接按组索引免复制。',
-    rows: [['头数配置', '32 Q 头 / 8 KV 头 × 128 维'], ['单层 BF16 KV', '4 KiB/tok（32 层 128 KiB/tok）'], ['线性偏置', '全无（attention_bias = false）']]
+    tag: 'GROUPED-QUERY ATTENTION (32:8)', name: 'Grouped-query attention (GQA)',
+    desc: 'All 32 layers use 32 query heads and 8 KV heads (groups of 4 share), with no linear biases at all. After the pairwise planar RoPE rotation of Q and K, the eager reference code expands K and V to 32 heads with repeat_kv (expand + reshape, which really copies the tensor). The KV cache still holds only 8 heads (4× less than MHA), and fused kernels (FlashAttention, vLLM) index the groups directly without copying.',
+    rows: [['Heads', '32 Q heads / 8 KV heads × 128'], ['BF16 KV per layer', '4 KiB/tok (128 KiB/tok over 32 layers)'], ['Linear biases', 'None (attention_bias = false)']]
   },
   ffn: {
-    tag: 'SWIGLU FEED-FORWARD (3.5×)', name: 'SwiGLU 门控前馈网络',
-    desc: '现代大模型标准三矩阵门控前馈：用无偏置 gate_proj 与 up_proj 并行将 4,096 维升至 14,336 维（3.5×），经 SiLU(G) ⊙ U 动态门控后由 down_proj 映回 4,096 维。单层占 176.16M 参数（占全层约 80.8%）。',
-    rows: [['中间维度 d_ff', '14,336 (3.5 × d_model)'], ['激活门控', 'SiLU(G) ⊙ U（三矩阵无偏置）'], ['单层参数量', '176.16M / 层']]
+    tag: 'SWIGLU FEED-FORWARD (3.5×)', name: 'SwiGLU gated feed-forward',
+    desc: 'The three-matrix gated feed-forward of modern LLMs: bias-free gate_proj and up_proj project 4,096 dims up to 14,336 (3.5×) in parallel, SiLU(G) ⊙ U gates them, and down_proj maps back to 4,096. 176.16M parameters per layer (about 80.8% of the layer).',
+    rows: [['Intermediate size d_ff', '14,336 (3.5 × d_model)'], ['Gating', 'SiLU(G) ⊙ U (three bias-free matrices)'], ['Parameters per layer', '176.16M per layer']]
   },
   output: {
-    tag: 'FINAL RMSNORM & UNTIED LM HEAD', name: '最终 RMSNorm 与非绑定输出头',
-    desc: '32 层残差流结束后执行最终 RMSNorm，提取序列末位置 4,096 维向量，经独立学习的无偏置 lm_head 投影至 128,256 维词表 logit（tie_word_embeddings = false，额外贡献 525.34M 参数）。',
-    rows: [['输出词表', '128,256'], ['权重绑定', '否（独立 W_lm，525.34M）'], ['计算精度', 'BF16（权重总计 ~14.96 GiB）']]
+    tag: 'FINAL RMSNORM & UNTIED LM HEAD', name: 'Final RMSNorm and untied output head',
+    desc: 'After the 32 layers, a final RMSNorm is applied, the last position’s 4,096-dim vector is taken, and a separately learned, bias-free lm_head projects it to 128,256 vocabulary logits (tie_word_embeddings = false, adding 525.34M parameters).',
+    rows: [['Output vocabulary', '128,256'], ['Tied weights', 'No (separate W_lm, 525.34M)'], ['Precision', 'BF16 (~14.96 GiB of weights)']]
   }
 };
 
@@ -63,12 +63,12 @@ function layerInfo(i) {
   return {
     tag: 'DECODER / LAYER ' + String(i).padStart(2, '0'),
     name: label + ' · GQA 32:8 + SwiGLU',
-    desc: 'Llama 3.1-8B 全部 32 层完全同构：每层包含 2 次 FP32 Pre-RMSNorm、1 个 32:8 分组查询因果注意力（带 128K 平滑 RoPE，单层仅需 4 KiB/tok KV 缓存）以及 1 个 14,336 维无偏置 SwiGLU 前馈块。',
+    desc: 'All 32 layers of Llama 3.1-8B are identical: two FP32 Pre-RMSNorms, one 32:8 grouped-query causal attention (with 128K smoothed RoPE; only 4 KiB/tok of KV cache per layer) and one 14,336-wide bias-free SwiGLU feed-forward block.',
     rows: [
-      ['注意力机制', '32 Q / 8 KV × 128 维 GQA + RoPE'],
-      ['前馈网络', '4,096 → 14,336 (SwiGLU) → 4,096'],
-      ['单层参数量', '218.11M（Attn 41.94M + MLP 176.16M）'],
-      ['单层 KV', '4 KiB/tok (BF16)']
+      ['Attention', '32 Q / 8 KV × 128 GQA + RoPE'],
+      ['Feed-forward', '4,096 → 14,336 (SwiGLU) → 4,096'],
+      ['Parameters per layer', '218.11M (attention 41.94M + MLP 176.16M)'],
+      ['KV per layer', '4 KiB/tok (BF16)']
     ]
   };
 }

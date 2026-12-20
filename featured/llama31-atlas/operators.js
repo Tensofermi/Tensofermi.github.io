@@ -7,61 +7,61 @@ const section = (title, source, ops) => ({
 });
 
 const book = {
-  bpe: section('Tiktoken BPE 分词', 'llama#L372', [
-    op('Tiktoken BPE 分词', '文本 → int[B, S]', '采用 128,256 词表的 Tiktoken BPE，较 Llama 2（32K）显著缩短多语言与代码序列长度。')
+  bpe: section('Tiktoken BPE tokenisation', 'llama#L372', [
+    op('Tiktoken BPE tokenisation', 'text → int[B, S]', 'Tiktoken BPE with a 128,256-entry vocabulary makes multilingual and code sequences much shorter than Llama 2 (32K).')
   ]),
-  tokLookup: section('词嵌入查表', 'llama#L343', [
-    op('词嵌入查表', '[B, S] → [B, S, 4096]', '词嵌入矩阵 E_tok 含 128,256 × 4,096 = 525.34M 参数；Llama 3.1-8B 不与输出头共享权重（tie_word_embeddings = false），且不再加绝对位置嵌入。')
+  tokLookup: section('Embedding lookup', 'llama#L343', [
+    op('Embedding lookup', '[B, S] → [B, S, 4096]', 'The embedding matrix E_tok has 128,256 × 4,096 = 525.34M parameters; Llama 3.1-8B does not share it with the output head (tie_word_embeddings = false) and no longer adds an absolute position embedding.')
   ]),
-  ropeTable: section('Llama 3.1 128K 平滑 RoPE 频表', 'rope#L675', [
-    op('基础逆频率与波长', '64 个旋转平面 (i = 0…63)', '以 θ = 500,000 计算基础逆频率 θ_i，并以原始 8,192 上下文定义高频波长 2,048 与低频波长 8,192 两条分界线。'),
-    op('Llama 3.1 三段平滑频率缩放', '[64] → [64]', '短波长高频（29 对）保持局部位置分辨率不变；中频（6 对）按 s_i 平滑过渡；长波长低频（29 对）除以 8 拉长至 128K。'),
-    op('生成全序列 cos / sin 相位表', '位置 0…131071 → 2 × [B, S, 128]', 'LlamaModel.forward（L391）一次性计算全序列 (C_t, R_t) 并复用至全部 32 层；将 64 维相位复制拼接为 128 维以配合 rotate_half。')
+  ropeTable: section('Llama 3.1 128K smoothed RoPE frequency table', 'rope#L675', [
+    op('Base inverse frequencies and wavelengths', '64 rotation planes (i = 0…63)', 'Computes the base inverse frequencies θ_i with θ = 500,000, and uses the original 8,192 context to set two cut-offs: high-frequency wavelength 2,048 and low-frequency wavelength 8,192.'),
+    op('Llama 3.1 three-band smoothed frequency scaling', '[64] → [64]', 'Short-wavelength, high-frequency pairs (29) keep their local resolution; the mid band (6 pairs) moves smoothly with s_i; long-wavelength, low-frequency pairs (29) are divided by 8, stretching to 128K.'),
+    op('Build the cos / sin phase table for the whole sequence', 'Positions 0…131071 → 2 × [B, S, 128]', 'LlamaModel.forward (L391) computes (C_t, R_t) for the whole sequence once and reuses it in all 32 layers; the 64 phase dims are duplicated to 128 to match rotate_half.')
   ]),
-  preRms: section('前置 RMSNorm (Pre-RMSNorm)', 'llama#L65', [
+  preRms: section('Pre-RMSNorm', 'llama#L65', [
     rmsNorm('Pre-RMSNorm', 'H', 'X', 4096)
   ]),
-  qkvProj: section('独立无偏置 Q / K / V 投影 (32:8)', 'llama#L244', [
-    mm('查询投影 q_proj', 'X', 'T', 4096, 'Wq', 4096, 'Qflat', '无偏置线性投影生成 32 个查询头（32 × 128 = 4,096 维，16.78M 参数）。'),
-    mm('键投影 k_proj (GQA)', 'X', 'T', 4096, 'Wk', 1024, 'Kflat', '仅生成 8 个键头（8 × 128 = 1,024 维，4.19M 参数），压缩为 Q 维度的 1/4。'),
-    mm('值投影 v_proj (GQA)', 'X', 'T', 4096, 'Wv', 1024, 'Vflat', '仅生成 8 个值头（8 × 128 = 1,024 维，4.19M 参数），与 K 共同构成 4 KiB/层/token 的 BF16 KV 缓存。'),
-    op('重排为 32 个 Q 头与 8 个 KV 头', 'Q:[T,32,128], K/V:[T,8,128]', '视图变换为多头张量，准备对 Q、K 施加 RoPE（V 不施加旋转位置编码）。')
+  qkvProj: section('Separate bias-free Q / K / V projections (32:8)', 'llama#L244', [
+    mm('Query projection q_proj', 'X', 'T', 4096, 'Wq', 4096, 'Qflat', 'A bias-free linear projection produces 32 query heads (32 × 128 = 4,096 dims, 16.78M parameters).'),
+    mm('Key projection k_proj (GQA)', 'X', 'T', 4096, 'Wk', 1024, 'Kflat', 'Produces only 8 key heads (8 × 128 = 1,024 dims, 4.19M parameters), a quarter of the Q width.'),
+    mm('Value projection v_proj (GQA)', 'X', 'T', 4096, 'Wv', 1024, 'Vflat', 'Produces only 8 value heads (8 × 128 = 1,024 dims, 4.19M parameters); together with K that is a BF16 KV cache of 4 KiB per layer per token.'),
+    op('Reshape into 32 Q heads and 8 KV heads', 'Q:[T,32,128], K/V:[T,8,128]', 'Viewed as multi-head tensors, ready for RoPE on Q and K (V gets no rotary encoding).')
   ]),
-  applyRope: section('对 Q、K 施加 RoPE 旋转', 'llama#L147', [
-    op('前后半维配对 rotate_half', '[T, H, 128] → [T, H, 128]', 'HuggingFace 实现将 128 维切成前后各 64 维，把 (u_i, u_{i+64}) 配成 64 个旋转平面（前后两半配对，与相邻偶奇交错配对在数学上等价）。'),
-    op('施加成对平面旋转位置编码（RoPE）', 'Q:[T,32,128], K:[T,8,128]', '对 1D 序列位置 t 的 64 个特征对执行保范数平面旋转（区别于视觉编码器的 2D 空间位置编码），使点积 ⟨q̃_i, k̃_j⟩ 仅依赖相对位置差 (i − j)。')
+  applyRope: section('Apply RoPE rotation to Q and K', 'llama#L147', [
+    op('Front/back half pairing rotate_half', '[T, H, 128] → [T, H, 128]', 'The Hugging Face code splits the 128 dims into a front and a back half of 64 and pairs (u_i, u_{i+64}) into 64 rotation planes (front/back pairing is mathematically equivalent to interleaved even/odd pairing).'),
+    op('Apply the pairwise planar rotary position encoding (RoPE)', 'Q:[T,32,128], K:[T,8,128]', 'A norm-preserving planar rotation of the 64 feature pairs for the 1D sequence position t (unlike the 2D spatial encoding of a vision encoder), so the dot product ⟨q̃_i, k̃_j⟩ depends only on the relative offset (i − j).')
   ]),
-  gqaScore: section('GQA 32:8 共享键值与因果注意力', 'llama#L190', [
-    op('repeat_kv 映射 32:8 头组', 'K,V: [T, 8, 128] → [T, 32, 128]', '每 4 个相邻 Query 头共享同一组 KV 头（g = ⌊h/4⌋）；eager 源码经 expand + reshape 会实际复制一份计算张量，而 KV 缓存本身仅存 8 头（较 MHA 省 4 倍），融合注意力内核（如 FlashAttention / vLLM）可直接按组索引免复制。'),
-    mm('查询与共享键点积', 'Q', 'T', 128, 'Krepᵀ', 'T', 'S', '每头独立计算全部因果历史两两相关性（相对位置信息已编码在 RoPE 旋转后的内积中）。'),
-    op('按 √128 缩放并施加因果掩码', '[32, T, T] → [32, T, T]', '除以 √128 抑制点积方差增长，并把未来位置 j > i 置为 −∞。'),
-    op('FP32 因果 Softmax', '[32, T, T] → [32, T, T]', 'modeling_llama.py#L197 在 FP32 下执行 Softmax 再转回 BF16，避免长上下文指数溢出或下溢。'),
-    mm('按权重读取共享 Value', 'P', 'T', 'T', 'Vrep', 128, 'O', '按注意力概率加权读取对应共享 KV 组的 Value 向量。')
+  gqaScore: section('GQA 32:8 shared keys/values and causal attention', 'llama#L190', [
+    op('repeat_kv maps the 32:8 head groups', 'K,V: [T, 8, 128] → [T, 32, 128]', 'Every 4 adjacent query heads share one KV head (g = ⌊h/4⌋). In the eager code, expand + reshape really copies the tensor for the computation, while the KV cache itself holds only 8 heads (4× less than MHA); fused kernels (FlashAttention, vLLM) index by group with no copy.'),
+    mm('Query · shared key dot products', 'Q', 'T', 128, 'Krepᵀ', 'T', 'S', 'Each head scores every pair in the causal history on its own (relative position is already encoded in the RoPE-rotated inner product).'),
+    op('Scale by √128 and apply the causal mask', '[32, T, T] → [32, T, T]', 'Divide by √128 to keep the dot-product variance in check and set future positions j > i to −∞.'),
+    op('FP32 causal softmax', '[32, T, T] → [32, T, T]', 'modeling_llama.py#L197 runs the softmax in FP32 and casts back to BF16, avoiding exponent overflow or underflow at long context.'),
+    mm('Read shared values by weight', 'P', 'T', 'T', 'Vrep', 128, 'O', 'Reads the value vectors of the matching shared KV group, weighted by the attention probabilities.')
   ]),
-  attnOut: section('拼接 32 头与无偏置输出投影', 'llama#L270', [
-    op('拼接 32 头输出', '[T, 32, 128] → [T, 4096]', '把 32 个 128 维头沿通道轴拼回 4,096 维。'),
-    mm('无偏置输出投影 o_proj', 'Ocat', 'T', 4096, 'Wo', 4096, 'Y', '无偏置线性投影回隐藏宽度 4,096（16.78M 参数）。')
+  attnOut: section('Concatenate 32 heads and bias-free output projection', 'llama#L270', [
+    op('Concatenate the 32 head outputs', '[T, 32, 128] → [T, 4096]', 'Concatenates the 32 heads of 128 dims back to 4,096 along the channel axis.'),
+    mm('Bias-free output projection o_proj', 'Ocat', 'T', 4096, 'Wo', 4096, 'Y', 'Bias-free linear projection back to the hidden width 4,096 (16.78M parameters).')
   ]),
-  resAdd: section('单路残差相加', 'llama#L308', [
-    op('单路残差相加', '[T, 4096] + [T, 4096] → [T, 4096]', '将注意力或 SwiGLU 子层输出直接加回未归一化的主残差流 H（FFN 后对应 modeling_llama.py#L314）。')
+  resAdd: section('Residual add, single stream', 'llama#L308', [
+    op('Residual add, single stream', '[T, 4096] + [T, 4096] → [T, 4096]', 'Adds the attention or SwiGLU sub-layer output straight back to the unnormalised main stream H (after the FFN this is modeling_llama.py#L314).')
   ]),
-  swigluGate: section('SwiGLU 双分支投影与 SiLU 门控', 'llama#L164', [
-    mm('门控分支 gate_proj', 'X', 'T', 4096, 'Wgate', 14336, 'G', '无偏置投影升维 3.5× 至 14,336 维（58.72M 参数），控制每个通道的开启程度。'),
-    mm('内容分支 up_proj', 'X', 'T', 4096, 'Wup', 14336, 'U', '无偏置并行投影升维 3.5× 至 14,336 维（58.72M 参数），携带候选特征内容。'),
-    op('SwiGLU 门控激活', '[T, 14336] ⊙ [T, 14336] → [T, 14336]')
+  swigluGate: section('SwiGLU two-branch projection and SiLU gate', 'llama#L164', [
+    mm('Gate branch gate_proj', 'X', 'T', 4096, 'Wgate', 14336, 'G', 'Bias-free up-projection by 3.5× to 14,336 dims (58.72M parameters); it sets how far each channel opens.'),
+    mm('Content branch up_proj', 'X', 'T', 4096, 'Wup', 14336, 'U', 'Parallel bias-free up-projection by 3.5× to 14,336 dims (58.72M parameters), carrying the candidate features.'),
+    op('SwiGLU gated activation', '[T, 14336] ⊙ [T, 14336] → [T, 14336]')
   ]),
-  swigluDown: section('SwiGLU 无偏置降维投影', 'llama#L160', [
-    mm('降维投影 down_proj', 'F', 'T', 14336, 'Wdown', 4096, 'Y', '无偏置投影将 14,336 维门控特征映回 4,096 维（58.72M 参数）；三矩阵共占单层 176.16M 参数。')
+  swigluDown: section('SwiGLU bias-free down-projection', 'llama#L160', [
+    mm('Down-projection down_proj', 'F', 'T', 14336, 'Wdown', 4096, 'Y', 'Bias-free projection of the 14,336-dim gated features back to 4,096 (58.72M parameters); the three matrices take 176.16M per layer.')
   ]),
-  finalRms: section('最终 RMSNorm 与末位读出', 'llama#L404', [
-    rmsNorm('最终 RMSNorm', 'H', 'X', 4096),
-    op('取序列末位置', '[B, T, 4096] → [B, 4096]', '对应 LlamaForCausalLM 中的 slice_logits_to_keep（modeling_llama.py#L470）。')
+  finalRms: section('Final RMSNorm and last-position read-out', 'llama#L404', [
+    rmsNorm('Final RMSNorm', 'H', 'X', 4096),
+    op('Take the last position', '[B, T, 4096] → [B, 4096]', 'Matches slice_logits_to_keep in LlamaForCausalLM (modeling_llama.py#L470).')
   ]),
-  untiedHead: section('非绑定词表投影 (lm_head)', 'llama#L471', [
-    mm('独立无偏置 LM Head', 'Xlast', 'B', 4096, 'Wlmᵀ', 128256, 'logits', 'tie_word_embeddings = false：独立学习 4,096 × 128,256（525.34M）输出权重，无偏置。')
+  untiedHead: section('Untied vocabulary projection (lm_head)', 'llama#L471', [
+    mm('Separate bias-free LM head', 'Xlast', 'B', 4096, 'Wlmᵀ', 128256, 'logits', 'tie_word_embeddings = false: a separately learned 4,096 × 128,256 output matrix (525.34M), no bias.')
   ]),
-  sample: section('选择下一词元', 'llama#L471', [
-    op('采样或贪心选下一词元', '[B, 128256] → int[B]', '按贪心或温度 Softmax 从 128,256 个候选词元中选出下一个 token ID。')
+  sample: section('Pick the next token', 'llama#L471', [
+    op('Sample, or take the argmax', '[B, 128256] → int[B]', 'Picks the next token id from the 128,256 candidates greedily or by temperature softmax sampling.')
   ])
 };
 
@@ -88,7 +88,7 @@ function renderToyFormula(r, c, pairs) {
   if (Object.hasOwn(mathMarkup, src)) return typeset(src);
   const f = v => (v < 0 ? '(' + v + ')' : String(v));
   const sum = pairs.reduce((acc, [a, b]) => acc + a * b, 0);
-  return '<div class="widget-trace"><div><span>内积展开</span><code>Y[' + (r + 1) + ',' + (c + 1) + '] = ' +
+  return '<div class="widget-trace"><div><span>Inner product</span><code>Y[' + (r + 1) + ',' + (c + 1) + '] = ' +
     pairs.map(([a, b]) => f(a) + '·' + f(b)).join(' + ') + ' = <b>' + sum + '</b></code></div></div>';
 }
 
@@ -105,24 +105,24 @@ function matrixExample(id, f) {
     data.map((r, i) => r.map((x, j) => {
       const cls = mark(i, j) ? ' class="hit"' : '';
       return clickable
-        ? '<button type="button" data-cell="' + id + '" data-r="' + i + '" data-c="' + j + '" aria-label="输出第 ' + (i + 1) + ' 行第 ' + (j + 1) + ' 列" aria-pressed="' + mark(i, j) + '"' + cls + '>' + x + '</button>'
+        ? '<button type="button" data-cell="' + id + '" data-r="' + i + '" data-c="' + j + '" aria-label="Output row ' + (i + 1) + ', column ' + (j + 1) + ' " aria-pressed="' + mark(i, j) + '"' + cls + '>' + x + '</button>'
         : '<span' + cls + '>' + x + '</span>';
     }).join('')).join('') + '</div></div>';
   const selected = left[value.row].map((x, i) => [x, right[i][value.col]]);
-  return '<details class="demo" data-demo="' + id + '"' + (value.open ? ' open' : '') + '><summary>手算一个输出元素</summary><div class="example"><p>缩维示例 · 点选输出元素，查看对应行和列内积。</p><div class="sampleflow">' +
-    matrix('左矩阵', left, 'lhs', i => i === value.row, false) + '<span>×</span>' +
-    matrix('右矩阵', right, 'rhs', (_, j) => j === value.col, false) + '<span>=</span>' +
-    matrix('输出', product, 'res', (i, j) => i === value.row && j === value.col, true) +
+  return '<details class="demo" data-demo="' + id + '"' + (value.open ? ' open' : '') + '><summary>Compute one output element by hand</summary><div class="example"><p>Small worked example · pick an output element to see the row and column it comes from.</p><div class="sampleflow">' +
+    matrix('Left matrix', left, 'lhs', i => i === value.row, false) + '<span>×</span>' +
+    matrix('Right matrix', right, 'rhs', (_, j) => j === value.col, false) + '<span>=</span>' +
+    matrix('Output', product, 'res', (i, j) => i === value.row && j === value.col, true) +
     '</div><output>' + renderToyFormula(value.row, value.col, selected) + '</output></div></details>';
 }
 
 // ── Interactive Widget 1: Llama 3.1 128K Smooth RoPE & 2D Rotation ─────────
 const ropeStates = new Map();
 const ROPE_PAIRS = [
-  { idx: 0, label: 'i=0 高频' },
-  { idx: 29, label: 'i=29 过渡' },
-  { idx: 32, label: 'i=32 过渡' },
-  { idx: 48, label: 'i=48 低频÷8' }
+  { idx: 0, label: 'i=0 high' },
+  { idx: 29, label: 'i=29 transition' },
+  { idx: 32, label: 'i=32 transition' },
+  { idx: 48, label: 'i=48 low ÷8' }
 ];
 const ROPE_POS = [1, 2, 1024, 16384];
 const ROPE_Q = [1.0, 0.5];
@@ -136,14 +136,14 @@ function ropeCompute(pairIdx, pos) {
   let scaled, regime, smooth = null;
   if (wavelen < highWl) {
     scaled = invFreq;
-    regime = '高频保持（λ < 2048，不缩放）';
+    regime = 'High band, kept (λ < 2048, no scaling)';
   } else if (wavelen > lowWl) {
     scaled = invFreq / config.ropeFactor;
-    regime = '低频缩放（λ > 8192，直接 ÷8）';
+    regime = 'Low band, scaled (λ > 8192, ÷8)';
   } else {
     smooth = (config.ropeOrigMaxPos / wavelen - config.ropeLowFreqFactor) / (config.ropeHighFreqFactor - config.ropeLowFreqFactor);
     scaled = (1 - smooth) * (invFreq / config.ropeFactor) + smooth * invFreq;
-    regime = '中频平滑插值（s = ' + smooth.toFixed(3) + '）';
+    regime = 'Mid band, smoothly interpolated (s = ' + smooth.toFixed(3) + ')';
   }
   const phi = pos * scaled;
   const c = Math.cos(phi), s = Math.sin(phi);
@@ -158,9 +158,9 @@ function ropeTraceHtml(d) {
   const fmtE = v => v >= 0.01 ? v.toFixed(4) : v.toExponential(3);
   const fmtS = v => (v < 0 ? '−' + Math.abs(v).toFixed(4) : v.toFixed(4));
   return '<div class="widget-trace">' +
-    '<div><span>① 波长分档</span><code>θ_' + d.pairIdx + ' = ' + fmtE(d.invFreq) + '，λ = ' + d.wavelen.toFixed(1) + ' → <b>' + d.regime + '</b>，θ̃ = ' + fmtE(d.scaled) + '</code></div>' +
-    '<div><span>② 旋转相位</span><code>φ = t · θ̃ = ' + d.pos + ' × ' + fmtE(d.scaled) + ' = <b>' + d.phi.toFixed(4) + ' rad</b>（cos = ' + fmtS(d.c) + '，sin = ' + fmtS(d.s) + '）</code></div>' +
-    '<div><span>③ 2D 旋转</span><code>[q_' + d.pairIdx + ', q_' + (d.pairIdx + 64) + '] = [1.00, 0.50] → <b>[' + fmtS(d.r1) + ', ' + fmtS(d.r2) + ']</b>（保范数 ‖q̃‖ = ' + d.norm.toFixed(4) + '）</code></div>' +
+    '<div><span>① Wavelength band</span><code>θ_' + d.pairIdx + ' = ' + fmtE(d.invFreq) + ', λ = ' + d.wavelen.toFixed(1) + ' → <b>' + d.regime + '</b>, θ̃ = ' + fmtE(d.scaled) + '</code></div>' +
+    '<div><span>② Rotation phase</span><code>φ = t · θ̃ = ' + d.pos + ' × ' + fmtE(d.scaled) + ' = <b>' + d.phi.toFixed(4) + ' rad</b> (cos = ' + fmtS(d.c) + ', sin = ' + fmtS(d.s) + ')</code></div>' +
+    '<div><span>③ 2D rotation</span><code>[q_' + d.pairIdx + ', q_' + (d.pairIdx + 64) + '] = [1.00, 0.50] → <b>[' + fmtS(d.r1) + ', ' + fmtS(d.r2) + ']</b> (norm preserved ‖q̃‖ = ' + d.norm.toFixed(4) + ')</code></div>' +
   '</div>';
 }
 
@@ -168,14 +168,14 @@ function ropeDemo(id) {
   const cur = ropeStates.get(id) || { pair: 2, pos: 2, open: false };
   const d = ropeCompute(ROPE_PAIRS[cur.pair].idx, ROPE_POS[cur.pos]);
   return '<details class="demo rope-demo" data-rope-demo="' + id + '"' + (cur.open ? ' open' : '') + '>' +
-    '<summary>手算 128K 平滑 RoPE 平面旋转（点选频率对与位置 t）</summary>' +
+    '<summary>Work through 128K smoothed RoPE by hand (pick a frequency pair and a position t)</summary>' +
     '<div class="example">' +
-      '<p>给定单个 2D 旋转平面向量 <b>[q_i, q_{i+64}] = [1.00, 0.50]</b>：点击选择 64 组平面中的高频 / 过渡 / 低频对，以及位置 <b>t</b>（含 16,384 长文本位置），实时计算 Llama 3.1 缩放频率与旋转输出。</p>' +
+      '<p>Take one 2D rotation-plane vector <b>[q_i, q_{i+64}] = [1.00, 0.50]</b>. Pick a high / transition / low pair among the 64 planes and a position <b>t</b> (including a long-context position at 16,384) to compute Llama 3.1’s scaled frequency and the rotated output live.</p>' +
       '<div class="resamp-grid">' +
-        '<div class="resamp-row"><span class="resamp-lbl">频率对 (i / 64)</span><div class="resamp-cells lhs">' +
+        '<div class="resamp-row"><span class="resamp-lbl">Frequency pair (i / 64)</span><div class="resamp-cells lhs">' +
           ROPE_PAIRS.map((p, idx) => '<button type="button" data-rope-pair="' + id + '" data-idx="' + idx + '" aria-pressed="' + (idx === cur.pair) + '"' + (idx === cur.pair ? ' class="hit"' : '') + '>' + p.label + '</button>').join('') +
         '</div></div>' +
-        '<div class="resamp-row"><span class="resamp-lbl">位置索引 t</span><div class="resamp-cells rhs">' +
+        '<div class="resamp-row"><span class="resamp-lbl">Position t</span><div class="resamp-cells rhs">' +
           ROPE_POS.map((pos, idx) => '<button type="button" data-rope-pos="' + id + '" data-idx="' + idx + '" aria-pressed="' + (idx === cur.pos) + '"' + (idx === cur.pos ? ' class="hit"' : '') + '>t = ' + pos + '</button>').join('') +
         '</div></div>' +
       '</div>' +
@@ -186,17 +186,17 @@ function ropeDemo(id) {
 // ── Interactive Widget 2: GQA 32:8 Head-Group Mapping & Attention Score ────
 const gqaStates = new Map();
 const GQA_HEADS = [
-  { h: 0, g: 0, label: 'Q00 (组0)', q: [8.0, 2.0] },
-  { h: 3, g: 0, label: 'Q03 (组0)', q: [2.0, 8.0] },
-  { h: 4, g: 1, label: 'Q04 (组1)', q: [6.0, -4.0] },
-  { h: 31, g: 7, label: 'Q31 (组7)', q: [-2.0, 10.0] }
+  { h: 0, g: 0, label: 'Q00 (group 0)', q: [8.0, 2.0] },
+  { h: 3, g: 0, label: 'Q03 (group 0)', q: [2.0, 8.0] },
+  { h: 4, g: 1, label: 'Q04 (group 1)', q: [6.0, -4.0] },
+  { h: 31, g: 7, label: 'Q31 (group 7)', q: [-2.0, 10.0] }
 ];
 const GQA_KV = {
   0: [[2.0, 0.5], [-1.0, 2.0], [2.5, 1.5]],
   1: [[1.5, -1.5], [0.5, 2.0], [2.0, -1.0]],
   7: [[-1.0, 1.5], [1.5, 0.5], [-0.5, 2.5]]
 };
-const GQA_TOKS = ['0:猫', '1:看', '2:猫'];
+const GQA_TOKS = ['0:cat', '1:sees', '2:cat'];
 
 function gqaCompute(headIdx, keyPos) {
   const head = GQA_HEADS[headIdx];
@@ -216,9 +216,9 @@ function gqaTraceHtml(d) {
   const peers = [0, 1, 2, 3].map(r => 'Q' + String(d.head.g * 4 + r).padStart(2, '0')).join(' / ');
   const f = v => (v < 0 ? '(' + v.toFixed(1) + ')' : v.toFixed(1));
   return '<div class="widget-trace">' +
-    '<div><span>① 32:8 映射</span><code>Q' + String(d.head.h).padStart(2, '0') + ' → KV 组 g = ⌊' + d.head.h + '/4⌋ = <b>KV' + d.head.g + '</b>（与 ' + peers + ' 共享同一份 K_' + d.head.g + ', V_' + d.head.g + ' 缓存）</code></div>' +
-    '<div><span>② 缩放点积</span><code>S[猫2 → ' + GQA_TOKS[d.keyPos] + '] = (' + f(q[0]) + '·' + f(k[0]) + ' + ' + f(q[1]) + '·' + f(k[1]) + ') / √128 = ' + d.dots[d.keyPos].toFixed(2) + ' / 11.3137 = <b>' + d.scaled[d.keyPos].toFixed(3) + '</b></code></div>' +
-    '<div><span>③ 因果权重</span><code>P = [' + d.probs.map((p, idx) => (idx === d.keyPos ? '<b>' + GQA_TOKS[idx] + ' ' + (p * 100).toFixed(1) + '%</b>' : GQA_TOKS[idx] + ' ' + (p * 100).toFixed(1) + '%')).join('，') + ']（对照 Q00 与 Q03：同享 KV0 却有不同注意力分布）</code></div>' +
+    '<div><span>① 32:8 mapping</span><code>Q' + String(d.head.h).padStart(2, '0') + ' → KV group g = ⌊' + d.head.h + '/4⌋ = <b>KV' + d.head.g + '</b> (shared with ' + peers + ': the same cached K_' + d.head.g + ', V_' + d.head.g + ')</code></div>' +
+    '<div><span>② Scaled dot product</span><code>S[cat2 → ' + GQA_TOKS[d.keyPos] + '] = (' + f(q[0]) + '·' + f(k[0]) + ' + ' + f(q[1]) + '·' + f(k[1]) + ') / √128 = ' + d.dots[d.keyPos].toFixed(2) + ' / 11.3137 = <b>' + d.scaled[d.keyPos].toFixed(3) + '</b></code></div>' +
+    '<div><span>③ Causal weights</span><code>P = [' + d.probs.map((p, idx) => (idx === d.keyPos ? '<b>' + GQA_TOKS[idx] + ' ' + (p * 100).toFixed(1) + '%</b>' : GQA_TOKS[idx] + ' ' + (p * 100).toFixed(1) + '%')).join(', ') + '] (compare Q00 and Q03: same KV0, different attention)</code></div>' +
   '</div>';
 }
 
@@ -226,17 +226,17 @@ function gqaDemo(id) {
   const cur = gqaStates.get(id) || { head: 0, key: 2, open: false };
   const d = gqaCompute(cur.head, cur.key);
   return '<details class="demo gqa-demo" data-gqa-demo="' + id + '"' + (cur.open ? ' open' : '') + '>' +
-    '<summary>手算 GQA 32:8 头组共享与缩放点积（点选 Q 头与历史键）</summary>' +
+    '<summary>Work through GQA 32:8 head sharing and the scaled dot product (pick a Q head and a past key)</summary>' +
     '<div class="example">' +
-      '<p>在例句「猫(0)｜看(1)｜猫(2)」末位 t = 2 处，点击不同 Query 头（注意 <b>Q00</b> 与 <b>Q03</b> 映射到同一 <b>KV0</b>）以及目标历史键，观察共享缓存下的差异化打分：</p>' +
+      '<p>At the last position t = 2 of “cat(0) | sees(1) | cat(2)”, pick different query heads (note that <b>Q00</b> and <b>Q03</b> map to the same <b>KV0</b>) and a past key, and see how the scores differ while sharing one cache:</p>' +
       '<div class="resamp-grid">' +
-        '<div class="resamp-row"><span class="resamp-lbl">选择 Query 头</span><div class="resamp-cells lhs">' +
+        '<div class="resamp-row"><span class="resamp-lbl">Query head</span><div class="resamp-cells lhs">' +
           GQA_HEADS.map((hd, idx) => '<button type="button" data-gqa-head="' + id + '" data-idx="' + idx + '" aria-pressed="' + (idx === cur.head) + '"' + (idx === cur.head ? ' class="hit"' : '') + '>' + hd.label + '</button>').join('') +
         '</div></div>' +
-        '<div class="resamp-row"><span class="resamp-lbl">复用 KV 组</span><div class="resamp-cells rhs">' +
-          GQA_HEADS.map((hd, idx) => '<span' + (hd.g === d.head.g ? ' class="hit"' : '') + '>KV' + hd.g + (idx === 1 ? ' (同享!)' : '') + '</span>').join('') +
+        '<div class="resamp-row"><span class="resamp-lbl">KV group used</span><div class="resamp-cells rhs">' +
+          GQA_HEADS.map((hd, idx) => '<span' + (hd.g === d.head.g ? ' class="hit"' : '') + '>KV' + hd.g + (idx === 1 ? ' (shared!)' : '') + '</span>').join('') +
         '</div></div>' +
-        '<div class="resamp-row"><span class="resamp-lbl">历史键位置 j</span><div class="resamp-cells res cols-3">' +
+        '<div class="resamp-row"><span class="resamp-lbl">Past key position j</span><div class="resamp-cells res cols-3">' +
           GQA_TOKS.map((tok, idx) => '<button type="button" data-gqa-key="' + id + '" data-idx="' + idx + '" aria-pressed="' + (idx === cur.key) + '"' + (idx === cur.key ? ' class="hit"' : '') + '>' + tok + ' · ' + (d.probs[idx] * 100).toFixed(0) + '%</button>').join('') +
         '</div></div>' +
       '</div>' +
@@ -259,9 +259,9 @@ function swigluCompute() {
 function swigluTraceHtml(idx, d) {
   const g = d.g[idx], u = d.u[idx], sig = d.sig[idx], s = d.silu[idx], o = d.out[idx];
   return '<div class="widget-trace">' +
-    '<div><span>① Sigmoid 开度</span><code>σ(G_' + idx + ') = 1 / (1 + e^(' + (g === 0 ? '0' : (-g).toFixed(1)) + ')) = <b>' + sig.toFixed(4) + '</b></code></div>' +
-    '<div><span>② SiLU 门值</span><code>SiLU(G_' + idx + ') = ' + g.toFixed(1) + ' × ' + sig.toFixed(4) + ' = <b>' + s.toFixed(4) + '</b>' + (g < 0 ? '（负半轴保留小幅平滑负值，避免 ReLU 死神经元）' : '') + '</code></div>' +
-    '<div><span>③ 门控调制输出</span><code>F_' + idx + ' = SiLU(G_' + idx + ') × U_' + idx + ' = ' + s.toFixed(4) + ' × ' + u.toFixed(1) + ' = <b>' + o.toFixed(4) + '</b></code></div>' +
+    '<div><span>① Sigmoid opening</span><code>σ(G_' + idx + ') = 1 / (1 + e^(' + (g === 0 ? '0' : (-g).toFixed(1)) + ')) = <b>' + sig.toFixed(4) + '</b></code></div>' +
+    '<div><span>② SiLU gate value</span><code>SiLU(G_' + idx + ') = ' + g.toFixed(1) + ' × ' + sig.toFixed(4) + ' = <b>' + s.toFixed(4) + '</b>' + (g < 0 ? '(the negative side keeps small smooth negative values, avoiding ReLU’s dead neurons)' : '') + '</code></div>' +
+    '<div><span>③ Gated output</span><code>F_' + idx + ' = SiLU(G_' + idx + ') × U_' + idx + ' = ' + s.toFixed(4) + ' × ' + u.toFixed(1) + ' = <b>' + o.toFixed(4) + '</b></code></div>' +
   '</div>';
 }
 
@@ -270,17 +270,17 @@ function swigluDemo(id) {
   const cur = swigluStates.get(id) || { idx: 0, open: false };
   const fmt = v => (v < 0 ? '−' + Math.abs(v).toFixed(3) : v.toFixed(3));
   return '<details class="demo swiglu-demo" data-swiglu-demo="' + id + '"' + (cur.open ? ' open' : '') + '>' +
-    '<summary>手算 SwiGLU 双分支门控（点选输出通道 F_j）</summary>' +
+    '<summary>Work through the SwiGLU two-branch gate by hand (pick an output channel F_j)</summary>' +
     '<div class="example">' +
-      '<p>4 通道缩维示例：点击底行任意输出通道 <b>F_j = SiLU(G_j) · U_j</b>，对比正/零/负门值如何动态放大或抑制 up 分支特征。</p>' +
+      '<p>A 4-channel reduced example: click any output channel <b>F_j = SiLU(G_j) · U_j</b> in the bottom row and compare how positive, zero and negative gate values amplify or suppress the up-branch feature.</p>' +
       '<div class="resamp-grid">' +
-        '<div class="resamp-row"><span class="resamp-lbl">gate 分支 G</span><div class="resamp-cells lhs">' +
+        '<div class="resamp-row"><span class="resamp-lbl">Gate branch G</span><div class="resamp-cells lhs">' +
           d.g.map((v, i) => '<span' + (i === cur.idx ? ' class="hit"' : '') + '>' + v.toFixed(1) + '</span>').join('') +
         '</div></div>' +
-        '<div class="resamp-row"><span class="resamp-lbl">up 分支 U</span><div class="resamp-cells rhs">' +
+        '<div class="resamp-row"><span class="resamp-lbl">Up branch U</span><div class="resamp-cells rhs">' +
           d.u.map((v, i) => '<span' + (i === cur.idx ? ' class="hit"' : '') + '>' + v.toFixed(1) + '</span>').join('') +
         '</div></div>' +
-        '<div class="resamp-row"><span class="resamp-lbl">输出 F = SiLU⊙U</span><div class="resamp-cells res">' +
+        '<div class="resamp-row"><span class="resamp-lbl">Output F = SiLU⊙U</span><div class="resamp-cells res">' +
           d.out.map((v, i) => '<button type="button" data-swiglu-cell="' + id + '" data-idx="' + i + '" aria-pressed="' + (i === cur.idx) + '"' + (i === cur.idx ? ' class="hit"' : '') + '>' + fmt(v) + '</button>').join('') +
         '</div></div>' +
       '</div>' +
@@ -290,7 +290,7 @@ function swigluDemo(id) {
 
 function opNode(id, key, theme, title, sub = '') {
   const count = graphFor(key).nodes.length;
-  const hint = sub ? sub + ' · ' + count + ' 步' : book[key].title + ' · ' + count + ' 步原子运算';
+  const hint = sub ? sub + ' · ' + count + ' steps' : book[key].title + ' · ' + count + ' atomic steps';
   return node(id, theme, () => renderFlow(id + '-dag', key, theme, title, { hideTitle: true }), hint, title);
 }
 
@@ -298,7 +298,7 @@ function opChain(id, items, theme) {
   const childIds = items.map((_, i) => id + '-op' + i);
   const allOpen = childIds.length > 1 && childIds.every(cid => state.open.has(cid));
   const bar = childIds.length > 1
-    ? '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? '收起本组公式' : '展开本组全部 ' + childIds.length + ' 步公式') + '</button></div>'
+    ? '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? 'Collapse this group’s formulas' : 'Expand all ' + childIds.length + ' formulas in this group') + '</button></div>'
     : '';
   return bar + seq(...items.map(([key, title, sub], i) => {
     const pos = childIds[i];

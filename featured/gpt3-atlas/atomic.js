@@ -2,38 +2,38 @@
 const atom = (name, formula, ports, extra = {}) => ({ name, formula, ports, ...extra });
 
 const singlePorts = {
-  'Byte-level BPE 分词': 'text>ids',
-  '词嵌入查表': 'ids>Xtok',
-  '按位置索引查表': 'pos>Xpos',
-  '词嵌入与位置嵌入相加': 'Xtok Xpos>H0',
-  '加上融合投影偏置': 'QKV>QKVb',
-  '拆出 Q、K、V 与 96 个头': 'QKVb>Q K V',
-  '按 √128 缩放并施加下三角掩码': 'S>A',
-  '沿历史位置做 Softmax': 'A>P',
-  '示意：带状 + 步长锚点稀疏集合': 'pos>bandSet',
-  '在稀疏集合上缩放并 Softmax': 'S bandSet>P',
-  '拼接 96 头输出': 'O>Ocat',
-  '加输出偏置': 'Y>Yb',
-  '单路残差相加': 'H Yb>Hnext',
-  '加第一层偏置': 'A>D',
-  '执行 tanh 近似 GELU': 'D>F',
-  '加降维偏置': 'Y>Yb',
-  '取序列末位置': 'X>Xlast'
+  'Byte-level BPE tokenisation': 'text>ids',
+  'Embedding lookup': 'ids>Xtok',
+  'Look up by position index': 'pos>Xpos',
+  'Add token and position embeddings': 'Xtok Xpos>H0',
+  'Add the fused projection bias': 'QKV>QKVb',
+  'Split out Q, K, V and 96 heads': 'QKVb>Q K V',
+  'Scale by √128 and apply the lower-triangular mask': 'S>A',
+  'Softmax over past positions': 'A>P',
+  'Illustration: banded + strided anchor set': 'pos>bandSet',
+  'Scale and softmax over the sparse set': 'S bandSet>P',
+  'Concatenate the 96 head outputs': 'O>Ocat',
+  'Add the output bias': 'Y>Yb',
+  'Residual add, single stream': 'H Yb>Hnext',
+  'Add the first-layer bias': 'A>D',
+  'Apply the tanh-approximated GELU': 'D>F',
+  'Add the down-projection bias': 'Y>Yb',
+  'Take the last position': 'X>Xlast'
 };
 
 const unitRecipes = {
-  '采样或贪心选下一词元': [
-    atom('温度为零：贪心取最大分数编号', 0, 'logits>greedyId'),
-    atom('正温度：Softmax 概率采样', 1, 'logits>sampledId')
+  'Sample, or take the argmax': [
+    atom('Temperature zero: greedy, take the highest score', 0, 'logits>greedyId'),
+    atom('Positive temperature: sample from the softmax', 1, 'logits>sampledId')
   ]
 };
 
 function layerNormParts(s) {
   const [inp, out, width] = s.lnSymbols;
   return [
-    atom('求每行通道均值 μ', s.formulas[0], inp + '>mu', { shape: '[T, 1]' }),
-    atom('求每行通道方差 σ²', s.formulas[1], inp + ' mu>var', { shape: '[T, 1]' }),
-    atom('标准化并施加仿射变换 γ, β', s.formulas[2], inp + ' mu var>' + out, { shape: '[T, ' + width + ']' })
+    atom('Per-row channel mean μ', s.formulas[0], inp + '>mu', { shape: '[T, 1]' }),
+    atom('Per-row channel variance σ²', s.formulas[1], inp + ' mu>var', { shape: '[T, 1]' }),
+    atom('Normalise and apply the affine γ, β', s.formulas[2], inp + ' mu var>' + out, { shape: '[T, ' + width + ']' })
   ];
 }
 
@@ -45,7 +45,7 @@ function opsFor(s) {
     return [atom(name, eq[0], [left, right].join(' ') + '>' + out, { product: s, equivalent: eq[1] })];
   }
   if (s.lnSymbols) return layerNormParts(s);
-  if (name === '词嵌入查表') return [atom(name, 0, singlePorts[name], { equivalent: 1 })];
+  if (name === 'Embedding lookup') return [atom(name, 0, singlePorts[name], { equivalent: 1 })];
   if (unitRecipes[name]) return unitRecipes[name];
   if (!singlePorts[name]) throw Error('Missing GPT-3 atomic definition: ' + name);
   return [atom(name, 0, singlePorts[name])];

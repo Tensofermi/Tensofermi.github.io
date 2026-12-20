@@ -41,7 +41,7 @@ export function gqaSpec({ hiddenSize, numHeads, numKvHeads, headDim, rope = true
     kvDim,
     groupSize,
     scaleDenom: Math.sqrt(headDim),
-    summary: `${kind} · ${numHeads} Q 头 / ${numKvHeads} KV 头 × ${headDim} 维` +
+    summary: `${kind} · ${numHeads} Q heads / ${numKvHeads} KV heads × ${headDim} dims` +
       (qkNorm ? ' · QK-Norm' : '') + (rope ? ' · RoPE' : '') + (slidingWindow ? ` · SWA ${slidingWindow}` : ''),
     kvPerLayerBytesFp16: 2 * kvDim * 2,
     formulas: {
@@ -73,7 +73,7 @@ export function swigluSpec({ hiddenSize, interSize, bias = false }) {
 
 export function moeSpec({ hiddenSize, interSize, routedExperts, activeExperts, sharedExperts = 0, routerType = 'softmax', auxFreeBias = false }) {
   return {
-    summary: `${activeExperts} / ${routedExperts} 路由专家` + (sharedExperts ? ` + ${sharedExperts} 共享` : '') + ` · 中间维 ${interSize.toLocaleString()}`,
+    summary: `${activeExperts} / ${routedExperts} routed experts` + (sharedExperts ? ` + ${sharedExperts} shared` : '') + ` · intermediate ${interSize.toLocaleString()}`,
     formulas: {
       score: routerType === 'sigmoid'
         ? tex`s_{te}=\sigma\bigl((L_{\mathrm{route}})_{te}\bigr)`

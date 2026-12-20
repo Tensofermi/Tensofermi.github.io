@@ -2,72 +2,72 @@
 const atom = (name, formula, ports, extra = {}) => ({ name, formula, ports, ...extra });
 
 const singlePorts = {
-  '编码输入序列': 'text>ids',
-  '按行读取词嵌入': 'ids>Xemb',
-  '展开 2×16×16 时空块': 'pixels>patch',
-  '双线性插值 2D 位置嵌入': 'Xvis>XvisPos',
-  '求均值与方差': 'Xvis>lnStat',
-  '标准化并施加仿射缩放': 'Xvis lnStat>Xvn',
-  '视觉注意力 Softmax': 'S>softmax(S/√72)',
-  '2×2 空间合并': 'Xvis>U',
-  '逐元素 GELU': 'A>F',
-  '替换图像与视频占位符': 'Xemb Y>Xemb',
-  '计算 32 组逆频率与 T/H/W 相位': 'pos3d>freqs',
-  '按 [11, 11, 10] 交错重组频谱': 'freqs>ropeCosSin',
-  '复制为 4 路并行残差流': 'Xemb>H',
-  '低秩 SiLU 缩放降维': 'Hnorm>Zhc',
-  'Sigmoid 激活为 4 路逐通道门': 'Zhc>Mhc',
-  '按 4 路加权均值读出子层输入': 'Mhc Hnorm>X',
-  '生成 4 路标量写回门': 'Jhc>gInj',
-  '按标量门注回 4 路残差流': 'H gInj Y>Hnext',
-  '段内提取 2-gram 与 3-gram 窗口': 'ids>winIds',
-  '16 头 SplitMix64 素数哈希': 'winIds>ngramIdx',
-  '查 20.48B 哈希词表并拼接 16 头': 'ngramIdx>Eple',
-  '计算各路缩放点积': 'Kple Qple>uPle',
-  '有符号开方压缩与 Sigmoid 门控': 'uPle Vple>Gple',
-  '长度 4 膨胀因果卷积 (d=3) 与 SiLU': 'Gple>Cple',
-  '残差叠加并写入 4 路总线': 'Gple Cple>Hple',
-  '沿序列做长度 4 因果卷积并加 SiLU': 'QKVgdn>convOut',
-  '拆分为 16 QK 头与 32 V 头': 'convOut>qkvHeads',
-  'Q/K 分组复用、L2 归一化与缩放': 'qkvHeads>qkNorm',
-  '计算头级对数衰减量 g': 'Agate>logDecay',
-  '转为标量衰减因子 α 与步长 β': 'logDecay B>alphaBeta',
-  '按头级标量衰减旧状态': 'Sprev alpha>Sdec',
-  '从衰减状态读出预测值': 'Sdec k>vhat',
-  '计算步长缩放值残差': 'vhat v beta>delta',
-  '外积修正得新 FP32 状态': 'Sdec delta>Scur',
-  '用缩放查询读出本步输出': 'Scur q>gdnOut',
-  '逐头 RMSNorm 与 Sigmoid 门控': 'gdnOut Zgate>Og',
-  '拆分查询 Q 与输出门 G': 'QG>qRaw G',
-  '对 16 个 Q 头与 2 个 K 头做 RMSNorm': 'qRaw K0>qkNormed',
-  '仅旋转前 64 维（后 192 维保持 NoPE）': 'qkNormed>Qrot Krot',
-  '拆分 4 Q 头与 1 共享 K 头': 'QKidx>idxQ idxKraw',
-  '每 4 token 均值池化并加块首 M-RoPE': 'idxKraw>idxKblk',
-  '4 头 ReLU 点积求和得块相关度': 'idxQ idxKblk>blkScore',
-  '因果精选 Top-512 块并拼当前尾块': 'blkScore>topkIdx',
-  '缩放并屏蔽非 Top-K 位置': 'S>A',
-  '在稀疏集合上做 FP32 Softmax': 'A>P',
-  '乘 Sigmoid 输出门控': 'O G>Og',
-  'FP32 Softmax 概率分布': 'Lroute>probs',
-  '选 Top-8 并重归一化权重': 'probs>topWeights',
-  '按专家收集 token 行': 'X>Xe',
-  'SwiGLU 门控激活': 'G U>F',
-  '加权汇总 8 个专家输出': 'Ye>Yrouted',
-  '施加共享专家 Sigmoid 标量门': 'Y Lsh>Yshared',
-  '汇合路由与共享分支': 'Yrouted Yshared>Y',
-  '取序列末位置': 'X>Xlast',
-  '拼接主干表示与偏移词嵌入': 'Hmain>Hmtp',
-  '共享 LM Head 输出多步草稿分布': 'Hmtp>mtpLogits'
+  'Encode the input sequence': 'text>ids',
+  'Read embedding rows': 'ids>Xemb',
+  'Unfold 2×16×16 spatio-temporal patches': 'pixels>patch',
+  'Bilinearly interpolated 2D position embedding': 'Xvis>XvisPos',
+  'Mean and variance': 'Xvis>lnStat',
+  'Standardise and apply the affine scale': 'Xvis lnStat>Xvn',
+  'Vision attention softmax': 'S>softmax(S/√72)',
+  '2×2 spatial merge': 'Xvis>U',
+  'Element-wise GELU': 'A>F',
+  'Replace the image and video placeholders': 'Xemb Y>Xemb',
+  'Compute 32 inverse frequencies and T/H/W phases': 'pos3d>freqs',
+  'Reassemble the spectrum interleaved as [11, 11, 10]': 'freqs>ropeCosSin',
+  'Copy into 4 parallel residual streams': 'Xemb>H',
+  'Low-rank SiLU down-projection': 'Hnorm>Zhc',
+  'Sigmoid into 4-stream per-channel gates': 'Zhc>Mhc',
+  'Read the sub-layer input as a weighted 4-stream mean': 'Mhc Hnorm>X',
+  'Produce 4-stream scalar write gates': 'Jhc>gInj',
+  'Write back into the 4 residual streams with the scalar gates': 'H gInj Y>Hnext',
+  'Extract 2-gram and 3-gram windows within the segment': 'ids>winIds',
+  '16-head SplitMix64 prime hashing': 'winIds>ngramIdx',
+  'Look up the 20.48B hash table and concatenate 16 heads': 'ngramIdx>Eple',
+  'Scaled dot product per stream': 'Kple Qple>uPle',
+  'Signed-sqrt squashing and sigmoid gate': 'uPle Vple>Gple',
+  'Length-4 dilated causal conv (d = 3) and SiLU': 'Gple>Cple',
+  'Add the residual and write into the 4-stream bus': 'Gple Cple>Hple',
+  'Length-4 causal conv along the sequence plus SiLU': 'QKVgdn>convOut',
+  'Split into 16 QK heads and 32 V heads': 'convOut>qkvHeads',
+  'Group-reuse Q/K, L2-normalise and scale': 'qkvHeads>qkNorm',
+  'Per-head log decay g': 'Agate>logDecay',
+  'Turn into scalar decay α and step β': 'logDecay B>alphaBeta',
+  'Decay the old state by the per-head scalar': 'Sprev alpha>Sdec',
+  'Read the prediction from the decayed state': 'Sdec k>vhat',
+  'Step-scaled value residual': 'vhat v beta>delta',
+  'Outer-product correction gives the new FP32 state': 'Sdec delta>Scur',
+  'Read this step’s output with the scaled query': 'Scur q>gdnOut',
+  'Per-head RMSNorm and sigmoid gate': 'gdnOut Zgate>Og',
+  'Split the query Q and the output gate G': 'QG>qRaw G',
+  'RMSNorm the 16 Q heads and 2 K heads': 'qRaw K0>qkNormed',
+  'Rotate only the first 64 dims (the last 192 stay NoPE)': 'qkNormed>Qrot Krot',
+  'Split 4 Q heads and 1 shared K head': 'QKidx>idxQ idxKraw',
+  'Mean-pool every 4 tokens and add the block-start M-RoPE': 'idxKraw>idxKblk',
+  '4-head ReLU dot products summed into block relevance': 'idxQ idxKblk>blkScore',
+  'Causally pick the Top-512 blocks and append the current tail block': 'blkScore>topkIdx',
+  'Scale and mask non-Top-K positions': 'S>A',
+  'FP32 softmax over the sparse set': 'A>P',
+  'Multiply by the sigmoid output gate': 'O G>Og',
+  'FP32 softmax probabilities': 'Lroute>probs',
+  'Pick the Top-8 and renormalise the weights': 'probs>topWeights',
+  'Gather token rows by expert': 'X>Xe',
+  'SwiGLU gated activation': 'G U>F',
+  'Weighted sum of the 8 expert outputs': 'Ye>Yrouted',
+  'Apply the shared expert’s sigmoid scalar gate': 'Y Lsh>Yshared',
+  'Merge routed and shared branches': 'Yrouted Yshared>Y',
+  'Take the last position': 'X>Xlast',
+  'Concatenate the trunk representation and the shifted embedding': 'Hmain>Hmtp',
+  'The shared LM head outputs multi-step draft distributions': 'Hmtp>mtpLogits'
 };
 
 const unitRecipes = {
-  '拆分 QKV 并施加轴向 2D RoPE': [
-    atom('沿通道拆分视觉 Q、K、V', 0, 'QKV>visQ visK Vh'),
-    atom('对视觉 Q、K 施加轴向 2D RoPE', 1, 'visQ visK>Qh Khᵀ')
+  'Split QKV and apply axial 2D RoPE': [
+    atom('Split the vision Q, K, V along channels', 0, 'QKV>visQ visK Vh'),
+    atom('Axial 2D RoPE on the vision Q and K', 1, 'visQ visK>Qh Khᵀ')
   ],
-  '采样或贪心选下一 ID': [
-    atom('温度为零：贪心取最大分数编号', 0, 'logits>greedyId'),
-    atom('正温度：Softmax 概率采样', 1, 'logits>sampledId')
+  'Sample, or take the argmax id': [
+    atom('Temperature zero: greedy, take the highest score', 0, 'logits>greedyId'),
+    atom('Positive temperature: sample from the softmax', 1, 'logits>sampledId')
   ]
 };
 
@@ -84,19 +84,19 @@ function normParts(s) {
   const singleRow = grouped ? '[T, 4, 1]' : s.shape.split(' → ')[0].replace(/,\s*\d+\]/, ', 1]');
   return [
     atom(
-      grouped ? '按路求 2,048 通道均方' : '按行求通道均方',
+      grouped ? 'Mean square over the 2,048 channels of each stream' : 'Mean square over each row’s channels',
       mean + tex`=\frac{1}{` + width + tex`}\sum_{k=1}^{` + width + '}' + entry(x, row + 'k') + '^2',
       input + '>' + output + 'Mean',
-      { shape: singleRow, terms: [[mean, grouped ? '该残差流 2,048 个通道平方的均值' : '该行所有通道平方的均值']] }
+      { shape: singleRow, terms: [[mean, grouped ? 'Mean of the squares of this stream’s 2,048 channels' : 'Mean of the squares of every channel in the row']] }
     ),
     atom(
-      '加 ε 后开平方得均方根',
+      'Add ε, take the square root: the RMS',
       divisor + tex`=\sqrt{` + mean + tex`+\varepsilon}`,
       output + 'Mean>' + output + 'Div',
-      { shape: singleRow, terms: [[mean, '上一步逐路/逐行均方']] }
+      { shape: singleRow, terms: [[mean, 'Per-stream / per-row mean square from the previous step']] }
     ),
     atom(
-      '除以均方根并乘零中心增益 (1+w)',
+      'Divide by the RMS and multiply by the zero-centred gain (1+w)',
       entry(y, row + col) + tex`=(1+w_{` + col + tex`})\,\frac{` + entry(x, row + col) + '}{' + divisor + '}',
       input + ' ' + output + 'Div>' + output,
       { shape: s.shape }
@@ -114,9 +114,9 @@ function opsFor(s) {
     return [atom(name, eq[0], reads + '>' + out, { product: s, equivalent: eq[1] })];
   }
   if (s.normSymbols) return normParts(s);
-  if (name === '按行读取词嵌入') return [atom(name, 0, singlePorts[name], { equivalent: 1 })];
-  if (name === '外积修正得新 FP32 状态') return [atom(name, 0, singlePorts[name], { equivalent: 1, equivalenceLabel: 'Gated Delta Rule 闭式', widget: 'kdaState' })];
-  if (name === '因果精选 Top-512 块并拼当前尾块') return [atom(name, 0, singlePorts[name], { widget: 'resampleDemo' })];
+  if (name === 'Read embedding rows') return [atom(name, 0, singlePorts[name], { equivalent: 1 })];
+  if (name === 'Outer-product correction gives the new FP32 state') return [atom(name, 0, singlePorts[name], { equivalent: 1, equivalenceLabel: 'Gated delta rule, closed form', widget: 'kdaState' })];
+  if (name === 'Causally pick the Top-512 blocks and append the current tail block') return [atom(name, 0, singlePorts[name], { widget: 'resampleDemo' })];
   if (unitRecipes[name]) return unitRecipes[name];
   if (!singlePorts[name]) throw Error('Missing Qwen4 atomic definition: ' + name);
   return [atom(name, 0, singlePorts[name])];

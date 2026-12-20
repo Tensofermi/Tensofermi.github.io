@@ -49,39 +49,39 @@ const MOE_LAYERS = LAYER_TYPES.map((t, i) => (t === 'moe' ? i : -1)).filter(i =>
 
 const info = {
   text: {
-    tag: 'INPUT / TEXT', name: '文本输入与词表嵌入',
-    desc: '分词器将输入文本映射为 131,072 词表内的整数 ID，再从独立词嵌入表读取 4,096 维词向量（不与 LM Head 绑定权重）。',
-    rows: [['词表大小', '131,072'], ['隐藏维度', '4,096'], ['权重绑定', '否（独立嵌入）']]
+    tag: 'INPUT / TEXT', name: 'Text input and token embedding',
+    desc: 'The tokenizer maps the input text to integer ids in a 131,072-entry vocabulary, then reads 4,096-dim token vectors from a separate embedding table (not tied to the LM head).',
+    rows: [['Vocabulary', '131,072'], ['Hidden size', '4,096'], ['Tied weights', 'No (separate embeddings)']]
   },
   backbone: {
-    tag: 'HYBRID BACKBONE', name: '88 层异构单算子主干',
-    desc: '区别于传统「注意力 + FFN」成对堆叠，Nemotron-H 每层只包含一个算子（Pre-RMSNorm → 单一混合器 → 残差相加）：40 层 Mamba-2 SSM（M）、8 层无位置 16:1 GQA 注意力（*）与 40 层潜空间 MoE（E）按固定节律交织。',
-    rows: [['总层数', 'L00–L87（88 层）'], ['单算子配比', '40 M + 8 * + 40 E'], ['总参 / 激活', '120.7B / ~12B']]
+    tag: 'HYBRID BACKBONE', name: '88-layer heterogeneous single-operator trunk',
+    desc: 'Unlike the usual paired “attention + FFN” stack, every Nemotron-H layer holds just one operator (Pre-RMSNorm → a single mixer → residual add): 40 Mamba-2 SSM layers (M), 8 position-free 16:1 GQA attention layers (*) and 40 latent MoE layers (E), interleaved in a fixed rhythm.',
+    rows: [['Layers', 'L00–L87 (88 layers)'], ['Operator mix', '40 M + 8 * + 40 E'], ['Total / active parameters', '120.7B / ~12B']]
   },
   mamba: {
-    tag: 'MAMBA-2 SSM (M)', name: 'Mamba-2 选择性状态空间',
-    desc: '占 40/88 层：in_proj 一次性投出门控 z（8,192）、卷积通道 xBC（10,240）与步长 dt（128），经长度 4 因果卷积与 SiLU 后按 dA = exp(dt·A) 递推更新每层恒定 FP32 状态 S_t（128×64×128 = 4.00 MiB），再经分组门控 RMSNorm 映回 4,096 维。',
-    rows: [['头数 × 头宽', '128 × 64 (d_inner=8,192)'], ['状态 / 组数', 'N=128 · G=8 (16 头/组)'], ['恒定缓存/层', '4.00 MiB SSM (FP32) + 80 KiB Conv']]
+    tag: 'MAMBA-2 SSM (M)', name: 'Mamba-2 selective state space',
+    desc: '40 of the 88 layers: in_proj produces the gate z (8,192), the conv channels xBC (10,240) and the step dt (128) in one go; after a length-4 causal conv and SiLU, each layer’s constant FP32 state S_t (128×64×128 = 4.00 MiB) is updated recurrently with dA = exp(dt·A), then a grouped gated RMSNorm maps back to 4,096 dims.',
+    rows: [['Heads × head width', '128 × 64 (d_inner=8,192)'], ['State / groups', 'N = 128 · G = 8 (16 heads per group)'], ['Constant cache per layer', '4.00 MiB SSM (FP32) + 80 KiB Conv']]
   },
   attn: {
-    tag: 'SPARSE NOPE GQA (*)', name: '稀疏无位置 16:1 GQA 注意力',
-    desc: '全模型仅在 L07/16/25/36/47/58/69/78 穿插 8 层全局因果注意力。modeling_nemotron_h.py 中严格不施加 RoPE（NoPE），位置信息由交错的 Mamba-2 携带；32 个查询头共享 2 个 KV 头（16:1 GQA），8 层合计 BF16 KV 仅 8.0 KiB/token。',
-    rows: [['出现层位', '仅 8 层 (L07/16/25/36/47/58/69/78)'], ['头配置', '32 Q / 2 KV × 128 (16:1 GQA)'], ['位置与 KV', 'NoPE · 8.0 KiB/tok (BF16)']]
+    tag: 'SPARSE NOPE GQA (*)', name: 'Sparse position-free 16:1 GQA attention',
+    desc: 'The whole model has only 8 layers of global causal attention, at L07/16/25/36/47/58/69/78. modeling_nemotron_h.py applies no RoPE at all (NoPE); position comes from the interleaved Mamba-2 layers. 32 query heads share 2 KV heads (16:1 GQA), so the 8 layers together need only 8.0 KiB/token of BF16 KV.',
+    rows: [['Where', 'Only 8 layers (L07/16/25/36/47/58/69/78)'], ['Head layout', '32 Q / 2 KV × 128 (16:1 GQA)'], ['Position and KV', 'NoPE · 8.0 KiB/tok (BF16)']]
   },
   moe: {
-    tag: 'LATENT MOE (E)', name: '潜空间路由 MoE (ReLU²)',
-    desc: '占 40/88 层：先在全 4,096 维上由 FP32 Sigmoid + 平衡偏置选出 512 个专家中的 Top-22（归一化并 ×5.0），再将输入经 fc1_latent_proj 压至 1,024 维潜空间执行 2 矩阵 ReLU² 专家（省 4× 权重与访存带宽），升回 4,096 维后加上全维共享专家输出。',
-    rows: [['潜空间压缩', '4,096 → 1,024 → 4,096 (4×)'], ['路由 / 共享', '22 / 512 (2,688) + 1 共享 (5,376)'], ['激活 / 缩放', 'ReLU² · 路由权重 × 5.0']]
+    tag: 'LATENT MOE (E)', name: 'Latent-space routed MoE (ReLU²)',
+    desc: '40 of the 88 layers: an FP32 sigmoid with a balancing bias first picks the Top-22 of 512 experts on the full 4,096 dims (normalised and ×5.0); the input is then squeezed by fc1_latent_proj into a 1,024-dim latent space where 2-matrix ReLU² experts run (4× less weight and memory bandwidth), and after projecting back to 4,096 dims the full-width shared expert’s output is added.',
+    rows: [['Latent compression', '4,096 → 1,024 → 4,096 (4×)'], ['Routed / shared', '22 / 512 (2,688) + 1 shared (5,376)'], ['Activation / scale', 'ReLU² · routing weights × 5.0']]
   },
   output: {
-    tag: 'OUTPUT / LM HEAD', name: '末层归一化与词表输出头',
-    desc: '88 层主干结束后执行最终 RMSNorm（norm_f），取出序列末位置 4,096 维向量并右乘非绑定输出矩阵，得到 131,072 个词表 logit 并采样生成下一 token。',
-    rows: [['输入维度', '4,096'], ['输出词表', '131,072（非绑定）'], ['上下文支持', '256K 原生 / 1M 扩展']]
+    tag: 'OUTPUT / LM HEAD', name: 'Final norm and vocabulary head',
+    desc: 'After the 88-layer trunk, a final RMSNorm (norm_f) is applied, the 4,096-dim vector at the last position is taken and multiplied by the untied output matrix, giving 131,072 vocabulary logits from which the next token is sampled.',
+    rows: [['Input size', '4,096'], ['Output vocabulary', '131,072 (untied)'], ['Context', '256K native / 1M extended']]
   },
   mtp: {
-    tag: 'SPECULATIVE / MTP', name: 'MTP 多词元推测头 (*E)',
-    desc: 'checkpoint 内置 1 个共享权重的多词元预测模块（num_nextn_predict_layers=1，拓扑 *E = 1 层 GQA + 1 层 LatentMoE，约 +2.91B 参数），供 vLLM / SGLang / TRT-LLM 原生推测解码加速；标准 HF NemotronHForCausalLM 推理默认忽略 mtp.* 键。',
-    rows: [['MTP 拓扑', '1 层 × (*E) = Attn + LatentMoE'], ['权重复用', '多步共享推测头权重'], ['部署用途', '原生推测解码（HF 主干忽略）']]
+    tag: 'SPECULATIVE / MTP', name: 'MTP multi-token speculative head (*E)',
+    desc: 'The checkpoint ships one shared-weight multi-token prediction module (num_nextn_predict_layers = 1, topology *E = 1 GQA layer + 1 LatentMoE layer, about +2.91B parameters) for native speculative-decoding speed-ups in vLLM / SGLang / TRT-LLM; standard HF NemotronHForCausalLM inference ignores the mtp.* keys by default.',
+    rows: [['MTP topology', '1 layer × (*E) = attn + LatentMoE'], ['Weight reuse', 'One speculative head’s weights shared across steps'], ['Used for', 'Native speculative decoding (ignored by the HF trunk)']]
   }
 };
 
@@ -108,10 +108,10 @@ function layerInfo(i) {
   const kindLabel = type === 'mamba' ? 'Mamba-2 SSM (M)' : type === 'attn' ? 'NoPE 16:1 GQA (*)' : 'LatentMoE (E)';
   const shortKind = type === 'mamba' ? 'Mamba-2' : type === 'attn' ? 'GQA Attn' : 'LatentMoE';
   const desc = type === 'mamba'
-    ? '单算子 Mamba-2 层（第 ' + ord + '/40 个 M 层）：Pre-RMSNorm → in_proj(18,560) → Conv1d(k=4)+SiLU → FP32 选择性状态递推 [128, 64, 128] → 分组门控 RMSNorm → out_proj → 残差相加。'
+    ? 'Single-operator Mamba-2 layer (' + ord + '/40 M layers): Pre-RMSNorm → in_proj (18,560) → Conv1d (k = 4) + SiLU → FP32 selective state recurrence [128, 64, 128] → grouped gated RMSNorm → out_proj → residual add.'
     : type === 'attn'
-    ? '单算子稀疏全局注意力层（第 ' + ord + '/8 个 * 层）：Pre-RMSNorm → 32 Q / 2 KV 无位置编码 (NoPE) 因果注意力 → o_proj → 残差相加；本层 BF16 KV 仅 1.0 KiB/token。'
-    : '单算子潜空间 MoE 层（第 ' + ord + '/40 个 E 层）：Pre-RMSNorm → 4,096→1,024 降维 + 512 选 22 ReLU² 潜空间专家（×5.0）+ 全维共享专家（5,376）→ 残差相加。';
+    ? 'Single-operator sparse global attention layer (' + ord + '/8 * layers): Pre-RMSNorm → 32 Q / 2 KV causal attention without position encoding (NoPE) → o_proj → residual add; this layer’s BF16 KV is only 1.0 KiB/token.'
+    : 'Single-operator latent MoE layer (' + ord + '/40 E layers): Pre-RMSNorm → 4,096→1,024 down-projection + 22-of-512 ReLU² latent experts (×5.0) + full-width shared expert (5,376) → residual add.';
   return {
     tag: 'BACKBONE / ' + label(i),
     name: label(i) + ' · [' + ch + '] ' + shortKind + ' (' + ord + '/' + totalOfType + ')',
@@ -123,9 +123,9 @@ function layerInfo(i) {
     shortKind,
     desc,
     rows: [
-      ['层位与算子', label(i) + ' · ' + kindLabel],
-      ['同类型序号', '第 ' + ord + ' / ' + totalOfType + ' 层'],
-      ['层内结构', 'Pre-RMSNorm → 单混合器 → 残差相加']
+      ['Layer and operator', label(i) + ' · ' + kindLabel],
+      ['Index within type', '' + ord + ' / ' + totalOfType + ''],
+      ['Layer structure', 'Pre-RMSNorm → single mixer → residual add']
     ]
   };
 }

@@ -2,60 +2,60 @@
 const atom = (name, formula, ports, extra = {}) => ({ name, formula, ports, ...extra });
 
 const singlePorts = {
-  '编码输入序列': 'text>ids',
-  '按行读取词嵌入': 'ids>Xemb',
-  '展开 RGB 图像块': 'pixels>patch',
-  '2×2 空间合并': 'Xvis>U',
-  '视觉注意力 Softmax': 'S>softmax(S/8)',
-  '替换媒体占位符': 'Xemb Y>Xemb',
-  '拼接历史块与当前块': 'B P>Vblocks',
-  '对每个块做 RMSNorm': 'Vblocks>Kblocks',
-  '与可学习伪查询求点积': 'Kblocks>resScores',
-  '沿块轴归一化权重': 'resScores>resAlpha',
-  '加权聚合得到入口表示': 'resAlpha Vblocks>h',
-  '归档当前块快照': 'B P>Bnext',
-  '累加到当前块残差': 'P Y>Pnext',
-  '沿序列做长度 4 因果卷积': 'Qo Ko Vo>convOut',
-  '施加 SiLU 并拆出 96 头': 'convOut>qkvHeads',
-  'Q 与 K 的 L2 归一化': 'qkvHeads>qkNorm',
-  '通道级对数遗忘门 g': 'F>logDecay',
-  '转为衰减因子与步长 β': 'logDecay B>alphaBeta',
-  '按通道衰减旧状态': 'Sprev alpha>Sdec',
-  '从衰减状态读出预测值': 'Sdec k>vhat',
-  '计算值残差（Delta）': 'vhat v>deltaErr',
-  '写入外积修正得新状态': 'Sdec deltaErr>Scur',
-  '用查询读出本步输出': 'Scur q>kdaOut',
-  '逐头 RMSNorm 并乘 Sigmoid 门': 'kdaOut G>Og',
-  '拆出 96 头无位置查询': 'Qflat>Q',
-  '拆分 KV 潜变量与共享尾键': 'Z>Ckv Kshared',
-  '拼接 96 头键与值': 'Z Kshared>K V',
-  '缩放与因果掩码': 'S>A',
-  '沿历史位置做 Softmax': 'A>P',
-  '乘输出 Sigmoid 门控': 'O G>Og',
-  '门分支双曲正切与 Sigmoid': 'G>situGate',
-  '内容分支有界压缩并相乘': 'U situGate>F',
-  'Sigmoid 独立打分': 'Lroute>rawScore',
-  '加分位数平衡偏置并选 Top-16': 'rawScore>chosen',
-  '取原分数重归一化': 'rawScore chosen>weights',
-  '按专家收集潜空间行': 'Xlat>Xe',
-  '潜空间加权汇合': 'Ye>Ylat',
-  '汇合路由与共享分支': 'Yrouted Yshared>Y',
-  '逐元素 GELU': 'A>F',
-  '取序列末位置': 'X>Xlast'
+  'Encode the input sequence': 'text>ids',
+  'Read embedding rows': 'ids>Xemb',
+  'Unfold RGB image patches': 'pixels>patch',
+  '2×2 spatial merge': 'Xvis>U',
+  'Vision attention softmax': 'S>softmax(S/8)',
+  'Replace the media placeholders': 'Xemb Y>Xemb',
+  'Concatenate past blocks and the current block': 'B P>Vblocks',
+  'RMSNorm each block': 'Vblocks>Kblocks',
+  'Dot product with the learned pseudo-query': 'Kblocks>resScores',
+  'Normalise the weights along the block axis': 'resScores>resAlpha',
+  'Weighted aggregation into the entry representation': 'resAlpha Vblocks>h',
+  'Archive a snapshot of the current block': 'B P>Bnext',
+  'Accumulate into the current block’s residual': 'P Y>Pnext',
+  'Length-4 causal conv along the sequence': 'Qo Ko Vo>convOut',
+  'Apply SiLU and split into 96 heads': 'convOut>qkvHeads',
+  'L2 normalisation of Q and K': 'qkvHeads>qkNorm',
+  'Per-channel log forget gate g': 'F>logDecay',
+  'Turn into decay factors and step β': 'logDecay B>alphaBeta',
+  'Decay the old state per channel': 'Sprev alpha>Sdec',
+  'Read the prediction from the decayed state': 'Sdec k>vhat',
+  'Compute the value residual (delta)': 'vhat v>deltaErr',
+  'Write the outer-product correction to get the new state': 'Sdec deltaErr>Scur',
+  'Read this step’s output with the query': 'Scur q>kdaOut',
+  'Per-head RMSNorm times the sigmoid gate': 'kdaOut G>Og',
+  'Split into 96 position-free query heads': 'Qflat>Q',
+  'Split the KV latent and the shared tail key': 'Z>Ckv Kshared',
+  'Concatenate the keys and values of 96 heads': 'Z Kshared>K V',
+  'Scaling and causal mask': 'S>A',
+  'Softmax over past positions': 'A>P',
+  'Multiply by the sigmoid output gate': 'O G>Og',
+  'Gate branch: tanh and sigmoid': 'G>situGate',
+  'Content branch: bounded squashing and multiply': 'U situGate>F',
+  'Independent sigmoid scores': 'Lroute>rawScore',
+  'Add the quantile balancing bias and pick Top-16': 'rawScore>chosen',
+  'Renormalise the raw scores': 'rawScore chosen>weights',
+  'Gather latent rows per expert': 'Xlat>Xe',
+  'Weighted merge in latent space': 'Ye>Ylat',
+  'Merge routed and shared branches': 'Yrouted Yshared>Y',
+  'Element-wise GELU': 'A>F',
+  'Take the last position': 'X>Xlast'
 };
 
 const unitRecipes = {
-  '加 2D 位置并拆 QKV': [
-    atom('沿通道拆分 Q、K、V', 0, 'QKV>visQ visK Vh'),
-    atom('对视觉 Q、K 施加 2D RoPE', 1, 'visQ visK>Qh Khᵀ')
+  'Add 2D position and split QKV': [
+    atom('Split Q, K, V along channels', 0, 'QKV>visQ visK Vh'),
+    atom('2D RoPE on the vision Q and K', 1, 'visQ visK>Qh Khᵀ')
   ],
-  '初始化块残差池': [
-    atom('将初始嵌入写入历史块 0', 0, 'Xemb>B0'),
-    atom('初始化当前块局部累积和', 1, 'Xemb>P0')
+  'Initialise the block residual pool': [
+    atom('Write the initial embedding as past block 0', 0, 'Xemb>B0'),
+    atom('Initialise the current block’s local running sum', 1, 'Xemb>P0')
   ],
-  '采样或贪心选下一 ID': [
-    atom('温度为零：贪心取最大分数编号', 0, 'logits>greedyId'),
-    atom('正温度：Softmax 概率采样', 1, 'logits>sampledId')
+  'Sample, or take the argmax id': [
+    atom('Temperature zero: greedy, take the highest score', 0, 'logits>greedyId'),
+    atom('Positive temperature: sample from the softmax', 1, 'logits>sampledId')
   ]
 };
 
@@ -67,9 +67,9 @@ function normParts(s) {
   const mean = 'm_{' + row + '}', divisor = tex`\nu_{` + row + '}', normalized = 'u_{' + row + col + '}';
   const singleRow = s.shape.split(' → ')[0].replace(/,\s*\d+\]/, ', 1]');
   return [
-    atom('按行求通道均方', mean + tex`=\frac{1}{` + width + tex`}\sum_{k=1}^{` + width + '}' + entry(x, row + 'k') + '^2', input + '>normMean', { shape: singleRow, terms: [['m', '该行所有通道平方的均值']] }),
-    atom('加 ε 后开平方得均方根', divisor + tex`=\sqrt{` + mean + tex`+\varepsilon}`, 'normMean>normDiv', { shape: singleRow, terms: [['m', '上一步逐行均方']] }),
-    atom('逐通道除以均方根并乘增益 γ', entry(y, row + col) + tex`=\gamma_{` + col + tex`}\,\frac{` + entry(x, row + col) + '}{' + divisor + '}', input + ' normDiv>' + output, { shape: s.shape })
+    atom('Mean square over each row’s channels', mean + tex`=\frac{1}{` + width + tex`}\sum_{k=1}^{` + width + '}' + entry(x, row + 'k') + '^2', input + '>normMean', { shape: singleRow, terms: [['m', 'Mean of the squares of every channel in the row']] }),
+    atom('Add ε, take the square root: the RMS', divisor + tex`=\sqrt{` + mean + tex`+\varepsilon}`, 'normMean>normDiv', { shape: singleRow, terms: [['m', 'Row mean square from the previous step']] }),
+    atom('Divide each channel by the RMS and multiply by the gain γ', entry(y, row + col) + tex`=\gamma_{` + col + tex`}\,\frac{` + entry(x, row + col) + '}{' + divisor + '}', input + ' normDiv>' + output, { shape: s.shape })
   ];
 }
 
@@ -83,8 +83,8 @@ function opsFor(s) {
     return [atom(name, eq[0], reads + '>' + out, { product: s, equivalent: eq[1] })];
   }
   if (s.normSymbols) return normParts(s);
-  if (name === '按行读取词嵌入') return [atom(name, 0, singlePorts[name], { equivalent: 1 })];
-  if (name === '写入外积修正得新状态') return [atom(name, 0, singlePorts[name], { equivalent: 1, equivalenceLabel: '报告公式 (1) 展开', widget: 'kdaState' })];
+  if (name === 'Read embedding rows') return [atom(name, 0, singlePorts[name], { equivalent: 1 })];
+  if (name === 'Write the outer-product correction to get the new state') return [atom(name, 0, singlePorts[name], { equivalent: 1, equivalenceLabel: 'Report formula (1), expanded', widget: 'kdaState' })];
   if (unitRecipes[name]) return unitRecipes[name];
   if (!singlePorts[name]) throw Error('Missing Kimi K3 atomic definition: ' + name);
   return [atom(name, 0, singlePorts[name])];

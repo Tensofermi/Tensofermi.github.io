@@ -191,16 +191,16 @@ function drawMacroWires(routeList) {
   glossBtn.type = 'button';
   glossBtn.id = 'glossary-toggle';
   glossBtn.className = 'icon-only';
-  glossBtn.title = '切换公式卡片符号表：默认展开或简洁折叠';
-  glossBtn.setAttribute('aria-label', '切换符号表简洁模式');
+  glossBtn.title = 'Formula cards: show the full symbol table, or fold it away';
+  glossBtn.setAttribute('aria-label', 'Toggle compact symbol tables');
   glossBtn.innerHTML =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h10M4 18h14M18 11l3 3-3 3"/></svg>' +
-    '<span>简洁模式</span>';
+    '<span>Compact</span>';
 
   const applyCompact = compact => {
     document.body.classList.toggle('compact-glossary', compact);
     glossBtn.setAttribute('aria-pressed', String(compact));
-    glossBtn.title = compact ? '当前：简洁模式（点击恢复完整符号表）' : '当前：完整符号表（点击切换简洁模式）';
+    glossBtn.title = compact ? 'Now: compact (click to show full symbol tables)' : 'Now: full symbol tables (click for compact mode)';
     if (typeof scheduleUnitWires === 'function') scheduleUnitWires();
     if (typeof draw === 'function') requestAnimationFrame(draw);
   };
@@ -220,11 +220,11 @@ function drawMacroWires(routeList) {
   const compareBtn = document.createElement('button');
   compareBtn.type = 'button';
   compareBtn.id = 'compare-btn';
-  compareBtn.title = '横向对照图谱系列全部 ' + models.length + ' 个开源模型核心架构差异';
-  compareBtn.setAttribute('aria-label', '模型架构对照');
+  compareBtn.title = 'Compare the core architecture of all ' + models.length + ' open models in the atlas series';
+  compareBtn.setAttribute('aria-label', 'Compare model architectures');
   compareBtn.innerHTML =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v14H4zM10 9h4v10h-4zM16 3h4v16h-4z"/></svg>' +
-    '<span>架构对照</span>';
+    '<span>Compare</span>';
 
   const refsBtn = document.querySelector('#refs');
   if (refsBtn) {
@@ -241,19 +241,19 @@ function drawMacroWires(routeList) {
   }
 
   const dims = [
-    ['params', '参数 / 激活'],
-    ['topology', '层数与拓扑'],
-    ['position', '位置编码'],
-    ['attentionKv', '注意力与 KV'],
-    ['ffn', '前馈 / MoE'],
-    ['residual', '残差结构']
+    ['params', 'Parameters / active'],
+    ['topology', 'Depth and topology'],
+    ['position', 'Positional encoding'],
+    ['attentionKv', 'Attention and KV'],
+    ['ffn', 'Feed-forward / MoE'],
+    ['residual', 'Residual stream']
   ];
 
   const dlg = document.createElement('dialog');
   dlg.id = 'compare-dialog';
   dlg.className = 'compare-dialog';
   dlg.setAttribute('aria-labelledby', 'compare-title');
-  const markCur = id => id === modelId ? ' <em class="cur-tag">当前</em>' : '';
+  const markCur = id => id === modelId ? ' <em class="cur-tag">this page</em>' : '';
 
   // Default selection: all models when <= 6, or current model + first 5 when > 6
   const selectedIds = new Set(
@@ -263,19 +263,19 @@ function drawMacroWires(routeList) {
   );
 
   dlg.innerHTML =
-    '<button type="button" class="close" aria-label="关闭">×</button>' +
-    '<h2 id="compare-title">LLM 架构图谱横向对照（' + models.length + ' 模型）</h2>' +
-    '<p class="compare-sub">全系列共用同一例句「猫｜看｜猫」与原位逐层展开范式；可自由勾选要横向对比的模型子集：</p>' +
-    '<div class="compare-picker" role="group" aria-label="勾选要对比的模型">' +
+    '<button type="button" class="close" aria-label="Close">×</button>' +
+    '<h2 id="compare-title">LLM architecture atlas: side-by-side (' + models.length + ' models)</h2>' +
+    '<p class="compare-sub">Every atlas follows the same example sentence (“cat | sees | cat”) and the same expand-in-place layout. Tick the models to compare:</p>' +
+    '<div class="compare-picker" role="group" aria-label="Models to compare">' +
       models.map(m =>
         '<label class="cmp-chip' + (selectedIds.has(m.id) ? ' is-on' : '') + '">' +
           '<input type="checkbox" value="' + m.id + '"' + (selectedIds.has(m.id) ? ' checked' : '') + '>' +
-          '<span>' + m.name + (m.id === modelId ? ' · 当前' : '') + '</span>' +
+          '<span>' + m.name + (m.id === modelId ? ' · this page' : '') + '</span>' +
         '</label>'
       ).join('') +
       '<span class="cmp-actions">' +
-        '<button type="button" class="cmp-act" data-cmp-preset="all">全选 (' + models.length + ')</button>' +
-        '<button type="button" class="cmp-act" data-cmp-preset="2026">仅 2026 前沿</button>' +
+        '<button type="button" class="cmp-act" data-cmp-preset="all">All (' + models.length + ')</button>' +
+        '<button type="button" class="cmp-act" data-cmp-preset="2026">2026 frontier only</button>' +
       '</span>' +
     '</div>' +
     '<div class="compare-table-wrap"><table class="compare-table"><thead></thead><tbody></tbody></table></div>' +
@@ -287,7 +287,7 @@ function drawMacroWires(routeList) {
   const renderCompareTable = () => {
     const active = models.filter(m => selectedIds.has(m.id));
     dlg.querySelector('.compare-table thead').innerHTML =
-      '<tr><th>维度</th>' +
+      '<tr><th>Aspect</th>' +
       active.map(m => '<th><a href="' + m.path + '">' + m.name + '</a>' + markCur(m.id) + '</th>').join('') +
       '</tr>';
     dlg.querySelector('.compare-table tbody').innerHTML =
@@ -304,8 +304,8 @@ function drawMacroWires(routeList) {
     const titleEl = dlg.querySelector('#compare-title');
     if (titleEl) {
       titleEl.textContent = active.length === models.length
-        ? 'LLM 架构图谱横向对照（' + models.length + ' 模型）'
-        : 'LLM 架构图谱横向对照（已选 ' + active.length + ' / ' + models.length + ' 模型）';
+        ? 'LLM architecture atlas: side-by-side (' + models.length + ' models)'
+        : 'LLM architecture atlas: side-by-side ( ' + active.length + ' / ' + models.length + ' models)';
     }
   };
 

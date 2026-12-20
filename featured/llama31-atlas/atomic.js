@@ -2,41 +2,41 @@
 const atom = (name, formula, ports, extra = {}) => ({ name, formula, ports, ...extra });
 
 const singlePorts = {
-  'Tiktoken BPE 分词': 'text>ids',
-  '词嵌入查表': 'ids>H0',
-  'Llama 3.1 三段平滑频率缩放': 'invFreq>scaledFreq',
-  '重排为 32 个 Q 头与 8 个 KV 头': 'Qflat Kflat Vflat>Q K V',
-  '前后半维配对 rotate_half': 'Q K>Qrot Krot',
-  'repeat_kv 映射 32:8 头组': 'Ktilde V>Krepᵀ Vrep',
-  '按 √128 缩放并施加因果掩码': 'S>A',
-  'FP32 因果 Softmax': 'A>P',
-  '拼接 32 头输出': 'O>Ocat',
-  '单路残差相加': 'H Y>Hnext',
-  'SiLU 门控逐元素相乘': 'G U>F',
-  '取序列末位置': 'X>Xlast'
+  'Tiktoken BPE tokenisation': 'text>ids',
+  'Embedding lookup': 'ids>H0',
+  'Llama 3.1 three-band smoothed frequency scaling': 'invFreq>scaledFreq',
+  'Reshape into 32 Q heads and 8 KV heads': 'Qflat Kflat Vflat>Q K V',
+  'Front/back half pairing rotate_half': 'Q K>Qrot Krot',
+  'repeat_kv maps the 32:8 head groups': 'Ktilde V>Krepᵀ Vrep',
+  'Scale by √128 and apply the causal mask': 'S>A',
+  'FP32 causal softmax': 'A>P',
+  'Concatenate the 32 head outputs': 'O>Ocat',
+  'Residual add, single stream': 'H Y>Hnext',
+  'Element-wise SiLU-gated product': 'G U>F',
+  'Take the last position': 'X>Xlast'
 };
 
 const unitRecipes = {
-  '基础逆频率与波长': [
-    atom('计算基础逆频率 θ_i 与波长 λ_i', 0, 'theta>invFreq', { shape: '[64]' }),
-    atom('计算高频与低频波长分界线', 1, 'origCtx>wlBounds', { shape: '标量阈值' })
+  'Base inverse frequencies and wavelengths': [
+    atom('Compute base inverse frequency θ_i and wavelength λ_i', 0, 'theta>invFreq', { shape: '[64]' }),
+    atom('Compute the high/low-frequency wavelength cut-offs', 1, 'origCtx>wlBounds', { shape: 'scalar thresholds' })
   ],
-  '生成全序列 cos / sin 相位表': [
-    atom('计算位置相位并拼接 128 维', 0, 'scaledFreq>phi', { shape: '[B, S, 128]' }),
-    atom('查表生成余弦 C_t 与正弦 R_t', 1, 'phi>cosSin', { shape: '2 × [B, S, 128]' })
+  'Build the cos / sin phase table for the whole sequence': [
+    atom('Compute position phases and concatenate to 128 dims', 0, 'scaledFreq>phi', { shape: '[B, S, 128]' }),
+    atom('Look up cosine C_t and sine R_t', 1, 'phi>cosSin', { shape: '2 × [B, S, 128]' })
   ],
-  '采样或贪心选下一词元': [
-    atom('温度为零：贪心取最大分数编号', 0, 'logits>greedyId'),
-    atom('正温度：Softmax 概率采样', 1, 'logits>sampledId')
+  'Sample, or take the argmax': [
+    atom('Temperature zero: greedy, take the highest score', 0, 'logits>greedyId'),
+    atom('Positive temperature: sample from the softmax', 1, 'logits>sampledId')
   ]
 };
 
 function rmsNormParts(s) {
   const [inp, out, width] = s.rmsSymbols;
   return [
-    atom('FP32 求行通道平方均值 m_t', s.formulas[0], inp + '>ms', { shape: '[T, 1]' }),
-    atom('加 ε = 10⁻⁵ 开平方得均方根 ν_t', s.formulas[1], 'ms>rmsDiv', { shape: '[T, 1]' }),
-    atom('除以均方根、转回 BF16 并乘增益 γ（无偏置）', s.formulas[2], inp + ' rmsDiv>' + out, { shape: '[T, ' + width + ']' })
+    atom('FP32 row mean of squared channels m_t', s.formulas[0], inp + '>ms', { shape: '[T, 1]' }),
+    atom('Add ε = 10⁻⁵ and take the square root: RMS ν_t', s.formulas[1], 'ms>rmsDiv', { shape: '[T, 1]' }),
+    atom('Divide by the RMS, cast back to BF16, multiply by gain γ (no bias)', s.formulas[2], inp + ' rmsDiv>' + out, { shape: '[T, ' + width + ']' })
   ];
 }
 
@@ -48,17 +48,17 @@ function opsFor(s) {
     return [atom(name, eq[0], [left, right].join(' ') + '>' + out, { product: s, equivalent: eq[1] })];
   }
   if (s.rmsSymbols) return rmsNormParts(s);
-  if (name === '词嵌入查表') return [atom(name, 0, singlePorts[name], { equivalent: 1 })];
-  if (name === '施加成对平面旋转位置编码（RoPE）') {
-    return [atom(name, 0, 'Qrot Krot>Qtilde Ktilde', { equivalent: 1, equivalenceLabel: '单对旋转矩阵', widget: 'ropeDemo' })];
+  if (name === 'Embedding lookup') return [atom(name, 0, singlePorts[name], { equivalent: 1 })];
+  if (name === 'Apply the pairwise planar rotary position encoding (RoPE)') {
+    return [atom(name, 0, 'Qrot Krot>Qtilde Ktilde', { equivalent: 1, equivalenceLabel: 'One pair’s rotation matrix', widget: 'ropeDemo' })];
   }
-  if (name === 'repeat_kv 映射 32:8 头组') {
+  if (name === 'repeat_kv maps the 32:8 head groups') {
     return [atom(name, 0, singlePorts[name], { widget: 'gqaDemo' })];
   }
-  if (name === 'SiLU 门控逐元素相乘') {
+  if (name === 'Element-wise SiLU-gated product') {
     return [atom(name, 0, singlePorts[name], { widget: 'swigluDemo' })];
   }
-  if (name === 'Llama 3.1 三段平滑频率缩放') {
+  if (name === 'Llama 3.1 three-band smoothed frequency scaling') {
     return [atom(name, 0, 'invFreq wlBounds>scaledFreq')];
   }
   if (unitRecipes[name]) return unitRecipes[name];

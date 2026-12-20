@@ -3,48 +3,48 @@
 const atom = (name, formula, ports, extra = {}) => ({ name, formula, ports, ...extra });
 
 const singlePorts = {
-  '编码输入序列': 'text>ids',
-  '按行读取词嵌入': 'ids>Xemb',
-  '单路残差相加': 'H Y>Hnext',
+  'Encode the input sequence': 'text>ids',
+  'Read embedding rows': 'ids>Xemb',
+  'Residual add, single stream': 'H Y>Hnext',
 
   // Mamba-2
-  '拆分 z、xBC 与步长 dt': 'Zin>gate xbc dtRaw',
-  '沿序列做长度 4 因果卷积': 'xbc>convOut',
-  '施加 SiLU 并拆出 x、B、C': 'convOut>xHeads Bgrp Cgrp',
-  'Softplus 时间步与截断': 'dtRaw>dt',
-  '头级负衰减率与离散因子': 'dt>dA',
-  '按 8 组广播并离散化 B': 'dt Bgrp>dB',
-  '递推更新恒定 FP32 状态': 'dA dB xHeads>Scur',
-  '状态读出与 D 跳跃连接': 'Scur Cgrp xHeads>ySsm',
-  '先乘 SiLU 门控分支 z': 'ySsm gate>yGated',
-  '按 8 组独立做 RMSNorm': 'yGated>Ygn',
+  'Split z, xBC and the step dt': 'Zin>gate xbc dtRaw',
+  'Length-4 causal conv along the sequence': 'xbc>convOut',
+  'Apply SiLU and split out x, B, C': 'convOut>xHeads Bgrp Cgrp',
+  'Softplus time step and clamp': 'dtRaw>dt',
+  'Per-head negative decay rate and discrete factor': 'dt>dA',
+  'Broadcast B over 8 groups and discretise': 'dt Bgrp>dB',
+  'Recurrent update of the constant FP32 state': 'dA dB xHeads>Scur',
+  'State read-out and D skip connection': 'Scur Cgrp xHeads>ySsm',
+  'First multiply by the SiLU gate branch z': 'ySsm gate>yGated',
+  'RMSNorm each of the 8 groups separately': 'yGated>Ygn',
 
   // Attention (NoPE 16:1 GQA)
-  '拆出 32 Q 头与 2 KV 头（NoPE）': 'Q K V>qkvHeads',
-  '16:1 KV 组广播': 'qkvHeads>Krepᵀ Vrep',
-  '缩放与下三角因果掩码': 'S>A',
-  'FP32 因果 Softmax': 'A>P',
+  'Split out 32 Q heads and 2 KV heads (NoPE)': 'Q K V>qkvHeads',
+  '16:1 KV group broadcast': 'qkvHeads>Krepᵀ Vrep',
+  'Scaling and lower-triangular causal mask': 'S>A',
+  'FP32 causal softmax': 'A>P',
 
   // LatentMoE
-  'Sigmoid 独立打分': 'Lroute>rawScore',
-  '加平衡偏置选 Top-22': 'rawScore>chosen',
-  '原分归一化并乘缩放 5.0': 'rawScore chosen>weights',
-  '按专家收集潜空间行': 'Xlat>Xe',
-  '潜空间 ReLU² 激活': 'Ue>Ae',
-  '共享专家 ReLU² 激活': 'Us>As',
-  '潜空间加权汇合': 'Ye>Ylat',
-  '汇合路由与共享分支': 'Yrouted Yshared>Y',
+  'Independent sigmoid scores': 'Lroute>rawScore',
+  'Add the balancing bias and pick the Top-22': 'rawScore>chosen',
+  'Normalise the raw scores and scale by 5.0': 'rawScore chosen>weights',
+  'Gather latent rows per expert': 'Xlat>Xe',
+  'Latent ReLU² activation': 'Ue>Ae',
+  'Shared expert ReLU² activation': 'Us>As',
+  'Weighted merge in latent space': 'Ye>Ylat',
+  'Merge routed and shared branches': 'Yrouted Yshared>Y',
 
   // Output & MTP
-  '取序列末位置': 'X>Xlast',
-  '融合末层隐藏与候选词嵌入': 'H>hMtp',
-  '经过 *E 块并复用 LM Head': 'hMtp>mtpLogits'
+  'Take the last position': 'X>Xlast',
+  'Fuse the last hidden state with the candidate token embedding': 'H>hMtp',
+  'Pass through the *E block and reuse the LM head': 'hMtp>mtpLogits'
 };
 
 const unitRecipes = {
-  '采样或贪心选下一 ID': [
-    atom('温度为零：贪心取最大分数编号', 0, 'logits>greedyId'),
-    atom('正温度：Softmax 概率采样', 1, 'logits>sampledId')
+  'Sample, or take the argmax id': [
+    atom('Temperature zero: greedy, take the highest score', 0, 'logits>greedyId'),
+    atom('Positive temperature: sample from the softmax', 1, 'logits>sampledId')
   ]
 };
 
@@ -56,9 +56,9 @@ function normParts(s) {
   const mean = 'm_{' + row + '}', divisor = tex`\nu_{` + row + '}';
   const singleRow = s.shape.split(' → ')[0].replace(/,\s*\d+\]/, ', 1]');
   return [
-    atom('按行求通道均方', mean + tex`=\frac{1}{` + width + tex`}\sum_{k=1}^{` + width + '}' + entry(x, row + 'k') + '^2', input + '>normMean', { shape: singleRow, terms: [['m', '该行所有通道平方的均值']] }),
-    atom('加 ε 后开平方得均方根', divisor + tex`=\sqrt{` + mean + tex`+\varepsilon}`, 'normMean>normDiv', { shape: singleRow, terms: [['m', '上一步逐行均方']] }),
-    atom('逐通道除以均方根并乘增益 γ', entry(y, row + col) + tex`=\gamma_{` + col + tex`}\,\frac{` + entry(x, row + col) + '}{' + divisor + '}', input + ' normDiv>' + output, { shape: s.shape })
+    atom('Mean square over each row’s channels', mean + tex`=\frac{1}{` + width + tex`}\sum_{k=1}^{` + width + '}' + entry(x, row + 'k') + '^2', input + '>normMean', { shape: singleRow, terms: [['m', 'Mean of the squares of every channel in the row']] }),
+    atom('Add ε, take the square root: the RMS', divisor + tex`=\sqrt{` + mean + tex`+\varepsilon}`, 'normMean>normDiv', { shape: singleRow, terms: [['m', 'Row mean square from the previous step']] }),
+    atom('Divide each channel by the RMS and multiply by the gain γ', entry(y, row + col) + tex`=\gamma_{` + col + tex`}\,\frac{` + entry(x, row + col) + '}{' + divisor + '}', input + ' normDiv>' + output, { shape: s.shape })
   ];
 }
 
@@ -72,11 +72,11 @@ function opsFor(s) {
     return [atom(name, eq[0], reads + '>' + out, { product: s, equivalent: eq[1] })];
   }
   if (s.normSymbols) return normParts(s);
-  if (name === '按行读取词嵌入') return [atom(name, 0, singlePorts[name], { equivalent: 1 })];
-  if (name === '递推更新恒定 FP32 状态') {
-    return [atom(name, 0, singlePorts[name], { equivalent: 1, equivalenceLabel: '外积形式', widget: 'kdaState' })];
+  if (name === 'Read embedding rows') return [atom(name, 0, singlePorts[name], { equivalent: 1 })];
+  if (name === 'Recurrent update of the constant FP32 state') {
+    return [atom(name, 0, singlePorts[name], { equivalent: 1, equivalenceLabel: 'Outer-product form', widget: 'kdaState' })];
   }
-  if (name === '潜空间加权汇合') {
+  if (name === 'Weighted merge in latent space') {
     return [atom(name, 0, singlePorts[name], { widget: 'resampleDemo' })];
   }
   if (unitRecipes[name]) return unitRecipes[name];

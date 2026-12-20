@@ -29,22 +29,22 @@ const themes = {
 };
 
 const titles = {
-  tok: '词表嵌入', pos: '绝对位置嵌入', embed: '嵌入相加',
-  backbone: '96 层解码器主干', ln: 'Pre-LayerNorm', denseAttn: '全因果多头注意力',
-  bandedAttn: '局部带状稀疏注意力', ffn: '4× 稠密前馈 (GELU)', res: '残差相加', output: '绑定 LM Head'
+  tok: 'Token embedding', pos: 'Absolute position embedding', embed: 'Add the embeddings',
+  backbone: '96-layer decoder trunk', ln: 'Pre-LayerNorm', denseAttn: 'Full causal multi-head attention',
+  bandedAttn: 'Locally banded sparse attention', ffn: '4× dense feed-forward (GELU)', res: 'Residual add', output: 'Tied LM head'
 };
 
 const secondary = {
   tok: 'Byte-BPE · 50,257 × 12,288',
-  pos: '可学习表 · 2,048 × 12,288',
-  embed: '单路残差流 · d = 12,288',
-  backbone: 'L00–L95 · 交替 Dense / Banded (假设奇偶)',
-  ln: '减均值 μ · 除标准差 σ',
-  denseAttn: '96 头 × 128 维 · 全历史 0…t',
-  bandedAttn: '96 头 × 128 维 · 局部带状稀疏',
+  pos: 'Learned table · 2,048 × 12,288',
+  embed: 'Single residual stream · d = 12,288',
+  backbone: 'L00–L95 · alternating dense / banded (parity assumed)',
+  ln: 'Subtract mean μ · divide by std σ',
+  denseAttn: '96 heads × 128 · full history 0…t',
+  bandedAttn: '96 heads × 128 · locally banded sparse',
   ffn: '12,288 → 49,152 → 12,288',
-  res: 'H + 子层增量',
-  output: '最终 LN · 复用 E_tokᵀ → 50,257'
+  res: 'H + sub-layer update',
+  output: 'Final LN · reuses E_tokᵀ → 50,257'
 };
 
 const layerLabel = n => 'L' + String(n).padStart(2, '0');
@@ -82,12 +82,12 @@ function facts(key) {
 
 function groupExpandBar(childIds) {
   const allOpen = childIds.every(cid => state.open.has(cid));
-  return '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? '收起本块公式' : '展开本块全部公式') + '</button></div>';
+  return '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? 'Collapse this block’s formulas' : 'Expand every formula in this block') + '</button></div>';
 }
 
 const moduleOps = {
-  tok: [['bpe', 'Byte-level BPE 分词', '50,257 词表'], ['tokLookup', '词嵌入查表', '共享 E_tok (12,288 维)']],
-  output: [['finalLn', '最终 LayerNorm 与末位读出', '取末位置 12,288 维'], ['tiedHead', '权重绑定词表投影', '复用 E_tokᵀ → 50,257'], ['sample', '选择下一词元', '贪心 / 温度采样']]
+  tok: [['bpe', 'Byte-level BPE tokenisation', '50,257-token vocabulary'], ['tokLookup', 'Embedding lookup', 'Shared E_tok (12,288 wide)']],
+  output: [['finalLn', 'Final LayerNorm and last-position read-out', 'Last position, 12,288 wide'], ['tiedHead', 'Tied vocabulary projection', 'Reuses E_tokᵀ → 50,257'], ['sample', 'Pick the next token', 'Greedy / temperature sampling']]
 };
 
 function basic(id, type) {
@@ -100,9 +100,9 @@ function attnBlock(id, banded) {
     const qkv = id + '-qkv', score = id + '-score', out = id + '-out';
     line(qkv, score); line(score, out);
     return groupExpandBar([qkv, score, out]) + seq(
-      row(opNode(qkv, 'qkv', theme, '融合 QKV 投影与分头', '12,288 → 36,864 → 96 × 128')),
-      row(opNode(score, banded ? 'bandedScore' : 'denseScore', theme, banded ? '局部带状稀疏注意力' : '全因果多头注意力', banded ? '局部带 + 步长因果掩码' : '下三角全因果 Softmax')),
-      row(opNode(out, 'attnOut', theme, '拼接 96 头与输出投影', '12,288 × 12,288 + b_o'))
+      row(opNode(qkv, 'qkv', theme, 'Fused QKV projection and head split', '12,288 → 36,864 → 96 × 128')),
+      row(opNode(score, banded ? 'bandedScore' : 'denseScore', theme, banded ? 'Locally banded sparse attention' : 'Full causal multi-head attention', banded ? 'Local band + strided causal mask' : 'Lower-triangular full causal softmax')),
+      row(opNode(out, 'attnOut', theme, 'Concatenate 96 heads and project out', '12,288 × 12,288 + b_o'))
     ) + facts(theme);
   });
 }
@@ -112,8 +112,8 @@ function ffnBlock(id) {
     const up = id + '-up', dn = id + '-down';
     line(up, dn);
     return groupExpandBar([up, dn]) + seq(
-      row(opNode(up, 'ffnUp', 'ffn', '4× 升维投影与 GELU', '12,288 → 49,152 (无门控单分支)')),
-      row(opNode(dn, 'ffnDown', 'ffn', '降维投影回残差', '49,152 → 12,288 + b_2'))
+      row(opNode(up, 'ffnUp', 'ffn', '4× up-projection and GELU', '12,288 → 49,152 (single branch, no gate)')),
+      row(opNode(dn, 'ffnDown', 'ffn', 'Down-project back to the residual', '49,152 → 12,288 + b_2'))
     ) + facts('ffn');
   });
 }
@@ -121,11 +121,11 @@ function ffnBlock(id) {
 function layerStrip(current) {
   const pills = Array.from({ length: config.layers }, (_, n) => {
     const banded = isBandedLayer(n);
-    return '<button type="button" class="l-pill m-' + (banded ? 'banded' : 'dense') + (n === current ? ' active' : '') + '" data-pick="' + n + '" title="' + layerLabel(n) + ' · ' + (banded ? 'Banded Sparse 局部带状稀疏' : 'Dense 全因果') + '">' + String(n).padStart(2, '0') + '</button>';
+    return '<button type="button" class="l-pill m-' + (banded ? 'banded' : 'dense') + (n === current ? ' active' : '') + '" data-pick="' + n + '" title="' + layerLabel(n) + ' · ' + (banded ? 'Banded sparse (local)' : 'Dense, fully causal') + '">' + String(n).padStart(2, '0') + '</button>';
   }).join('');
   return '<div class="layer-strip-wrap">' +
-    '<div class="layer-strip" role="group" aria-label="96 层交替注意力分布（按偶 Dense / 奇 Banded 假设）">' + pills + '</div>' +
-    '<div class="strip-legend"><span><i class="sw dns"></i>Dense 全因果注意力 (假设偶数层 · 48 层)</span><span><i class="sw bnd"></i>Locally Banded Sparse (假设奇数层 · 48 层；原论文未明示先后)</span></div>' +
+    '<div class="layer-strip" role="group" aria-label="Attention type in each of the 96 layers (dense even, banded odd, assumed)">' + pills + '</div>' +
+    '<div class="strip-legend"><span><i class="sw dns"></i>Dense full causal attention (even layers assumed · 48)</span><span><i class="sw bnd"></i>Locally banded sparse (odd layers assumed · 48; the paper does not give the order)</span></div>' +
   '</div>';
 }
 
@@ -136,25 +136,25 @@ function backboneBlock() {
     '<option value="' + n + '"' + (i === n ? ' selected' : '') + '>' + layerInfo(n).name + '</option>'
   ).join('');
 
-  const controls = '<div class="controls"><label for="pick-layer">查看层</label>' +
-    '<button type="button" data-step="-1" aria-label="上一层"' + (i === 0 ? ' disabled' : '') + '>‹</button>' +
+  const controls = '<div class="controls"><label for="pick-layer">Layer</label>' +
+    '<button type="button" data-step="-1" aria-label="Previous layer"' + (i === 0 ? ' disabled' : '') + '>‹</button>' +
     '<select id="pick-layer" data-layer="layer">' + options + '</select>' +
-    '<button type="button" data-step="1" aria-label="下一层"' + (i === config.layers - 1 ? ' disabled' : '') + '>›</button>' +
-    '<span class="layer-facts-inline">' + desc.kind + ' · 96 头 × 128 · Pre-LN</span></div>';
+    '<button type="button" data-step="1" aria-label="Next layer"' + (i === config.layers - 1 ? ' disabled' : '') + '>›</button>' +
+    '<span class="layer-facts-inline">' + desc.kind + ' · 96 heads × 128 · Pre-LN</span></div>';
 
   const p = 'L' + i;
   const ln1 = p + '-ln1', attn = p + '-attn', add1 = p + '-add1', ln2 = p + '-ln2', ffn = p + '-ffn', add2 = p + '-add2';
   line(ln1, attn); line(attn, add1); line(add1, ln2); line(ln2, ffn); line(ffn, add2);
 
   return controls + layerStrip(i) + '<p>' + desc.desc + '</p>' +
-    '<div class="frame"><p>' + layerLabel(i) + ' · Pre-LN 经典解码器块（单路残差流）</p>' +
+    '<div class="frame"><p>' + layerLabel(i) + ' · classic Pre-LN decoder block (single residual stream)</p>' +
     seq(
-      row(opNode(ln1, 'preLn', 'ln', '前置 LayerNorm (注意力前)', 'μ, σ², γ, β · 12,288 维')),
+      row(opNode(ln1, 'preLn', 'ln', 'Pre-LayerNorm (before attention)', 'μ, σ², γ, β · 12,288 wide')),
       row(attnBlock(attn, desc.banded)),
-      row(opNode(add1, 'resAdd', 'res', '注意力残差相加', 'H ← H + Y_attn')),
-      row(opNode(ln2, 'preLn', 'ln', '前置 LayerNorm (前馈前)', 'μ, σ², γ, β · 12,288 维')),
+      row(opNode(add1, 'resAdd', 'res', 'Attention residual add', 'H ← H + Y_attn')),
+      row(opNode(ln2, 'preLn', 'ln', 'Pre-LayerNorm (before the FFN)', 'μ, σ², γ, β · 12,288 wide')),
       row(ffnBlock(ffn)),
-      row(opNode(add2, 'resAdd', 'res', '前馈残差相加', 'H ← H + Y_ffn'))
+      row(opNode(add2, 'resAdd', 'res', 'FFN residual add', 'H ← H + Y_ffn'))
     ) + '</div>';
 }
 
@@ -164,17 +164,17 @@ function stage() {
   line('tok', 'embed'); line('pos', 'embed'); line('embed', 'backbone'); line('backbone', 'output'); line('output', 'next');
 
   const bbSub = prefill
-    ? state.length.toLocaleString() + ' 位置 · 96 层全稠密 175B'
-    : decode ? '当前 token · 96 层全稠密 175B' : secondary.backbone;
+    ? state.length.toLocaleString() + ' positions · all 96 dense layers, 175B'
+    : decode ? 'Current token · all 96 dense layers, 175B' : secondary.backbone;
 
   return row(
       basic('tok', 'tok'),
-      node('pos', 'pos', () => renderFlow('pos-dag', 'posLookup', 'pos', '绝对位置嵌入', { hideTitle: true }) + facts('pos'))
+      node('pos', 'pos', () => renderFlow('pos-dag', 'posLookup', 'pos', 'Absolute position embedding', { hideTitle: true }) + facts('pos'))
     ) +
-    row(node('embed', 'embed', () => renderFlow('embed-dag', 'embAdd', 'embed', '嵌入相加', { hideTitle: true }) + facts('embed'))) +
+    row(node('embed', 'embed', () => renderFlow('embed-dag', 'embAdd', 'embed', 'Add the embeddings', { hideTitle: true }) + facts('embed'))) +
     row(node('backbone', 'backbone', () => backboneBlock(), bbSub)) +
     row(basic('output', 'output')) +
-    row(term('next', '下一 token', '', 'end'));
+    row(term('next', 'Next token', '', 'end'));
 }
 
 function draw() {
@@ -193,24 +193,24 @@ function renderModeMetrics() {
     const flopsEst = (2 * 175e9 * N / 1e12).toFixed(1);
     box.hidden = false;
     box.innerHTML =
-      '<div class="mm-item"><span>全量未压缩 KV 缓存 (FP16)</span><strong>' + formatBytes(kvBytes) + '</strong><small>4.50 MiB/tok × ' + N.toLocaleString() + '（无 GQA / MLA 压缩）</small></div>' +
-      '<div class="mm-item"><span>绝对位置窗口占用</span><strong>' + N.toLocaleString() + ' / 2,048</strong><small>W_pos 硬性限定 2,048 上下文（占 ' + pct.toFixed(1) + '%）</small>' +
+      '<div class="mm-item"><span>Full uncompressed KV cache (FP16)</span><strong>' + formatBytes(kvBytes) + '</strong><small>4.50 MiB/tok × ' + N.toLocaleString() + '(no GQA / MLA compression)</small></div>' +
+      '<div class="mm-item"><span>Absolute position window used</span><strong>' + N.toLocaleString() + ' / 2,048</strong><small>W_pos caps the context at 2,048 ( ' + pct.toFixed(1) + '%)</small>' +
         '<div class="mm-bar"><i style="width:' + Math.max(3, Math.min(100, pct)) + '%"></i></div></div>' +
-      '<div class="mm-item"><span>单次预填充线性计算量</span><strong>~' + flopsEst + ' TFLOPs</strong><small>每 token 100% 激活全部 175B 稠密权重</small></div>';
+      '<div class="mm-item"><span>Linear FLOPs for one prefill</span><strong>~' + flopsEst + ' TFLOPs</strong><small>every token uses all 175B dense weights</small></div>';
     return;
   }
   box.hidden = false;
   box.innerHTML =
-    '<div class="mm-item"><span>单步权重激活量</span><strong>175B (100%)</strong><small>全稠密无 MoE · FP16 权重约 350 GB</small></div>' +
-    '<div class="mm-item"><span>每新增 1 token 的 KV 开销</span><strong>4.50 MiB / tok</strong><small>96 层完整 MHA · 满 2,048 窗口达 9.00 GiB</small></div>' +
-    '<div class="mm-item"><span>交替稀疏模式</span><strong>Dense / Banded 交替</strong><small>论文未明示奇偶先后 · 本页假设 48 + 48</small></div>';
+    '<div class="mm-item"><span>Weights used per step</span><strong>175B (100%)</strong><small>fully dense, no MoE · about 350 GB of FP16 weights</small></div>' +
+    '<div class="mm-item"><span>KV cost of each new token</span><strong>4.50 MiB / tok</strong><small>96 layers of full MHA · 9.00 GiB at the full 2,048 window</small></div>' +
+    '<div class="mm-item"><span>Sparse pattern</span><strong>Dense / banded, alternating</strong><small>the paper does not give the parity · assumed 48 + 48 here</small></div>';
 }
 
 function updateDock() {
   const dock = $('#floating-dock');
   const show = state.open.size > 0 && window.scrollY > 300;
   dock.hidden = !show;
-  if (show) $('#dock-status').textContent = '已展开 ' + state.open.size + ' 个模块';
+  if (show) $('#dock-status').textContent = 'Expanded: ' + state.open.size + ' blocks';
 }
 
 function syncHash(push = false) {
@@ -247,14 +247,14 @@ function loadHash() {
 function render(pushHistory = false) {
   document.querySelectorAll('[data-mode]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.mode === state.mode)));
   $('#reset').disabled = !state.open.size;
-  $('#title').textContent = { overview: '模型计算图', prefill: 'Prefill · 预填充', decode: 'Decode · 逐步生成' }[state.mode];
+  $('#title').textContent = { overview: 'Model graph', prefill: 'Prefill · reading the prompt', decode: 'Decode · one token at a time' }[state.mode];
   $('#guide').textContent = {
-    overview: '点击任意节点在原位展开至单个原子公式。对照观察 2020 经典 Pre-LN + 绝对位置 + 全稠密 4× GELU + 交替带状注意力设计。',
-    prefill: '最多 2,048 个 token 并行通过全部 96 层，每层缓存未压缩的 96×128 维 K 与 V。',
-    decode: '每生成 1 个新 token 需完整激活 175B 稠密参数，并追加 4.50 MiB KV 缓存。'
+    overview: 'Click any node to expand it in place, down to single atomic formulas. A look at the 2020 classic: Pre-LN, absolute positions, a fully dense 4× GELU feed-forward and alternating banded attention.',
+    prefill: 'Up to 2,048 tokens pass through all 96 layers in parallel; every layer caches uncompressed K and V, 96 × 128 wide.',
+    decode: 'Each new token uses all 175B dense parameters and appends 4.50 MiB to the KV cache.'
   }[state.mode];
   $('#phase').innerHTML = state.mode === 'prefill'
-    ? '<div class="len-group" role="group" aria-label="输入长度"><span>输入长度</span>' +
+    ? '<div class="len-group" role="group" aria-label="Input length"><span>Input length</span>' +
         LENGTH_PRESETS.map(p => '<button type="button" data-length="' + p.val + '" aria-pressed="' + (p.val === state.length) + '">' + p.label + '</button>').join('') +
       '</div>'
     : '';
@@ -312,8 +312,8 @@ document.addEventListener('click', e => {
   if (b.classList.contains('close')) { b.closest('dialog')?.close(); return; }
   if (b.id === 'share' && navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(window.location.href).then(() => {
-      $('#share-label').textContent = '已复制';
-      setTimeout(() => { $('#share-label').textContent = '分享'; }, 1400);
+      $('#share-label').textContent = 'Copied';
+      setTimeout(() => { $('#share-label').textContent = 'Share'; }, 1400);
     }).catch(() => {});
   }
 });

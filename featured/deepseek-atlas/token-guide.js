@@ -1,16 +1,16 @@
 // 10-step token walkthrough — collapsed by default so the full macro graph fits above the fold,
 // with prev/next stepping, live macro-node highlight, and mode-aware in-place locate.
 const tokenPath = [
-  ['词表编号', 'ids', '编码输入序列', 'text', '在示意序列「猫｜看｜猫」中，跟踪末位的“猫”（t = 2）。两个“猫”若是同一词元，就有相同的整数编号。预填充（Prefill）一次处理多个位置，这里只跟踪其中一行。'],
-  ['查表成向量', 'lookup', '按行读取权重', 'text', '用“猫”的编号取词嵌入表中的一整行，得到 5120 个数。此时首尾两个“猫”的词嵌入相同，所处的位置不同。'],
-  ['四路状态', 'streams', '增加流轴并复制', 'embed', '把末位“猫”的向量复制四份。进入第一层时四份相同，此后每一层的注意力和专家子层都会读出并更新这四路。'],
-  ['读出子层输入', 'subnorm', '沿 4 路残差求和', 'backbone', '只看当前位置，先把四路 H 按各自的权重加起来，得到单路 h。再做 RMSNorm 得到 X，后面的注意力投影拿到的就是这行输入。'],
-  ['读上下文', 'weight', '按权重汇合', 'backbone', '末位“猫”可以读取前面的“猫”和“看”。当前查询对可见位置加权，得到上下文相关的结果。首尾的“猫”从同一词嵌入出发，现在可以有不同的表示。'],
-  ['专家汇合', 'scatter', 'Scatter-add', 'backbone', '注意力结果先写回四路残差；MoE 再读出自己的 X。共享专家与入选专家对同一位置分别计算，贡献相加后再写回。这个位置的 token ID 始终相同。'],
-  ['写回四路', 'post', '逐元素相加', 'backbone', '在同一位置，把混合过的旧四路状态与这次子层产生的四路增量逐元素相加。结果成为下一子层入口的 H，随后再读出、计算、写回。'],
-  ['末位置读出', 'readout', '选择末位置', 'output', '经过主干各层后，取末位置“猫”的四路状态，再加权读出并归一化，得到用于预测的 5120 维向量。'],
-  ['词表打分', 'logits', '投影到词表', 'output', '把末位置的向量投影成 129280 个分数。每个分数对应一个候选词元，表示模型对下一位置的预测。'],
-  ['选下一 ID', 'sample', '采样或贪心', 'output', '在词表分数上取最大值或采样，得到新位置的词表编号。下一轮对这个新编号查表，继续更新序列。']
+  ['Vocabulary id', 'ids', 'Encode the input sequence', 'text', 'In the example sentence “cat | sees | cat”, follow the last “cat” (t = 2). If the two “cat”s are the same token, they have the same integer id. Prefill processes many positions at once; here we follow just one row.'],
+  ['Look up as a vector', 'lookup', 'Read weight rows', 'text', 'The id of “cat” selects a whole row of the embedding table: 5120 numbers. At this point the first and last “cat” have the same embedding but sit at different positions.'],
+  ['Four-stream state', 'streams', 'Add a stream axis and copy', 'embed', 'The last “cat”’s vector is copied four times. The four copies are identical entering the first layer; after that every layer’s attention and expert sub-layers read and update all four.'],
+  ['Read the sub-layer input', 'subnorm', 'Sum over the 4 residual streams', 'backbone', 'Looking only at the current position, the four streams H are summed with their own weights into a single h, then RMSNorm gives X: this row is what the attention projections receive.'],
+  ['Read the context', 'weight', 'Weighted merge', 'backbone', 'The last “cat” can read the earlier “cat” and “sees”. The current query weights the visible positions and gets a context-dependent result. The first and last “cat” started from the same embedding but can now have different representations.'],
+  ['Merge the experts', 'scatter', 'Scatter-add', 'backbone', 'The attention result is first written back to the four streams; the MoE then reads its own X. The shared expert and the selected experts compute on the same position separately, and their contributions are added before writing back. The token id at this position never changes.'],
+  ['Write back to four streams', 'post', 'Element-wise add', 'backbone', 'At the same position, the mixed old four-stream state and the four-stream update from this sub-layer are added element by element. The result becomes the H at the next sub-layer’s entry, which is again read, computed and written back.'],
+  ['Last-position read-out', 'readout', 'Pick the last position', 'output', 'After the trunk layers, the last “cat”’s four-stream state is read out with weights and normalised, giving the 5120-dim vector used for prediction.'],
+  ['Vocabulary scores', 'logits', 'Project onto the vocabulary', 'output', 'The last position’s vector is projected into 129280 scores. Each score belongs to one candidate token and expresses the model’s prediction for the next position.'],
+  ['Pick the next id', 'sample', 'Sample or greedy', 'output', 'Take the maximum of the vocabulary scores, or sample, to get the vocabulary id at the new position. The next round looks up this new id and keeps extending the sequence.']
 ];
 
 const guideBox = document.querySelector('#token-guide');
@@ -38,7 +38,7 @@ function showTokenStage(index) {
 
   guideBody.innerHTML =
     '<div class="trace-copy"><h3>' + htmlEscape(label) + '</h3><p>' + htmlEscape(text) + '</p></div>' +
-    '<button type="button" class="trace-open" data-locate="' + currentTrace + '">在架构总图中定位</button>' +
+    '<button type="button" class="trace-open" data-locate="' + currentTrace + '">Find in the main graph</button>' +
     '<div class="trace-flow">' + renderFlow('trace-' + key, key, 'text', book[key].title) + '</div>';
 
   // Sync subtle trace highlight ring on the macro graph below without scrolling.
@@ -57,11 +57,11 @@ guideTabs.innerHTML = tokenPath.map(([name], i) =>
 ).join('');
 
 const conventions = [
-  [tex`\mathrm{id}`, '整数词表编号'],
-  [tex`X_{\mathrm{emb}}`, '查表所得向量'],
-  ['H', '四路残差状态'],
-  ['h', '加权读出的一路'],
-  ['X', '归一化后送入子层']
+  [tex`\mathrm{id}`, 'Integer vocabulary id'],
+  [tex`X_{\mathrm{emb}}`, 'Vector from the lookup'],
+  ['H', 'Four-stream residual state'],
+  ['h', 'Single weighted read-out'],
+  ['X', 'Normalised and sent into the sub-layer']
 ];
 
 guideBox.querySelector('.trace-conventions').innerHTML = conventions

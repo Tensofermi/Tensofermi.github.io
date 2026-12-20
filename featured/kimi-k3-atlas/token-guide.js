@@ -1,15 +1,15 @@
-// 10-step token walkthrough for Kimi K3 ("跟着一个 token 读图")
+// 10-step token walkthrough for Kimi K3 ("follow one token through the graph")
 const tokenPath = [
-  ['词表编号', 'ids', '编码输入序列', 'text', '在示意序列「猫｜看｜猫」中跟踪末位“猫”（t = 2）。分词器将其映射为 163,840 词表内的整数 ID。'],
-  ['查表成向量', 'lookup', '按行读取词嵌入', 'text', '按整数编号从独立词嵌入表取出一行 7,168 维向量。此时首尾两个“猫”的初始向量相同。'],
-  ['初始化块池', 'resInit', '将初始嵌入写入历史块 0', 'embed', '把初始词向量作为第 0 个锚点存入 Block AttnRes 的历史块池 B，此后每 12 层归档一次快照。'],
-  ['深度残差读出', 'attnres', '加权聚合得到入口表示', 'backbone', '在每个子层入口，用可学习伪查询对历史块与当前块累积和做 Softmax 加权，再经 RMSNorm 得到 7,168 维输入 X。'],
-  ['KDA 增量递推', 'kdaRec', '写入外积修正得新状态', 'backbone', '在占 3/4 的 KDA 层中，末位“猫”先按通道遗忘门 α 衰减旧状态，再沿键方向计算误差并写入外积修正（R·D·S_{t-1} + βkvᵀ），显存恒定不随序列增长。'],
-  ['MLA 全局检索', 'mlaAttn', '每头查询与键打分', 'backbone', '每第 4 层进入 Gated NoPE MLA：借助前 3 层 KDA 携带的位置感，直接对 512+64 维压缩 KV 做 1M 全局检索并加输出门控。'],
-  ['潜空间降维路由', 'moeDown', '隐藏维降至潜空间', 'backbone', '进入 Stable LatentMoE 时，7,168 维先压缩至 3,584 维潜空间，由 Sigmoid 路由器选出 896 个专家中的 Top-16。'],
-  ['SiTU-GLU 与汇合', 'moeExperts', '内容分支有界压缩并相乘', 'backbone', '16 个专家在潜空间并行执行 SiTU-GLU（β=4, β_lin=25），汇合升回 7,168 维后再与 2 个共享专家相加。'],
-  ['最终聚合读出', 'outRead', '取序列末位置', 'output', '93 层结束后做最终一次深度 AttnRes 聚合（汇总全部 8 个归档块 + 末块）与 RMSNorm，取末位“猫”向量。'],
-  ['打分与采样', 'logits', '投影到 163,840 词表', 'output', '右乘非绑定输出头得到 163,840 个候选词元分数，贪心或按温度采样生成下一个 token 编号。']
+  ['Vocabulary id', 'ids', 'Encode the input sequence', 'text', 'In the example sentence “cat | sees | cat”, follow the last “cat” (t = 2). The tokenizer maps it to an integer id in the 163,840-entry vocabulary.'],
+  ['Look up as a vector', 'lookup', 'Read embedding rows', 'text', 'Reads one 7,168-dim row of the separate embedding table by integer id. At this point the first and last “cat” have the same initial vector.'],
+  ['Initialise the block pool', 'resInit', 'Write the initial embedding as past block 0', 'embed', 'Stores the initial token vector as anchor 0 in the Block AttnRes past-block pool B; after that a snapshot is archived every 12 layers.'],
+  ['Depth residual read-out', 'attnres', 'Weighted aggregation into the entry representation', 'backbone', 'At each sub-layer entry, a learned pseudo-query weights the past blocks and the current block’s running sum with a softmax, then RMSNorm gives the 7,168-dim input X.'],
+  ['KDA delta recurrence', 'kdaRec', 'Write the outer-product correction to get the new state', 'backbone', 'In the KDA layers (three quarters of the trunk), the last “cat” first decays the old state with the channel forget gate α, then computes the error along the key direction and writes the outer-product correction (R·D·S_{t-1} + βkvᵀ). Memory stays constant as the sequence grows.'],
+  ['MLA global retrieval', 'mlaAttn', 'Per-head query–key scores', 'backbone', 'Every 4th layer is a Gated NoPE MLA: relying on the position sense carried by the 3 KDA layers before it, it retrieves globally over 1M tokens directly from the 512+64-dim compressed KV and adds an output gate.'],
+  ['Latent down-projection and routing', 'moeDown', 'Hidden size down to the latent space', 'backbone', 'On entering the Stable LatentMoE, 7,168 dims are compressed into a 3,584-dim latent space, and the sigmoid router picks the Top-16 of 896 experts.'],
+  ['SiTU-GLU and merge', 'moeExperts', 'Content branch: bounded squashing and multiply', 'backbone', 'The 16 experts run SiTU-GLU (β = 4, β_lin = 25) in parallel in the latent space; the merged result is projected back to 7,168 dims and added to the 2 shared experts.'],
+  ['Final aggregated read-out', 'outRead', 'Take the last position', 'output', 'After the 93 layers, one final depth AttnRes aggregation (over all 8 archived blocks + the last block) and RMSNorm are applied, and the last “cat” vector is taken.'],
+  ['Score and sample', 'logits', 'Project onto the 163,840-entry vocabulary', 'output', 'Multiplying by the untied output head gives scores for 163,840 candidate tokens; the next token id is picked greedily or by temperature sampling.']
 ];
 
 const guideBox = document.querySelector('#token-guide');
@@ -32,7 +32,7 @@ function showTokenStage(index) {
 
   guideBody.innerHTML =
     '<div class="trace-copy"><h3>' + htmlEscape(label) + '</h3><p>' + htmlEscape(text) + '</p></div>' +
-    '<button type="button" class="trace-open" data-locate="' + currentTrace + '">在架构总图中定位</button>' +
+    '<button type="button" class="trace-open" data-locate="' + currentTrace + '">Find in the main graph</button>' +
     '<div class="trace-flow">' + renderFlow('trace-' + key, key, 'text', book[key].title) + '</div>';
 
   document.querySelectorAll('#diagram .box.traced').forEach(el => el.classList.remove('traced'));
@@ -49,11 +49,11 @@ guideTabs.innerHTML = tokenPath.map(([name], i) =>
 ).join('');
 
 const conventions = [
-  [tex`\mathrm{id}`, '词表编号'],
-  [tex`X_{\mathrm{emb}}`, '7168 维词向量'],
-  ['B', 'AttnRes 块池'],
-  ['h', '深度聚合读出'],
-  ['X', '归一化子层输入']
+  [tex`\mathrm{id}`, 'Vocabulary id'],
+  [tex`X_{\mathrm{emb}}`, '7168-dim token vector'],
+  ['B', 'AttnRes block pool'],
+  ['h', 'Depth-aggregated read-out'],
+  ['X', 'Normalised sub-layer input']
 ];
 
 guideBox.querySelector('.trace-conventions').innerHTML = conventions

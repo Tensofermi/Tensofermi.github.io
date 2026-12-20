@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="DeepSeek V4.1 Flash 交互式架构图谱：单画布原位逐层展开至可手算原子算子有向图，完整支持 Prefill / Decode、40 层稀疏注意力与 10 步 Token 导览。">
+  <meta name="description" content="DeepSeek V4.1 Flash as an interactive architecture atlas: one canvas that expands in place, layer by layer, down to atomic operators you can work by hand, with Prefill / Decode, 40 layers of sparse attention and a 10-step token tour.">
   <meta name="theme-color" content="#fbfcfe">
-  <title>DeepSeek V4.1 Flash · 架构图谱 | Tensofermi</title>
+  <title>DeepSeek V4.1 Flash · Architecture atlas | Tensofermi</title>
   <link rel="shortcut icon" href="../../images/main.png">
   <script>
     (function () {
@@ -20,13 +20,16 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="../atlas-core/atlas-core.css">
+  <link rel="stylesheet" href="../../css/lab-bar.css?v=20261220a">
+  <link rel="stylesheet" href="../atlas-core/atlas-core.css?v=20261220a">
 </head>
 <body data-model="deepseek">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#ai">Featured</a><span aria-hidden="true">/</span><span aria-current="page">DeepSeek V4.1 Flash atlas</span></nav>
+  </header>
   <header class="toolbar">
     <div class="identity">
-      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">←<span class="back-label"> Featured</span></a>
-      <span class="sep" aria-hidden="true"></span>
       <svg class="brandmark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M9 5v12a6 6 0 006 6h7M9 13h6a6 6 0 016 6v7" fill="none" stroke="var(--brand-stroke)" stroke-width="2.5" stroke-linecap="round"/>
         <g fill="var(--surface)" stroke="var(--brand-ink)" stroke-width="2">
@@ -37,25 +40,25 @@
       <h1>DeepSeek V4.1 <em>Flash</em></h1>
     </div>
 
-    <nav aria-label="计算路径">
-      <button type="button" data-mode="overview" aria-pressed="true">架构总览</button>
+    <nav aria-label="Computation path">
+      <button type="button" data-mode="overview" aria-pressed="true">Overview</button>
       <button type="button" data-mode="prefill" aria-pressed="false">Prefill</button>
       <button type="button" data-mode="decode" aria-pressed="false">Decode</button>
     </nav>
 
     <div class="tools">
-      <button type="button" id="reset" title="收起全部展开模块" aria-label="收起全部模块" disabled>
+      <button type="button" id="reset" title="Collapse every expanded block" aria-label="Collapse all blocks" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v4H4m16 0h-4V4M4 16h4v4m8 0v-4h4"/></svg>
-        <span>收起全部</span>
+        <span>Collapse all</span>
       </button>
-      <button type="button" id="share" title="复制当前展开状态链接" aria-label="分享当前视图">
+      <button type="button" id="share" title="Copy a link to this view" aria-label="Share this view">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.93M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 1 0 7.07 7.07L13 19.07"/></svg>
-        <span id="share-label">分享</span>
+        <span id="share-label">Share</span>
       </button>
-      <button type="button" id="refs" aria-label="模型资料" title="模型资料">
+      <button type="button" id="refs" aria-label="Sources" title="Sources">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zm9 1v15"/></svg>
       </button>
-      <button type="button" id="theme-toggle" aria-label="切换浅色或深色主题" title="切换浅色 / 深色模式">
+      <button type="button" id="theme-toggle" aria-label="Switch between light and dark theme" title="Light / dark theme">
         <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="4"/>
           <path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2.5 12h2M19.5 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
@@ -70,14 +73,14 @@
   <main>
     <section class="map-head">
       <div class="map-head-copy">
-        <h2 id="title">模型计算图</h2>
-        <p id="guide">点击任意节点即可在原位展开完整算子图。每个卡片对应一步原子运算，箭头指向使用该结果的下一步。</p>
-        <div class="spec-line" aria-label="核心规格">
-          <span><b>552B</b> 主干</span>
+        <h2 id="title">Model graph</h2>
+        <p id="guide">Click any node to expand its full operator graph in place. Each card is one atomic operation; arrows point to the steps that use its result.</p>
+        <div class="spec-line" aria-label="Key specs">
+          <span><b>552B</b> Trunk</span>
           <span><b>196B</b> Engram</span>
-          <span><b>1M</b> 上下文</span>
-          <span><b>20+20</b> 层</span>
-          <span><b>890 B/tok</b> 全局 KV</span>
+          <span><b>1M</b> context</span>
+          <span><b>20+20</b> layers</span>
+          <span><b>890 B/tok</b> global KV</span>
           <span><b>6/384</b> MoE</span>
         </div>
       </div>
@@ -88,74 +91,74 @@
 
     <details class="concept-guide">
       <summary>
-        <span><strong>核心术语速览</strong><small>首次阅读可先看 6 个关键设计（CSA2 / mHC / Engram / DSpark）</small></span>
+        <span><strong>Key terms</strong><small>New here? Start with the 6 key designs (CSA2 / mHC / Engram / DSpark)</small></span>
       </summary>
       <div class="concept-grid">
-        <div class="concept-item"><b>CSA2 注意力</b>局部滑窗（≤128）叠加全局稀疏检索（Top-512），把 1M 长上下文的 KV 显存压到 890 B/tok。</div>
-        <div class="concept-item"><b>Full / Reindex / Reuse</b>仅少数层写新 KV（Full）；Reindex 层重算稀疏索引并复用主 KV；其余层直接复用索引（Reuse）。</div>
-        <div class="concept-item"><b>Single-Pass mHC</b>用 4 路并联残差流取代传统单路相加，在每个子块入口按输入动态混合读出，出口再写回 4 路流。</div>
-        <div class="concept-item"><b>Engram 条件记忆</b>位于 L01 与 L14 的 196B 外部 n-gram 查表记忆，用 O(1) 哈希读取静态知识，减轻主干 MoE 负担。</div>
-        <div class="concept-item"><b>尾窗重放（Prefill）</b>预填充时编码器处理全序列，解码器只重放末尾 ≤128 个位置重建局部滑窗，减少预填充阶段解码器侧的计算量。</div>
-        <div class="concept-item"><b>DSpark 推测解码</b>3 层轻量草稿头一次预测 5 个候选 token，再由主干并行打分、拒绝采样与残差补采提交。</div>
+        <div class="concept-item"><b>CSA2 attention</b>A local sliding window (≤128) plus global sparse retrieval (Top-512) brings the KV memory of 1M-token context down to 890 B/tok.</div>
+        <div class="concept-item"><b>Full / Reindex / Reuse</b>Only a few layers write new KV (Full); Reindex layers recompute the sparse index and reuse the main KV; the rest reuse the index directly (Reuse).</div>
+        <div class="concept-item"><b>Single-Pass mHC</b>Four parallel residual streams replace the single additive stream: at each sub-block entry they are mixed into a read-out depending on the input, and at the exit written back to the 4 streams.</div>
+        <div class="concept-item"><b>Engram conditional memory</b>A 196B external n-gram lookup memory at L01 and L14 reads static knowledge with O(1) hashing, taking load off the trunk MoE.</div>
+        <div class="concept-item"><b>Tail-window replay (prefill)</b>During prefill the encoder processes the whole sequence and the decoder replays only the last ≤128 positions to rebuild the local window, reducing decoder-side prefill compute.</div>
+        <div class="concept-item"><b>DSpark speculative decoding</b>A light three-layer draft head predicts 5 candidate tokens at once; the trunk then scores them in parallel and commits through rejection sampling and residual resampling.</div>
       </div>
     </details>
 
     <details id="token-guide">
       <summary>
         <span class="guide-summary-left">
-          <strong>跟着一个 token 读图</strong>
-          <small>文本主路径 · 10 步从「猫｜看｜猫」走到下一词元</small>
+          <strong>Follow one token through the graph</strong>
+          <small>The text path · 10 steps from “cat | sees | cat” to the next token</small>
         </span>
         <span class="guide-summary-symbols" id="summary-symbols" aria-hidden="true"></span>
       </summary>
       <div class="trace-inner">
-        <div class="trace-conventions" aria-label="语言主干统一记号"></div>
+        <div class="trace-conventions" aria-label="Notation for the language trunk"></div>
         <div class="trace-bar">
-          <div class="trace-stages" id="token-stages" role="group" aria-label="前向计算阶段"></div>
+          <div class="trace-stages" id="token-stages" role="group" aria-label="Forward-pass stages"></div>
           <div class="trace-stepper">
-            <button type="button" id="trace-prev" aria-label="上一步">‹</button>
+            <button type="button" id="trace-prev" aria-label="Previous step">‹</button>
             <span id="trace-count">1 / 10</span>
-            <button type="button" id="trace-next" aria-label="下一步">›</button>
+            <button type="button" id="trace-next" aria-label="Next step">›</button>
           </div>
         </div>
         <div id="token-stage" aria-live="polite"></div>
       </div>
     </details>
 
-    <section id="canvas" aria-label="交互架构图">
+    <section id="canvas" aria-label="Interactive architecture graph">
       <svg id="edges" aria-hidden="true"></svg>
       <div id="diagram"></div>
-      <noscript><div class="noscript-summary"><strong>DeepSeek V4.1 Flash 架构摘要</strong>：20 层因果编码器 + 20 层因果解码器（552B 主干 + 196B Engram 条件记忆），采用 CSA2 局部滑窗 + Top-512 稀疏注意力、4 路 Single-Pass mHC 残差流、6/384 DeepSeekMoE 与 DSpark 推测解码。请启用 JavaScript 查看交互式计算图与公式推导。</div></noscript>
+      <noscript><div class="noscript-summary"><strong>DeepSeek V4.1 Flash in brief</strong>: a 20-layer causal encoder + a 20-layer causal decoder (552B trunk + 196B Engram conditional memory), with CSA2 local sliding window + Top-512 sparse attention, 4-stream single-pass mHC residuals, 6/384 DeepSeekMoE and DSpark speculative decoding. Enable JavaScript to explore the interactive graph and the formulas.</div></noscript>
     </section>
   </main>
 
-  <aside id="floating-dock" class="floating-dock" hidden aria-label="快捷导航">
-    <span id="dock-status">已展开 1 个模块</span>
-    <button type="button" id="dock-top" title="回到顶部">↑ 顶部</button>
-    <button type="button" id="dock-reset" title="收起全部展开模块">收起全部</button>
+  <aside id="floating-dock" class="floating-dock" hidden aria-label="Quick navigation">
+    <span id="dock-status">Expanded: 1 block</span>
+    <button type="button" id="dock-top" title="Back to top">↑ Top</button>
+    <button type="button" id="dock-reset" title="Collapse every expanded block">Collapse all</button>
   </aside>
 
   <dialog id="sources" aria-labelledby="ref-title">
-    <button type="button" class="close" aria-label="关闭">×</button>
-    <h2 id="ref-title">模型资料</h2>
-    <p>DeepSeek-V4.1-Flash · 主干 552B 参数，另有 196B Engram 条件记忆。支持 1M 上下文。层号与官方配置一致，从 L00 开始。</p>
-    <a href="https://arxiv.org/html/2609.19969v1" target="_blank" rel="noopener">技术报告 <small>计算图与推理路径</small></a>
-    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/config.json" target="_blank" rel="noopener">推理配置 <small>40 层主干的参数</small></a>
-    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py" target="_blank" rel="noopener">参考实现 <small>模块与前向计算</small></a>
-    <a href="https://github.com/deepseek-ai/DeepSpec/blob/main/deepspec/eval/base_evaluator.py" target="_blank" rel="noopener">DeepSpec 验证实现 <small>拒绝采样、残差补采与奖励 token</small></a>
+    <button type="button" class="close" aria-label="Close">×</button>
+    <h2 id="ref-title">Sources</h2>
+    <p>DeepSeek-V4.1-Flash · a 552B-parameter trunk plus 196B of Engram conditional memory. 1M-token context. Layer ids match the official config and start at L00.</p>
+    <a href="https://arxiv.org/html/2609.19969v1" target="_blank" rel="noopener">Technical report <small>Compute graph and inference paths</small></a>
+    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/config.json" target="_blank" rel="noopener">Inference config <small>Parameters of the 40-layer trunk</small></a>
+    <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/blob/main/inference/model.py" target="_blank" rel="noopener">Reference implementation <small>Modules and forward pass</small></a>
+    <a href="https://github.com/deepseek-ai/DeepSpec/blob/main/deepspec/eval/base_evaluator.py" target="_blank" rel="noopener">DeepSpec verification code <small>Rejection sampling, residual resampling and the bonus token</small></a>
   </dialog>
 
-  <script src="data.js"></script>
-  <script src="math.js"></script>
-  <script src="lessons.js"></script>
-  <script src="math-rendered.js"></script>
-  <script src="../atlas-core/registry.js"></script>
-  <script src="operators.js"></script>
-  <script src="notation.js"></script>
-  <script src="atomic.js"></script>
-  <script src="../atlas-core/flow-view.js"></script>
-  <script src="../atlas-core/atlas-shared.js"></script>
-  <script src="atlas.js"></script>
-  <script src="token-guide.js"></script>
+  <script src="data.js?v=20261220a"></script>
+  <script src="math.js?v=20261220a"></script>
+  <script src="lessons.js?v=20261220a"></script>
+  <script src="math-rendered.js?v=20261220a"></script>
+  <script src="../atlas-core/registry.js?v=20261220a"></script>
+  <script src="operators.js?v=20261220a"></script>
+  <script src="notation.js?v=20261220a"></script>
+  <script src="atomic.js?v=20261220a"></script>
+  <script src="../atlas-core/flow-view.js?v=20261220a"></script>
+  <script src="../atlas-core/atlas-shared.js?v=20261220a"></script>
+  <script src="atlas.js?v=20261220a"></script>
+  <script src="token-guide.js?v=20261220a"></script>
 </body>
 </html>

@@ -1,11 +1,11 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="NVIDIA Nemotron 3 Super 120B-A12B 交互式架构图谱：88 层异构单算子主干（40 Mamba-2 SSM + 8 稀疏 NoPE 16:1 GQA + 40 潜空间 ReLU² LatentMoE）与 *E 推测头原子算子有向图。">
+  <meta name="description" content="NVIDIA Nemotron 3 Super 120B-A12B as an interactive architecture atlas: an 88-layer heterogeneous single-operator trunk (40 Mamba-2 SSM + 8 sparse NoPE 16:1 GQA + 40 latent ReLU² LatentMoE) and an *E speculative head, down to a graph of atomic operators.">
   <meta name="theme-color" content="#fbfcfe">
-  <title>Nemotron 3 Super 120B-A12B · 架构图谱 | Tensofermi</title>
+  <title>Nemotron 3 Super 120B-A12B · Architecture atlas | Tensofermi</title>
   <link rel="shortcut icon" href="../../images/main.png">
   <script>
     (function () {
@@ -20,7 +20,8 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="../atlas-core/atlas-core.css">
+  <link rel="stylesheet" href="../../css/lab-bar.css?v=20261220a">
+  <link rel="stylesheet" href="../atlas-core/atlas-core.css?v=20261220a">
   <style>
     body[data-model="nemotron3"] { --layer-cols: 22; }
     .l-pill em { font-style: normal; opacity: 0.78; margin-left: 1px; font-size: 9.5px; }
@@ -53,35 +54,37 @@
   </style>
 </head>
 <body data-model="nemotron3">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#ai">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Nemotron 3 Super atlas</span></nav>
+  </header>
   <header class="toolbar">
     <div class="identity">
-      <a class="back-link" href="../../featured.html" title="返回 Featured 页面">←<span class="back-label"> Featured</span></a>
-      <span class="sep" aria-hidden="true"></span>
       <svg class="brandmark" width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
         <path d="M7 24V8l10 16V8M21 10h5l-3 6 3 6h-5" fill="none" stroke="var(--brand-stroke)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
       <h1>Nemotron 3 <em>Super</em></h1>
     </div>
 
-    <nav aria-label="计算路径">
-      <button type="button" data-mode="overview" aria-pressed="true">架构总览</button>
+    <nav aria-label="Computation path">
+      <button type="button" data-mode="overview" aria-pressed="true">Overview</button>
       <button type="button" data-mode="prefill" aria-pressed="false">Prefill</button>
       <button type="button" data-mode="decode" aria-pressed="false">Decode</button>
     </nav>
 
     <div class="tools">
-      <button type="button" id="reset" title="收起全部展开模块" aria-label="收起全部模块" disabled>
+      <button type="button" id="reset" title="Collapse every expanded block" aria-label="Collapse all blocks" disabled>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v4H4m16 0h-4V4M4 16h4v4m8 0v-4h4"/></svg>
-        <span>收起全部</span>
+        <span>Collapse all</span>
       </button>
-      <button type="button" id="share" title="复制当前展开状态链接" aria-label="分享当前视图">
+      <button type="button" id="share" title="Copy a link to this view" aria-label="Share this view">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.93M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 1 0 7.07 7.07L13 19.07"/></svg>
-        <span id="share-label">分享</span>
+        <span id="share-label">Share</span>
       </button>
-      <button type="button" id="refs" aria-label="模型资料" title="模型资料">
+      <button type="button" id="refs" aria-label="Sources" title="Sources">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1zm9 1v15"/></svg>
       </button>
-      <button type="button" id="theme-toggle" aria-label="切换浅色或深色主题" title="切换浅色 / 深色模式">
+      <button type="button" id="theme-toggle" aria-label="Switch between light and dark theme" title="Light / dark theme">
         <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="12" cy="12" r="4"/>
           <path d="M12 2.5v2M12 19.5v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2.5 12h2M19.5 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
@@ -96,15 +99,15 @@
   <main>
     <section class="map-head">
       <div class="map-head-copy">
-        <h2 id="title">模型计算图</h2>
-        <p id="guide">点击任意节点即可在原位逐层展开至单个原子公式。L00–L87 每层只含单一算子，按 40 Mamba-2 (M) + 8 NoPE GQA (*) + 40 LatentMoE (E) 交织。</p>
-        <div class="spec-line" aria-label="核心规格">
-          <span><b>120.7B</b> 总参数</span>
-          <span><b>~12B</b> 激活</span>
-          <span><b>88</b> 单算子层 (40M + 8* + 40E)</span>
-          <span><b>8.0 KiB/tok</b> 全量 BF16 KV</span>
+        <h2 id="title">Model graph</h2>
+        <p id="guide">Click any node to expand it in place, layer by layer, down to single atomic formulas. Each of L00–L87 holds a single operator, interleaved as 40 Mamba-2 (M) + 8 NoPE GQA (*) + 40 LatentMoE (E).</p>
+        <div class="spec-line" aria-label="Key specs">
+          <span><b>120.7B</b> total parameters</span>
+          <span><b>~12B</b> active</span>
+          <span><b>88</b> single-operator layers (40M + 8* + 40E)</span>
+          <span><b>8.0 KiB/tok</b> full BF16 KV</span>
           <span><b>22/512</b> LatentMoE (ReLU²)</span>
-          <span><b>256K → 1M</b> NoPE 上下文</span>
+          <span><b>256K → 1M</b> NoPE context</span>
         </div>
       </div>
       <div id="phase"></div>
@@ -114,74 +117,74 @@
 
     <details id="glossary-panel" class="concept-guide">
       <summary>
-        <span><strong>核心术语速览</strong><small>5 个关键机制（单算子异构主干 / Mamba-2 SSM / 稀疏 NoPE GQA / LatentMoE ReLU² / MTP）</small></span>
+        <span><strong>Key terms</strong><small>5 key mechanisms (single-operator heterogeneous trunk / Mamba-2 SSM / sparse NoPE GQA / LatentMoE ReLU² / MTP)</small></span>
       </summary>
       <div class="concept-grid">
-        <div class="concept-item"><b>88 层单算子异构主干</b>每层只有一个混合器（Norm → M / * / E → Residual），不再把注意力与 FFN 强制配对，按 40 M + 8 * + 40 E 交织。</div>
-        <div class="concept-item"><b>Mamba-2 SSM (M · 40 层)</b>128 头 × 64 维选择性状态空间，每层恒定 FP32 状态 4.00 MiB（40 层共 160 MiB + 3.12 MiB Conv），解码复杂度恒为 O(1)。</div>
-        <div class="concept-item"><b>稀疏 NoPE 16:1 GQA (* · 8 层)</b>全模型仅 8 层全局注意力（L07/16/25/36/47/58/69/78），源码严格无 RoPE；32 Q 头共享 2 KV 头，8 层合计 BF16 KV 仅 8.0 KiB/token。</div>
-        <div class="concept-item"><b>LatentMoE + ReLU² (E · 40 层)</b>路由分支经 fc1 从 4,096 压至 1,024 维（省 4× 权重与带宽），512 选 22（权重 ×5.0）使用 2 矩阵 ReLU² 专家，另配 1 个全维共享专家。</div>
-        <div class="concept-item"><b>内置 MTP (*E) 与 NVFP4 预训练</b>checkpoint 附带 1 层共享权重 *E 推测头加速推理；预训练采用 NVFP4 量化（线性层）并保留潜空间投影与注意力高精度。</div>
+        <div class="concept-item"><b>88-layer single-operator heterogeneous trunk</b>Each layer has just one mixer (Norm → M / * / E → residual); attention and FFN are no longer forced into pairs, and the layers interleave as 40 M + 8 * + 40 E.</div>
+        <div class="concept-item"><b>Mamba-2 SSM (M · 40 layers)</b>A 128-head × 64-dim selective state space with a constant 4.00 MiB FP32 state per layer (160 MiB over 40 layers + 3.12 MiB of conv). Decode is always O(1).</div>
+        <div class="concept-item"><b>Sparse NoPE 16:1 GQA (* · 8 layers)</b>Only 8 layers of global attention in the whole model (L07/16/25/36/47/58/69/78), with no RoPE anywhere in the source; 32 Q heads share 2 KV heads, so the 8 layers need only 8.0 KiB/token of BF16 KV in total.</div>
+        <div class="concept-item"><b>LatentMoE + ReLU² (E · 40 layers)</b>The routed branch is squeezed by fc1 from 4,096 to 1,024 dims (4× less weight and bandwidth); 22 of 512 experts (weights ×5.0) use 2-matrix ReLU² MLPs, alongside 1 full-width shared expert.</div>
+        <div class="concept-item"><b>Built-in MTP (*E) and NVFP4 pre-training</b>The checkpoint ships a 1-layer shared-weight *E speculative head to speed up inference; pre-training used NVFP4 quantisation (linear layers) while keeping the latent projections and attention in high precision.</div>
       </div>
     </details>
 
     <details id="token-guide">
       <summary>
         <span class="guide-summary-left">
-          <strong>跟着一个 token 读图</strong>
-          <small>文本主路径 · 10 步从「猫｜看｜猫」穿过 Mamba-2 / NoPE GQA / LatentMoE</small>
+          <strong>Follow one token through the graph</strong>
+          <small>The text path · 10 steps taking “cat | sees | cat” through Mamba-2 / NoPE GQA / LatentMoE</small>
         </span>
         <span class="guide-summary-symbols" id="summary-symbols" aria-hidden="true"></span>
       </summary>
       <div class="trace-inner">
-        <div class="trace-conventions" aria-label="语言主干统一记号"></div>
+        <div class="trace-conventions" aria-label="Notation for the language trunk"></div>
         <div class="trace-bar">
-          <div class="trace-stages" id="token-stages" role="group" aria-label="前向计算阶段"></div>
+          <div class="trace-stages" id="token-stages" role="group" aria-label="Forward-pass stages"></div>
           <div class="trace-stepper">
-            <button type="button" id="trace-prev" aria-label="上一步">‹</button>
+            <button type="button" id="trace-prev" aria-label="Previous step">‹</button>
             <span id="trace-count">1 / 10</span>
-            <button type="button" id="trace-next" aria-label="下一步">›</button>
+            <button type="button" id="trace-next" aria-label="Next step">›</button>
           </div>
         </div>
         <div id="token-stage" aria-live="polite"></div>
       </div>
     </details>
 
-    <section id="canvas" aria-label="交互架构图">
+    <section id="canvas" aria-label="Interactive architecture graph">
       <svg id="edges" aria-hidden="true"></svg>
       <div id="diagram"></div>
-      <noscript><div class="noscript-summary"><strong>NVIDIA Nemotron 3 Super 120B-A12B 架构摘要</strong>：120.7B 总参（~12B 激活），88 层单算子异构主干（40 层 Mamba-2 SSM + 8 层无位置编码 16:1 GQA 注意力 + 40 层 1,024 维潜空间 22/512 ReLU² LatentMoE + 1 个全维共享专家），40 层 Mamba-2 恒定缓存 163.12 MiB（SSM FP32 + Conv BF16），8 层 GQA 仅需 8.0 KiB/tok BF16 KV，附带 *E 共享权重 MTP 推测头，支持 256K 原生与 1M 扩展上下文。请启用 JavaScript 查看交互式计算图与公式推导。</div></noscript>
+      <noscript><div class="noscript-summary"><strong>NVIDIA Nemotron 3 Super 120B-A12B in brief</strong>: 120.7B total parameters (~12B active); an 88-layer heterogeneous single-operator trunk (40 Mamba-2 SSM layers + 8 position-free 16:1 GQA attention layers + 40 LatentMoE layers with 22/512 ReLU² experts in a 1,024-dim latent space + 1 full-width shared expert); a constant 163.12 MiB cache for the 40 Mamba-2 layers (SSM FP32 + conv BF16) and only 8.0 KiB/tok of BF16 KV for the 8 GQA layers; a shared-weight *E MTP speculative head; 256K native and 1M extended context. Enable JavaScript to explore the interactive graph and the formulas.</div></noscript>
     </section>
   </main>
 
-  <aside id="floating-dock" class="floating-dock" hidden aria-label="快捷导航">
-    <span id="dock-status">已展开 1 个模块</span>
-    <button type="button" id="dock-top" title="回到顶部">↑ 顶部</button>
-    <button type="button" id="dock-reset" title="收起全部展开模块">收起全部</button>
+  <aside id="floating-dock" class="floating-dock" hidden aria-label="Quick navigation">
+    <span id="dock-status">Expanded: 1 block</span>
+    <button type="button" id="dock-top" title="Back to top">↑ Top</button>
+    <button type="button" id="dock-reset" title="Collapse every expanded block">Collapse all</button>
   </aside>
 
   <dialog id="sources" aria-labelledby="ref-title">
-    <button type="button" class="close" aria-label="关闭">×</button>
-    <h2 id="ref-title">Nemotron 3 Super 官方资料</h2>
-    <p>NVIDIA · Nemotron-3-Super-120B-A12B-BF16（固定提交 <code>2dc98e2a</code>）：88 层单算子混合主干（40 Mamba-2 + 8 稀疏 NoPE 16:1 GQA + 40 潜空间 ReLU² LatentMoE），内置 *E 共享权重 MTP 推测头，支持最长 1M 上下文。</p>
-    <a href="https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Super-Technical-Report.pdf" target="_blank" rel="noopener">Nemotron 3 Super 技术报告 <small>LatentMoE、Mamba-2 混合配比与 NVFP4 预训练</small></a>
-    <a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/tree/2dc98e2afe4face0e4ce40972a915c45368bd34a" target="_blank" rel="noopener">HuggingFace 模型页（固定 SHA） <small>nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16</small></a>
-    <a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/2dc98e2afe4face0e4ce40972a915c45368bd34a/config.json" target="_blank" rel="noopener">官方配置 config.json <small>88 层混合模式、Mamba-2 / GQA / LatentMoE / MTP 参数</small></a>
-    <a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/2dc98e2afe4face0e4ce40972a915c45368bd34a/modeling_nemotron_h.py" target="_blank" rel="noopener">官方建模实现 modeling_nemotron_h.py <small>NemotronHMamba2Mixer / NoPE GQA / NemotronHMoE</small></a>
-    <a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/2dc98e2afe4face0e4ce40972a915c45368bd34a/configuration_nemotron_h.py" target="_blank" rel="noopener">官方配置类 configuration_nemotron_h.py <small>NemotronHConfig 字段定义</small></a>
+    <button type="button" class="close" aria-label="Close">×</button>
+    <h2 id="ref-title">Nemotron 3 Super official sources</h2>
+    <p>NVIDIA · Nemotron-3-Super-120B-A12B-BF16 (pinned commit <code>2dc98e2a</code>): an 88-layer single-operator hybrid trunk (40 Mamba-2 + 8 sparse NoPE 16:1 GQA + 40 latent ReLU² LatentMoE) with a built-in shared-weight *E MTP speculative head, supporting up to 1M context.</p>
+    <a href="https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Super-Technical-Report.pdf" target="_blank" rel="noopener">Nemotron 3 Super technical report <small>LatentMoE, the Mamba-2 hybrid ratio and NVFP4 pre-training</small></a>
+    <a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/tree/2dc98e2afe4face0e4ce40972a915c45368bd34a" target="_blank" rel="noopener">Hugging Face model page (pinned SHA) <small>nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16</small></a>
+    <a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/2dc98e2afe4face0e4ce40972a915c45368bd34a/config.json" target="_blank" rel="noopener">Official config.json <small>88-layer hybrid pattern, Mamba-2 / GQA / LatentMoE / MTP parameters</small></a>
+    <a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/2dc98e2afe4face0e4ce40972a915c45368bd34a/modeling_nemotron_h.py" target="_blank" rel="noopener">Official modelling code modeling_nemotron_h.py <small>NemotronHMamba2Mixer / NoPE GQA / NemotronHMoE</small></a>
+    <a href="https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16/blob/2dc98e2afe4face0e4ce40972a915c45368bd34a/configuration_nemotron_h.py" target="_blank" rel="noopener">Official config class configuration_nemotron_h.py <small>NemotronHConfig field definitions</small></a>
   </dialog>
 
-  <script src="data.js"></script>
-  <script src="math.js"></script>
-  <script src="lessons.js"></script>
-  <script src="math-rendered.js"></script>
-  <script src="../atlas-core/registry.js"></script>
-  <script src="operators.js"></script>
-  <script src="notation.js"></script>
-  <script src="atomic.js"></script>
-  <script src="../atlas-core/flow-view.js"></script>
-  <script src="../atlas-core/atlas-shared.js"></script>
-  <script src="atlas.js"></script>
-  <script src="token-guide.js"></script>
+  <script src="data.js?v=20261220a"></script>
+  <script src="math.js?v=20261220a"></script>
+  <script src="lessons.js?v=20261220a"></script>
+  <script src="math-rendered.js?v=20261220a"></script>
+  <script src="../atlas-core/registry.js?v=20261220a"></script>
+  <script src="operators.js?v=20261220a"></script>
+  <script src="notation.js?v=20261220a"></script>
+  <script src="atomic.js?v=20261220a"></script>
+  <script src="../atlas-core/flow-view.js?v=20261220a"></script>
+  <script src="../atlas-core/atlas-shared.js?v=20261220a"></script>
+  <script src="atlas.js?v=20261220a"></script>
+  <script src="token-guide.js?v=20261220a"></script>
 </body>
 </html>

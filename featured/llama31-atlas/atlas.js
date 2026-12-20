@@ -45,20 +45,20 @@ const themes = {
 };
 
 const titles = {
-  tok: '词表嵌入', rope: 'Llama 3.1 RoPE 频表', backbone: '32 层现代稠密主干',
-  rms: 'Pre-RMSNorm', gqa: '分组查询注意力 (GQA)', ffn: 'SwiGLU 门控前馈',
-  res: '残差相加', output: '非绑定 LM Head'
+  tok: 'Token embedding', rope: 'Llama 3.1 RoPE frequency table', backbone: '32-layer modern dense trunk',
+  rms: 'Pre-RMSNorm', gqa: 'Grouped-query attention (GQA)', ffn: 'SwiGLU gated feed-forward',
+  res: 'Residual add', output: 'Untied LM head'
 };
 
 const secondary = {
   tok: 'Tiktoken BPE · 128,256 × 4,096',
-  rope: 'θ = 500,000 · 三段平滑 128K (cos, sin)',
-  backbone: 'L00–L31 · 32 层同构 Pre-RMSNorm · 8.03B',
-  rms: 'FP32 均方根 · 无均值 μ 与偏置 β',
-  gqa: '32 Q / 8 KV × 128 · 4× KV 压缩',
+  rope: 'θ = 500,000 · three-band smoothed 128K (cos, sin)',
+  backbone: 'L00–L31 · 32 identical Pre-RMSNorm layers · 8.03B',
+  rms: 'FP32 root mean square · no mean μ, no bias β',
+  gqa: '32 Q / 8 KV × 128 · 4× smaller KV',
   ffn: '4,096 → 14,336 (3.5× SwiGLU) → 4,096',
-  res: 'H + 子层无偏置增量',
-  output: '最终 RMSNorm · 独立 W_lm → 128,256'
+  res: 'H + bias-free sub-layer update',
+  output: 'Final RMSNorm · separate W_lm → 128,256'
 };
 
 const layerLabel = n => 'L' + String(n).padStart(2, '0');
@@ -89,12 +89,12 @@ function facts(key) {
 
 function groupExpandBar(childIds) {
   const allOpen = childIds.every(cid => state.open.has(cid));
-  return '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? '收起本块公式' : '展开本块全部公式') + '</button></div>';
+  return '<div class="group-toggle-bar"><button type="button" class="mini-expand" data-expand-group="' + childIds.join(',') + '" data-expand-state="' + (allOpen ? 'open' : 'closed') + '">' + (allOpen ? 'Collapse this block’s formulas' : 'Expand every formula in this block') + '</button></div>';
 }
 
 const moduleOps = {
-  tok: [['bpe', 'Tiktoken BPE 分词', '128,256 词表'], ['tokLookup', '词嵌入查表', '非绑定 E_tok (4,096 维)']],
-  output: [['finalRms', '最终 RMSNorm 与末位读出', '取末位置 4,096 维'], ['untiedHead', '非绑定词表投影 (lm_head)', '独立 W_lm → 128,256'], ['sample', '选择下一词元', '贪心 / 温度采样']]
+  tok: [['bpe', 'Tiktoken BPE tokenisation', '128,256-token vocabulary'], ['tokLookup', 'Embedding lookup', 'Untied E_tok (4,096 wide)']],
+  output: [['finalRms', 'Final RMSNorm and last-position read-out', 'Last position, 4,096 wide'], ['untiedHead', 'Untied vocabulary projection (lm_head)', 'Separate W_lm → 128,256'], ['sample', 'Pick the next token', 'Greedy / temperature sampling']]
 };
 
 function basic(id, type) {
@@ -106,10 +106,10 @@ function attnBlock(id) {
     const qkv = id + '-qkv', rp = id + '-rope', score = id + '-score', out = id + '-out';
     line(qkv, rp); line(rp, score); line(score, out);
     return groupExpandBar([qkv, rp, score, out]) + seq(
-      row(opNode(qkv, 'qkvProj', 'gqa', '独立无偏置 Q / K / V 投影', 'Q: 4096 · K,V: 1024 (32:8)')),
-      row(opNode(rp, 'applyRope', 'rope', '对 Q、K 施加 RoPE 旋转', 'rotate_half 前后配对 + 128K (cos, sin)')),
-      row(opNode(score, 'gqaScore', 'gqa', 'GQA 32:8 repeat_kv 与因果注意力', '4 Q 共享 1 KV · FP32 Softmax')),
-      row(opNode(out, 'attnOut', 'gqa', '拼接 32 头与无偏置输出投影', '4,096 × 4,096 (无偏置)'))
+      row(opNode(qkv, 'qkvProj', 'gqa', 'Separate bias-free Q / K / V projections', 'Q: 4096 · K,V: 1024 (32:8)')),
+      row(opNode(rp, 'applyRope', 'rope', 'Apply RoPE rotation to Q and K', 'rotate_half front/back pairing + 128K (cos, sin)')),
+      row(opNode(score, 'gqaScore', 'gqa', 'GQA 32:8 repeat_kv and causal attention', '4 Q share 1 KV · FP32 softmax')),
+      row(opNode(out, 'attnOut', 'gqa', 'Concatenate 32 heads and bias-free output projection', '4,096 × 4,096 (no bias)'))
     ) + facts('gqa');
   });
 }
@@ -119,8 +119,8 @@ function ffnBlock(id) {
     const gate = id + '-gate', dn = id + '-down';
     line(gate, dn);
     return groupExpandBar([gate, dn]) + seq(
-      row(opNode(gate, 'swigluGate', 'ffn', 'SwiGLU 双分支投影与 SiLU 门控', 'gate_proj / up_proj → 14,336')),
-      row(opNode(dn, 'swigluDown', 'ffn', '无偏置降维投影 down_proj', '14,336 → 4,096 (无偏置)'))
+      row(opNode(gate, 'swigluGate', 'ffn', 'SwiGLU two-branch projection and SiLU gate', 'gate_proj / up_proj → 14,336')),
+      row(opNode(dn, 'swigluDown', 'ffn', 'Bias-free down-projection down_proj', '14,336 → 4,096 (no bias)'))
     ) + facts('ffn');
   });
 }
@@ -130,8 +130,8 @@ function layerStrip(current) {
     '<button type="button" class="l-pill m-full' + (n === current ? ' active' : '') + '" data-pick="' + n + '" title="' + layerLabel(n) + ' · GQA 32:8 + SwiGLU">' + String(n).padStart(2, '0') + '</button>'
   ).join('');
   return '<div class="layer-strip-wrap">' +
-    '<div class="layer-strip" role="group" aria-label="32 层同构 Pre-RMSNorm 解码器分布">' + pills + '</div>' +
-    '<div class="strip-legend"><span><i class="sw full"></i>全 32 层同构：Pre-RMSNorm + 32:8 GQA (128K RoPE) + 14,336 维 SwiGLU</span></div>' +
+    '<div class="layer-strip" role="group" aria-label="32 identical Pre-RMSNorm decoder layers">' + pills + '</div>' +
+    '<div class="strip-legend"><span><i class="sw full"></i>All 32 layers identical: Pre-RMSNorm + 32:8 GQA (128K RoPE) + 14,336-wide SwiGLU</span></div>' +
   '</div>';
 }
 
@@ -142,10 +142,10 @@ function backboneBlock() {
     '<option value="' + n + '"' + (i === n ? ' selected' : '') + '>' + layerInfo(n).name + '</option>'
   ).join('');
 
-  const controls = '<div class="controls"><label for="pick-layer">查看层</label>' +
-    '<button type="button" data-step="-1" aria-label="上一层"' + (i === 0 ? ' disabled' : '') + '>‹</button>' +
+  const controls = '<div class="controls"><label for="pick-layer">Layer</label>' +
+    '<button type="button" data-step="-1" aria-label="Previous layer"' + (i === 0 ? ' disabled' : '') + '>‹</button>' +
     '<select id="pick-layer" data-layer="layer">' + options + '</select>' +
-    '<button type="button" data-step="1" aria-label="下一层"' + (i === config.layers - 1 ? ' disabled' : '') + '>›</button>' +
+    '<button type="button" data-step="1" aria-label="Next layer"' + (i === config.layers - 1 ? ' disabled' : '') + '>›</button>' +
     '<span class="layer-facts-inline">32:8 GQA · SwiGLU 14,336 · Pre-RMSNorm</span></div>';
 
   const p = 'L' + i;
@@ -153,14 +153,14 @@ function backboneBlock() {
   line(rms1, attn); line(attn, add1); line(add1, rms2); line(rms2, ffn); line(ffn, add2);
 
   return controls + layerStrip(i) + '<p>' + desc.desc + '</p>' +
-    '<div class="frame"><p>' + layerLabel(i) + ' · Pre-RMSNorm 现代稠密解码器块（单路残差流 · 全无偏置）</p>' +
+    '<div class="frame"><p>' + layerLabel(i) + ' · modern dense Pre-RMSNorm decoder block (single residual stream · no biases anywhere)</p>' +
     seq(
-      row(opNode(rms1, 'preRms', 'rms', '前置 RMSNorm (注意力前)', 'FP32 均方根 · ε = 10⁻⁵ · 4,096 维')),
+      row(opNode(rms1, 'preRms', 'rms', 'Pre-RMSNorm (before attention)', 'FP32 root mean square · ε = 10⁻⁵ · 4,096 wide')),
       row(attnBlock(attn)),
-      row(opNode(add1, 'resAdd', 'res', '注意力残差相加', 'H ← H + Y_attn')),
-      row(opNode(rms2, 'preRms', 'rms', '前置 RMSNorm (前馈前)', 'FP32 均方根 · ε = 10⁻⁵ · 4,096 维')),
+      row(opNode(add1, 'resAdd', 'res', 'Attention residual add', 'H ← H + Y_attn')),
+      row(opNode(rms2, 'preRms', 'rms', 'Pre-RMSNorm (before the FFN)', 'FP32 root mean square · ε = 10⁻⁵ · 4,096 wide')),
       row(ffnBlock(ffn)),
-      row(opNode(add2, 'resAdd', 'res', '前馈残差相加', 'H ← H + Y_ffn'))
+      row(opNode(add2, 'resAdd', 'res', 'FFN residual add', 'H ← H + Y_ffn'))
     ) + '</div>';
 }
 
@@ -173,16 +173,16 @@ function stage() {
   line('output', 'next');
 
   const bbSub = prefill
-    ? state.length.toLocaleString() + ' 位置 · 32 层全稠密 8.03B'
-    : decode ? '当前 token · 32 层 GQA 增量解码' : secondary.backbone;
+    ? state.length.toLocaleString() + ' positions · all 32 dense layers, 8.03B'
+    : decode ? 'Current token · 32-layer GQA incremental decode' : secondary.backbone;
 
   return row(
       basic('tok', 'tok'),
-      node('rope', 'rope', () => renderFlow('rope-dag', 'ropeTable', 'rope', 'Llama 3.1 128K 平滑 RoPE 频表', { hideTitle: true }) + facts('rope'))
+      node('rope', 'rope', () => renderFlow('rope-dag', 'ropeTable', 'rope', 'Llama 3.1 128K smoothed RoPE frequency table', { hideTitle: true }) + facts('rope'))
     ) +
     row(node('backbone', 'backbone', () => backboneBlock(), bbSub)) +
     row(basic('output', 'output')) +
-    row(term('next', '下一 token', '', 'end'));
+    row(term('next', 'Next token', '', 'end'));
 }
 
 function draw() {
@@ -204,24 +204,24 @@ function renderModeMetrics() {
     const flopsEst = (2 * config.totalParams * N / 1e12).toFixed(2);
     box.hidden = false;
     box.innerHTML =
-      '<div class="mm-item"><span>32:8 GQA KV 缓存 (BF16)</span><strong>' + formatBytes(kvBytes) + '</strong><small>128 KiB/tok × ' + N.toLocaleString() + '（较 32 头 MHA ' + formatBytes(mhaBytes) + ' 省 4×）</small></div>' +
-      '<div class="mm-item"><span>128K 平滑 RoPE 窗口占用</span><strong>' + N.toLocaleString() + ' / 131,072</strong><small>原 8K 经三段波长平滑扩至 128K（占 ' + pct.toFixed(1) + '%）</small>' +
+      '<div class="mm-item"><span>32:8 GQA KV cache (BF16)</span><strong>' + formatBytes(kvBytes) + '</strong><small>128 KiB/tok × ' + N.toLocaleString() + ' (32-head MHA: ' + formatBytes(mhaBytes) + ', 4× more)</small></div>' +
+      '<div class="mm-item"><span>128K smoothed RoPE window used</span><strong>' + N.toLocaleString() + ' / 131,072</strong><small>the original 8K, stretched to 128K by three-band wavelength smoothing ( ' + pct.toFixed(1) + '%)</small>' +
         '<div class="mm-bar"><i style="width:' + Math.max(2, Math.min(100, pct)) + '%"></i></div></div>' +
-      '<div class="mm-item"><span>单次预填充线性计算量</span><strong>~' + flopsEst + ' TFLOPs</strong><small>每 token 100% 激活 8.03B 全稠密权重（BF16 约 14.96 GiB）</small></div>';
+      '<div class="mm-item"><span>Linear FLOPs for one prefill</span><strong>~' + flopsEst + ' TFLOPs</strong><small>every token uses all 8.03B dense weights (about 14.96 GiB in BF16)</small></div>';
     return;
   }
   box.hidden = false;
   box.innerHTML =
-    '<div class="mm-item"><span>单步权重读取（BF16）</span><strong>8.03B · 14.96 GiB</strong><small>每步全量读取 32 层稠密权重与非绑定 LM Head</small></div>' +
-    '<div class="mm-item"><span>每新增 1 token KV 开销</span><strong>128 KiB / tok</strong><small>32 层 × 2 × 8 × 128 × 2B · 128K 满窗 16.00 GiB（MHA 需 64 GiB）</small></div>' +
-    '<div class="mm-item"><span>参数分布（精确拆解）</span><strong>主干 6.98B + 词表 1.05B</strong><small>嵌入 525.3M + 非绑定输出头 525.3M + 32 × 218.1M</small></div>';
+    '<div class="mm-item"><span>Weights read per step (BF16)</span><strong>8.03B · 14.96 GiB</strong><small>every step reads all 32 dense layers and the untied LM head</small></div>' +
+    '<div class="mm-item"><span>KV cost of each new token</span><strong>128 KiB / tok</strong><small>32 layers × 2 × 8 × 128 × 2 B · 16.00 GiB at the full 128K window (MHA would need 64 GiB)</small></div>' +
+    '<div class="mm-item"><span>Where the parameters are (exact)</span><strong>trunk 6.98B + vocabulary 1.05B</strong><small>embedding 525.3M + untied output head 525.3M + 32 × 218.1M</small></div>';
 }
 
 function updateDock() {
   const dock = $('#floating-dock');
   const show = state.open.size > 0 && window.scrollY > 300;
   dock.hidden = !show;
-  if (show) $('#dock-status').textContent = '已展开 ' + state.open.size + ' 个模块';
+  if (show) $('#dock-status').textContent = 'Expanded: ' + state.open.size + ' blocks';
 }
 
 function syncHash(push = false) {
@@ -258,14 +258,14 @@ function loadHash() {
 function render(pushHistory = false) {
   document.querySelectorAll('[data-mode]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.mode === state.mode)));
   $('#reset').disabled = !state.open.size;
-  $('#title').textContent = { overview: '模型计算图', prefill: 'Prefill · 预填充', decode: 'Decode · 逐步生成' }[state.mode];
+  $('#title').textContent = { overview: 'Model graph', prefill: 'Prefill · reading the prompt', decode: 'Decode · one token at a time' }[state.mode];
   $('#guide').textContent = {
-    overview: '点击任意节点即可在原位逐层展开至单个原子公式。观察现代稠密解码器的五大标准升级：Pre-RMSNorm、128K 平滑 RoPE、32:8 GQA、SwiGLU 与无偏置非绑定输出头。',
-    prefill: '最多 131,072（128K）个 token 并行穿过 32 层，每层仅缓存 8 组 KV 头（总计 128 KiB/tok，较 32 头 MHA 省 4×）。',
-    decode: '每生成 1 个新 token 读取 8.03B 稠密权重（BF16 ~14.96 GiB），仅追加 128 KiB KV 缓存（128K 满窗 16 GiB）。'
+    overview: 'Click any node to expand it in place, layer by layer, down to single atomic formulas. See the five standard upgrades of the modern dense decoder: Pre-RMSNorm, 128K smoothed RoPE, 32:8 GQA, SwiGLU, and a bias-free untied output head.',
+    prefill: 'Up to 131,072 (128K) tokens pass through 32 layers in parallel; each layer caches only 8 KV heads (128 KiB/tok in total, 4× less than 32-head MHA).',
+    decode: 'Each new token reads 8.03B dense weights (~14.96 GiB in BF16) and appends only 128 KiB of KV cache (16 GiB at the full 128K window).'
   }[state.mode];
   $('#phase').innerHTML = state.mode === 'prefill'
-    ? '<div class="len-group" role="group" aria-label="输入长度"><span>输入长度</span>' +
+    ? '<div class="len-group" role="group" aria-label="Input length"><span>Input length</span>' +
         LENGTH_PRESETS.map(p => '<button type="button" data-length="' + p.val + '" aria-pressed="' + (p.val === state.length) + '">' + p.label + '</button>').join('') +
       '</div>'
     : '';
@@ -323,8 +323,8 @@ document.addEventListener('click', e => {
   if (b.classList.contains('close')) { b.closest('dialog')?.close(); return; }
   if (b.id === 'share' && navigator.clipboard?.writeText) {
     navigator.clipboard.writeText(window.location.href).then(() => {
-      $('#share-label').textContent = '已复制';
-      setTimeout(() => { $('#share-label').textContent = '分享'; }, 1400);
+      $('#share-label').textContent = 'Copied';
+      setTimeout(() => { $('#share-label').textContent = 'Share'; }, 1400);
     }).catch(() => {});
   }
 });

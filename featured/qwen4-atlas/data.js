@@ -64,59 +64,59 @@ const config = {
 
 const info = {
   text: {
-    tag: 'INPUT / TEXT', name: '文本嵌入',
-    desc: '分词器将输入文本切分为 248,320 词表内的整数 ID，再按行查表取出 2,048 维词向量（不与 LM Head 绑定权重）；原始 ID 同时保留供第 2 层（L01）N-gram PLE 哈希查表使用。',
-    rows: [['词表大小', '248,320 (Padded)'], ['隐藏维度', '2,048'], ['权重绑定', '否']]
+    tag: 'INPUT / TEXT', name: 'Text embedding',
+    desc: 'The tokenizer splits the input text into integer ids in a 248,320-entry vocabulary, then looks up 2,048-dim token vectors by row (not tied to the LM head). The raw ids are also kept for the N-gram PLE hash lookup at layer 2 (L01).',
+    rows: [['Vocabulary', '248,320 (Padded)'], ['Hidden size', '2,048'], ['Tied weights', 'No']]
   },
   vision: {
-    tag: 'INPUT / VISION', name: '27 层原生视觉编码器',
-    desc: '图像/视频按 2×16×16 做 3D 卷积切块（1,536 → 1,152 维），叠加双线性插值 2D 位置嵌入与轴向 2D RoPE，经 27 层 16 头 ViT 后由 PatchMerger 做 2×2 空间合并并投影至 2,048 维。',
-    rows: [['视觉深度', '27 层 · 16 头 (d=72)'], ['时空分块', '2 × 16 × 16 → 1,152'], ['空间合并', '2 × 2 → 4,608 → 2,048']]
+    tag: 'INPUT / VISION', name: '27-layer native vision encoder',
+    desc: 'Images and video are cut into 2×16×16 patches by a 3D convolution (1,536 → 1,152 dims), get a bilinearly interpolated 2D position embedding and axial 2D RoPE, go through a 27-layer 16-head ViT, and are then merged 2×2 by the PatchMerger and projected to 2,048 dims.',
+    rows: [['Vision depth', '27 layers · 16 heads (d = 72)'], ['Spatio-temporal patch', '2 × 16 × 16 → 1,152'], ['Spatial merge', '2 × 2 → 4,608 → 2,048']]
   },
   embed: {
-    tag: 'INPUT / 4-STREAM & M-ROPE', name: '多模态融合、3D M-RoPE 与 4 路流展开',
-    desc: '在媒体占位符位置写入 2,048 维视觉特征，按 [11, 11, 10] 交错生成前 64 维部分 3D M-RoPE 频率，并将单路隐藏状态复制为 4 路并行残差流（8,192 维）送入 40 层主干。',
-    rows: [['部分 M-RoPE', '前 64 / 256 维 [11,11,10]'], ['残差流数', '4 路 × 2,048 = 8,192'], ['原生上下文', '1,048,576']]
+    tag: 'INPUT / 4-STREAM & M-ROPE', name: 'Multimodal fusion, 3D M-RoPE and 4-stream expansion',
+    desc: 'Writes the 2,048-dim vision features into the media placeholder positions, builds the partial 3D M-RoPE frequencies for the first 64 dims interleaved as [11, 11, 10], and copies the single hidden state into 4 parallel residual streams (8,192 dims) for the 40-layer trunk.',
+    rows: [['Partial M-RoPE', 'First 64 / 256 dims [11,11,10]'], ['Residual streams', '4 × 2,048 = 8,192'], ['Native context', '1,048,576']]
   },
   backbone: {
-    tag: 'HYBRID BACKBONE', name: '40 层 3:1 混合主干',
-    desc: '采用 10 组 ×（3 层 Gated DeltaNet + 1 层 Qwen Sparse Attention）节律，全 40 层运行在 4 路门控残差总线上，并在第 2 层（0-based L01，ple_layer_ids=[2]）入口注入 20.48B N-gram PLE。',
-    rows: [['总层数', 'L00–L39 (40 层)'], ['注意力配比', '30 DeltaNet + 10 QSA'], ['PLE 注入层', 'L01 (1-based 第 2 层)']]
+    tag: 'HYBRID BACKBONE', name: '40-layer 3:1 hybrid trunk',
+    desc: 'A rhythm of 10 groups × (3 Gated DeltaNet layers + 1 Qwen Sparse Attention layer). All 40 layers run on a 4-stream gated residual bus, and a 20.48B N-gram PLE is injected at the entry of layer 2 (0-based L01, ple_layer_ids = [2]).',
+    rows: [['Layers', 'L00–L39 (40 layers)'], ['Attention mix', '30 DeltaNet + 10 QSA'], ['PLE injected at', 'L01 (1-based layer 2)']]
   },
   hc: {
-    tag: 'RESIDUAL / 4-STREAM HC', name: '4 路门控残差总线 (Gated Residual)',
-    desc: '每个注意力与 MoE 子层入口对 4 路流做分组 RMSNorm（2,048 维/组），通过 256 维低秩瓶颈生成逐通道混合权重并求 4 路均值送入子层；出口再按 2σ 标量注入权重把子层输出写回 4 路流。',
-    rows: [['并行流数', '4 路 (8,192 维)'], ['混合低秩维', '256 (SiLU → Sigmoid)'], ['写回门控', '2σ ∈ (0, 2) / 路']]
+    tag: 'RESIDUAL / 4-STREAM HC', name: '4-stream gated residual bus',
+    desc: 'At the entry of every attention and MoE sub-layer, the 4 streams get a grouped RMSNorm (2,048 dims per group); a 256-dim low-rank bottleneck produces per-channel mixing weights, and the 4-stream mean goes into the sub-layer. At the exit, 2σ scalar weights write the sub-layer output back into the 4 streams.',
+    rows: [['Parallel streams', '4 (8,192 dims)'], ['Mixing rank', '256 (SiLU → Sigmoid)'], ['Write gate', '2σ ∈ (0, 2) per stream']]
   },
   ple: {
-    tag: 'LAYER 2 / 20.48B PLE', name: '第 2 层 N-gram PLE 注入',
-    desc: '在 0-based L01（即配置中 1-based ple_layer_ids=[2]）入口触发：用 16 个素数模数哈希头并行查表 2-gram 与 3-gram（总约 1.60 亿行 × 128 维 = 20.48B 参数，可驻留主机内存），经有符号开方门控与膨胀卷积（k=4, d=3）注入 4 路流。',
-    rows: [['N-gram / 头数', '2/3-gram · 16 哈希头'], ['词表参数', '160,003,584 × 128 (20.48B)'], ['膨胀短卷积', 'k = 4, dilation = 3']]
+    tag: 'LAYER 2 / 20.48B PLE', name: 'N-gram PLE injected at layer 2',
+    desc: 'Triggered at the entry of 0-based L01 (1-based ple_layer_ids = [2] in the config): 16 prime-modulus hash heads look up 2-grams and 3-grams in parallel (about 160M rows × 128 dims = 20.48B parameters, which can live in host memory), injected into the 4 streams through a signed-sqrt gate and a dilated conv (k = 4, d = 3).',
+    rows: [['N-gram / heads', '2/3-gram · 16 hash heads'], ['Table parameters', '160,003,584 × 128 (20.48B)'], ['Dilated short conv', 'k = 4, dilation = 3']]
   },
   deltanet: {
-    tag: 'LINEAR ATTENTION (30/40)', name: 'Gated DeltaNet 线性注意力',
-    desc: '占 30 层的线性递推注意力：Q/K 各 16 头经分组值复用配对 32 个 V 头（头宽 128），通过长度 4 因果短卷积与 L2 归一化，用头级标量遗忘门 α=exp(g) 与步长 β 更新恒定 FP32 状态矩阵，最后经 Sigmoid 门控 RMSNorm 回投。',
-    rows: [['头配置', '16 QK : 32 V × 128'], ['每层恒定状态', '32 × 128 × 128 (FP32 2 MiB)'], ['输出门控', 'RMSNormGated (Sigmoid)']]
+    tag: 'LINEAR ATTENTION (30/40)', name: 'Gated DeltaNet linear attention',
+    desc: 'Linear recurrent attention in 30 layers: 16 Q/K heads each pair with 32 V heads by grouped value reuse (head width 128), go through a length-4 causal short conv and L2 normalisation, and update a constant FP32 state matrix with a per-head scalar forget gate α = exp(g) and step β; the output passes a sigmoid-gated RMSNorm and is projected back.',
+    rows: [['Head layout', '16 QK : 32 V × 128'], ['Constant state per layer', '32 × 128 × 128 (FP32 2 MiB)'], ['Output gate', 'RMSNormGated (Sigmoid)']]
   },
   qsa: {
     tag: 'SPARSE FULL ATTENTION (10/40)', name: 'Qwen Sparse Attention (QSA)',
-    desc: '每第 4 层（L03/07/…/39）的稀疏全局注意力：16 Q 头配 2 KV 头（头宽 256、QK-Norm、前 64 维 3D M-RoPE），由 4:1 MQA 压缩索引器精选 Top-512 块（2,048 token + 尾块）执行稀疏注意力，并在输出投影前乘 Sigmoid 门控。',
-    rows: [['GQA 配置', '16 Q : 2 KV × 256'], ['稀疏预算', 'Top-512 块 (2,048 tok + 尾块)'], ['每层 KV 缓存', '2.0 KiB/tok (+64 B 索引键)']]
+    desc: 'Sparse global attention every 4th layer (L03/07/…/39): 16 Q heads with 2 KV heads (head width 256, QK-norm, 3D M-RoPE on the first 64 dims). A 4:1 MQA compressed indexer picks the Top-512 blocks (2,048 tokens + the tail block) for sparse attention, and a sigmoid gate is applied before the output projection.',
+    rows: [['GQA layout', '16 Q : 2 KV × 256'], ['Sparse budget', 'Top-512 blocks (2,048 tok + tail block)'], ['KV cache per layer', '2.0 KiB/tok (+64 B of index keys)']]
   },
   moe: {
-    tag: 'WIDTH / SPARSE MOE', name: '256 选 8 稀疏 MoE + 门控共享专家',
-    desc: '全 40 层统一采用稀疏 MoE：FP32 Softmax 路由器从 256 个 SwiGLU 专家中选 Top-8 并重归一化权重（中间维 512），同时并行运行 1 个受标量 Sigmoid 门控调制的共享专家（中间维 512）。',
-    rows: [['路由专家', '8 / 256 (Softmax 重归一化)'], ['共享专家', '1 个 × Sigmoid 标量门'], ['专家中间维', '512 (SwiGLU)']]
+    tag: 'WIDTH / SPARSE MOE', name: 'Sparse MoE, 8 of 256 + gated shared expert',
+    desc: 'All 40 layers use a sparse MoE: an FP32 softmax router picks the Top-8 of 256 SwiGLU experts and renormalises their weights (intermediate 512), while 1 shared expert (intermediate 512), modulated by a scalar sigmoid gate, runs in parallel.',
+    rows: [['Routed experts', '8 / 256 (softmax, renormalised)'], ['Shared expert', '1 × sigmoid scalar gate'], ['Expert intermediate size', '512 (SwiGLU)']]
   },
   output: {
-    tag: 'OUTPUT / LM HEAD & MTP', name: '4 路汇合、词表输出头与混合 MTP',
-    desc: '40 层结束后由终末 Gated Residual 将 4 路流（8,192 维）分组归一化并加权均值坍缩回单路 2,048 维，右乘非绑定 LM Head 输出 248,320 个词表打分；部署时可挂载 1 层全注意力混合 MTP 头做多步推测解码。',
-    rows: [['流坍缩', '4 × 2,048 → 2,048'], ['输出词表', '248,320 (非绑定)'], ['推测解码', '1 层全注意力 MTP (~2B)']]
+    tag: 'OUTPUT / LM HEAD & MTP', name: '4-stream merge, vocabulary head and hybrid MTP',
+    desc: 'After 40 layers, the final gated residual normalises the 4 streams (8,192 dims) per group and collapses them by weighted mean into one 2,048-dim stream, which the untied LM head turns into 248,320 vocabulary scores. A 1-layer full-attention hybrid MTP head can be attached at deployment for multi-step speculative decoding.',
+    rows: [['Stream collapse', '4 × 2,048 → 2,048'], ['Output vocabulary', '248,320 (untied)'], ['Speculative decoding', '1 full-attention MTP layer (~2B)']]
   },
   mtp: {
-    tag: 'SPECULATIVE / HYBRID MTP', name: '1 层全注意力混合 MTP 头',
-    desc: '配置于 config.json 的 1 层 Multi-Token Prediction 预测头（约 2B 参数，复用主干词嵌入，采用 full_attention 与 10⁷ RoPE 基频），在多步训练后用于推理阶段并发起草后续 token。',
-    rows: [['MTP 层数', '1 层 (full_attention)'], ['共享词嵌入', '是 (复用主干嵌入)'], ['参数规模', '~2B (推理可选加载)']]
+    tag: 'SPECULATIVE / HYBRID MTP', name: '1-layer full-attention hybrid MTP head',
+    desc: 'The 1-layer multi-token prediction head in config.json (about 2B parameters, reusing the trunk embeddings, with full_attention and a 10⁷ RoPE base) is trained on multiple steps and used at inference to draft the following tokens.',
+    rows: [['MTP layers', '1 (full_attention)'], ['Shared embeddings', 'Yes (reuses the trunk embeddings)'], ['Size', '~2B (optional at inference)']]
   }
 };
 
@@ -130,31 +130,31 @@ function isPleLayer(i) {
 
 function layerInfo(i) {
   const label = n => 'L' + String(n).padStart(2, '0');
-  const attnKind = isFullLayer(i) ? 'QSA 稀疏全注意力' : 'Gated DeltaNet';
+  const attnKind = isFullLayer(i) ? 'QSA sparse full attention' : 'Gated DeltaNet';
   const hasPle = isPleLayer(i);
   const groupIdx = Math.floor(i / 4) + 1;
   const posInGroup = (i % 4) + 1;
   const desc =
     (hasPle
-      ? '本层为 1-based 第 2 层（配置 ple_layer_ids=[2]，代码判断 layer_idx + 1 == 2）：入口先查 20.48B N-gram PLE 词表并经门控膨胀卷积注入 4 路残差流。'
+      ? 'This is the 1-based layer 2 (config ple_layer_ids = [2]; the code checks layer_idx + 1 == 2): at its entry it looks up the 20.48B N-gram PLE table and injects the result into the 4 residual streams through a gated dilated conv.'
       : '') +
     (isFullLayer(i)
-      ? '本层执行 Qwen Sparse Attention（16:2 GQA、头宽 256、前 64 维 M-RoPE），由 4:1 MQA 索引器从 4-token 压缩块中精选 Top-512 块（2,048 token + 尾块）完成稀疏全局检索。'
-      : '本层执行 Gated DeltaNet 线性增量注意力（16 QK : 32 V × 128），通过长度 4 因果卷积与头级标量遗忘门更新 2.0 MiB FP32 恒定状态，解码复杂度 O(1)。') +
-    ' 前馈采用 256 选 8 路由 + 1 个 Sigmoid 门控共享 SwiGLU 专家，两个子层均经由 4 路 Gated Residual 总线读写。';
+      ? 'This layer runs Qwen Sparse Attention (16:2 GQA, head width 256, M-RoPE on the first 64 dims): a 4:1 MQA indexer picks the Top-512 of the 4-token compressed blocks (2,048 tokens + the tail block) for sparse global retrieval.'
+      : 'This layer runs Gated DeltaNet linear delta attention (16 QK : 32 V × 128), updating a constant 2.0 MiB FP32 state through a length-4 causal conv and a per-head scalar forget gate. O(1) decode.') +
+    ' The feed-forward is 8-of-256 routing + 1 sigmoid-gated shared SwiGLU expert; both sub-layers read and write through the 4-stream gated residual bus.';
   return {
     tag: 'BACKBONE / BLOCK ' + groupIdx + ' (' + posInGroup + '/4)',
-    name: label(i) + ' · ' + (isFullLayer(i) ? 'QSA' : 'DeltaNet') + (hasPle ? ' + PLE(第2层)' : ''),
+    name: label(i) + ' · ' + (isFullLayer(i) ? 'QSA' : 'DeltaNet') + (hasPle ? ' + PLE (layer 2)' : ''),
     attnKind,
     hasPle,
     groupIdx,
     posInGroup,
     desc,
     rows: [
-      ['注意力类型', attnKind],
-      ['N-gram PLE', hasPle ? '是（ple_layer_ids=[2]）' : '否'],
-      ['3:1 节律组', '第 ' + groupIdx + ' / 10 组 · 第 ' + posInGroup + ' 层'],
-      ['残差与前馈', '4 路 Gated Residual · 8/256 MoE']
+      ['Attention type', attnKind],
+      ['N-gram PLE', hasPle ? 'Yes (ple_layer_ids = [2])' : 'No'],
+      ['3:1 rhythm group', '' + groupIdx + ' / 10 · position ' + posInGroup + ''],
+      ['Residual and FFN', '4-stream gated residual · 8/256 MoE']
     ]
   };
 }
