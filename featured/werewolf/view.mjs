@@ -5,39 +5,39 @@ import { speakingOrderLabel } from './playback.mjs'
 import { PORTRAITS } from './portraits.mjs'
 
 const PHASE_NAMES = {
-    night: '入夜', day_discussion: '白天发言', day_vote: '放逐投票', day_pk: '平票 PK', day_revote: '平票加投',
-    shoot: '技能结算', last_words: '遗言', over: '牌局结束',
+    night: 'Nightfall', day_discussion: 'Day speeches', day_vote: 'Banishment vote', day_pk: 'Run-off', day_revote: 'Revote',
+    shoot: 'Abilities', last_words: 'Last words', over: 'Game over',
 }
 
 const EVENT_NAMES = {
-    phase: '主持人', death: '出局公告', votes: '投票结果', speak: '桌上发言', last_words: '遗言',
-    wolf_chat: '狼队商议', wolf_kill: '狼队落刀', inspect: '查验结果', witch_target: '狼刀信息',
-    use_potion: '女巫用药', night_death: '夜间结算', shoot: '猎人行动', result: '终局',
+    phase: 'Host', death: 'Death notice', votes: 'Votes', speak: 'Table talk', last_words: 'Last words',
+    wolf_chat: 'Wolf council', wolf_kill: 'Wolves’ kill', inspect: 'Check result', witch_target: 'Wolf target',
+    use_potion: 'Witch’s potion', night_death: 'Night result', shoot: 'Hunter’s action', result: 'Game over',
 }
 const ACTION_NAMES = {
-    speak: '轮到你公开发言', wolf_chat: '与狼队友密谋', last_words: '留下最后遗言',
-    vote: '请投出放逐票', wolf_kill: '选择今夜袭击目标', inspect: '选择今夜查验目标', use_potion: '女巫决定是否用药', shoot: '猎人决定是否开枪',
+    speak: 'Your turn to speak in public', wolf_chat: 'Plot with your wolf teammates', last_words: 'Leave your last words',
+    vote: 'Cast your banishment vote', wolf_kill: 'Choose tonight’s attack target', inspect: 'Choose tonight’s check', use_potion: 'The witch decides on a potion', shoot: 'The hunter decides whether to shoot',
 }
 const THINKING_KIND_LABELS = {
-    speak: '组织发言', wolf_chat: '狼队密谋', last_words: '整理遗言',
-    vote: '权衡投票', wolf_kill: '商定刀口', inspect: '查验身份', use_potion: '斟酌用药', shoot: '决定猎枪目标',
+    speak: 'prepare a speech', wolf_chat: 'plot with the wolves', last_words: 'compose last words',
+    vote: 'weigh the vote', wolf_kill: 'agree on a kill', inspect: 'check a seat', use_potion: 'weigh the potions', shoot: 'choose a shot',
 }
 const ACTION_HELP = {
-    speak: '你可以质疑、辩护、跳身份，或说服其他席位跟票。',
-    wolf_chat: '这段话只会送给狼队。商议结束后再选刀。',
-    last_words: '这是你最后一次公开发言。',
-    vote: '直接点击上方圆桌头像或下方列表选择目标，所有人落票后统一亮票。',
-    wolf_kill: '直接点选圆桌上的好人席位，狼队统一统计选刀结果。',
-    inspect: '点选一名存活玩家，你将单独收到查验阵营结果。',
-    shoot: '选择一名存活席位带走，或放弃开枪。',
+    speak: 'You can question, defend, claim a role, or persuade other seats to vote with you.',
+    wolf_chat: 'Only the wolves hear this. The kill is chosen after the talk.',
+    last_words: 'This is your last public speech.',
+    vote: 'Click a portrait at the table above or pick from the list below; all votes are revealed together once everyone has voted.',
+    wolf_kill: 'Click a good player’s seat at the table; the pack’s picks are tallied together.',
+    inspect: 'Pick a living player; you alone will learn which side they are on.',
+    shoot: 'Choose a living seat to take down, or hold your fire.',
 }
-const TARGET_CTA = { vote: '确认投票', wolf_kill: '确认选刀', inspect: '确认查验', shoot: '开枪带走', use_potion: '使用毒药' }
+const TARGET_CTA = { vote: 'Confirm vote', wolf_kill: 'Confirm kill', inspect: 'Confirm check', shoot: 'Shoot', use_potion: 'Use poison' }
 const NIGHT_EVENTS = new Set(['wolf_chat', 'wolf_kill', 'inspect', 'witch_target', 'use_potion', 'night_death'])
 const PUBLIC_THINKING_KINDS = new Set(['speak', 'last_words', 'vote'])
 const SPEECH_EVENTS = new Set(['speak', 'wolf_chat', 'last_words'])
-const BOARD_ROLE_NAMES = { wolf: '狼', villager: '民' }
+const BOARD_ROLE_NAMES = { wolf: 'wolves', villager: 'villagers' }
 const MARK_CYCLE = ['', 'good', 'wolf', 'god', 'trusted']
-const MARK_LABELS = { good: '好?', wolf: '狼!', god: '神?', trusted: '铁好' }
+const MARK_LABELS = { good: 'good?', wolf: 'wolf!', god: 'power?', trusted: 'trusted' }
 const AVATAR_STORAGE = 'featured.werewolf.portraits-v1'
 const AVATAR_FILE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp'])
 const MAX_AVATAR_SIZE = 4 * 1024 * 1024
@@ -56,7 +56,7 @@ function readPortraits() {
 
 async function decodePortrait(file) {
     if (!AVATAR_FILE_TYPES.has(file.type) || !file.size || file.size > MAX_AVATAR_SIZE) {
-        throw new Error('请选择 4 MB 以内的 PNG、JPG 或 WebP 图片。')
+        throw new Error('Choose a PNG, JPG or WebP image under 4 MB.')
     }
     const url = URL.createObjectURL(file)
     try {
@@ -64,7 +64,7 @@ async function decodePortrait(file) {
         image.src = url
         await image.decode()
         const { naturalWidth: width, naturalHeight: height } = image
-        if (!width || !height || width * height > 16000000) throw new Error('请选用分辨率较低的图片。')
+        if (!width || !height || width * height > 16000000) throw new Error('Choose a lower-resolution image.')
         const crop = Math.min(width, height)
         const canvas = document.createElement('canvas')
         canvas.width = canvas.height = 128
@@ -103,17 +103,17 @@ function option(label, value) {
 }
 
 function titleOf(role) {
-    return ROLES[role]?.name ?? '未知身份'
+    return ROLES[role]?.name ?? 'Unknown role'
 }
 
 function seatLabel(seats, id) {
     const player = seats.find(seat => seat.id === id)
-    if (!player) return id == null ? '弃权' : id + ' 号'
-    return player.id + ' 号 ' + player.name
+    if (!player) return id == null ? 'abstain' : '#' + id
+    return '#' + player.id + ' ' + player.name
 }
 
 function actionTitle(view) {
-    if (view.legal?.kind === 'speak' && view.phase === 'day_pk') return '轮到你做 PK 自辩发言'
+    if (view.legal?.kind === 'speak' && view.phase === 'day_pk') return 'Your run-off defence'
     return ACTION_NAMES[view.legal?.kind]
 }
 
@@ -129,24 +129,24 @@ function timelineEntry(event, seats, privately, drawPortrait) {
         drawPortrait(portrait, speaker)
         byline.append(portrait)
     }
-    byline.append(element('strong', speaker ? seatLabel(seats, event.seat) : EVENT_NAMES[event.kind] ?? '牌局记录'))
+    byline.append(element('strong', speaker ? seatLabel(seats, event.seat) : EVENT_NAMES[event.kind] ?? 'Game record'))
     heading.append(byline)
-    const category = NIGHT_EVENTS.has(event.kind) || event.phase === 'night' ? '夜' : '天'
-    const stage = event.pk ? ' · PK 发言' : privately ? ' · 私密' : ''
-    heading.append(element('span', event.day ? '第 ' + event.day + ' ' + category + stage : ''))
+    const category = NIGHT_EVENTS.has(event.kind) || event.phase === 'night' ? 'Night' : 'Day'
+    const stage = event.pk ? ' · run-off' : privately ? ' · private' : ''
+    heading.append(element('span', event.day ? category + ' ' + event.day + stage : ''))
     row.append(heading, element('p', event.text))
     const order = speakingOrderLabel(event)
-    if (order) row.append(element('p', order.replace('\n', '　')))
+    if (order) row.append(element('p', order.replace('\n', ' · ')))
     if (Array.isArray(event.votes) && event.votes.length) {
         const ballots = element('ul', undefined, 'vote-grid')
-        ballots.setAttribute('aria-label', '逐席投票')
+        ballots.setAttribute('aria-label', 'Vote by vote')
         for (const vote of event.votes) {
             const actorPlayer = seats.find(seat => seat.id === vote.actor)
             const targetPlayer = vote.target == null ? null : seats.find(seat => seat.id === vote.target)
-            const actorText = actorPlayer?.name || (vote.actor + ' 号')
-            const targetText = vote.target == null ? '弃权' : (targetPlayer?.name || (vote.target + ' 号'))
+            const actorText = actorPlayer?.name || ('#' + vote.actor)
+            const targetText = vote.target == null ? 'abstain' : (targetPlayer?.name || ('#' + vote.target))
             const item = element('li', actorText + ' → ' + targetText)
-            item.title = seatLabel(seats, vote.actor) + ' 投给 ' + seatLabel(seats, vote.target)
+            item.title = seatLabel(seats, vote.actor) + ' voted for ' + seatLabel(seats, vote.target)
             ballots.append(item)
         }
         row.append(ballots)
@@ -155,9 +155,9 @@ function timelineEntry(event, seats, privately, drawPortrait) {
 }
 
 function resultLabel(winner) {
-    if (winner === 'wolf') return '狼人阵营获胜'
-    if (winner === 'village') return '好人阵营获胜'
-    return '开发模式 · 当前牌局'
+    if (winner === 'wolf') return 'The wolves win'
+    if (winner === 'village') return 'The good side wins'
+    return 'Developer mode · current game'
 }
 
 export function mount(root, handlers) {
@@ -316,7 +316,7 @@ export function mount(root, handlers) {
 
     function drawSeatPortrait(node, seat) {
         const profile = seat.characterId && (portraitById.get(seat.characterId) ?? characterById(seat.characterId))
-        drawPortrait(node, profile || { id: '', icon: Array.from(seat.name)[0] ?? '席' })
+        drawPortrait(node, profile || { id: '', icon: Array.from(seat.name)[0] ?? 'S' })
     }
 
     function allocateSeats(size) {
@@ -365,7 +365,7 @@ export function mount(root, handlers) {
         const size = Number($('board-size').value)
         const role = $('human-role').value
         const choices = Object.entries(BOARDS[size]).filter(([, count]) => count > 0)
-        $('human-role').replaceChildren(option('随机抽取', ''), ...choices.map(([id]) => option(titleOf(id), id)))
+        $('human-role').replaceChildren(option('Random', ''), ...choices.map(([id]) => option(titleOf(id), id)))
         $('human-role').value = choices.some(([id]) => id === role) ? role : ''
         drawPortrait($('human-avatar-preview'), HUMAN_AVATARS[$('human-avatar').value])
     }
@@ -407,13 +407,13 @@ export function mount(root, handlers) {
         if (!profile) return
         drawPortrait($('friend-avatar'), profile)
         const { tone, risk, habit, voice } = profile.personality
-        for (const [heading, detail] of [['语气', tone], ['风险偏好', risk], ['观察习惯', habit]]) {
+        for (const [heading, detail] of [['Tone', tone], ['Risk', risk], ['Habit', habit]]) {
             if (detail) $('friend-traits').append(element('dt', heading), element('dd', detail))
         }
-        if (voice) text($('friend-voice'), voice.replaceAll('{target}', '三号'))
+        if (voice) text($('friend-voice'), voice.replaceAll('{target}', '#3'))
         if (artwork) {
             source.href = artwork.source
-            text(source, '头像原图 · ' + artwork.author)
+            text(source, 'Original artwork · ' + artwork.author)
         }
     }
 
@@ -462,12 +462,12 @@ export function mount(root, handlers) {
         $('back-setup').hidden = !(pendingResume || configuringNew)
         $('saved-controls').hidden = $('resume').hidden && $('clear').hidden && $('back-setup').hidden
         $('replace-notice').hidden = !displayed.hasSave || pendingResume
-        text($('back-setup'), configuringNew ? '返回当前牌局' : '返回新开局')
-        text($('setup-title'), pendingResume ? '恢复模型连接' : '选定你的牌局')
-        text($('start'), pendingResume ? '连接并继续' : spectate ? '开启全 AI 观战' : '入席开局')
+        text($('back-setup'), configuringNew ? 'Back to the current game' : 'Back to new game')
+        text($('setup-title'), pendingResume ? 'Reconnect the model' : 'Set up your game')
+        text($('start'), pendingResume ? 'Connect and continue' : spectate ? 'Start all-AI spectating' : 'Take my seat')
         if (model) {
             try { text($('destination'), completionEndpoint($('base-url').value.trim())) }
-            catch { text($('destination'), '请输入完整的兼容 API 地址。') }
+            catch { text($('destination'), 'Enter the full compatible API URL.') }
         } else text($('destination'), '')
     }
 
@@ -537,7 +537,7 @@ export function mount(root, handlers) {
         const cue = displayed.playbackCue
         const playing = Boolean(displayed.playing)
         const speaker = playing ? (cue?.kind === 'speech' ? cue.seat : undefined) : view?.speaker
-        const speakerStatus = playing ? '正在发言' : '当前发言席'
+        const speakerStatus = playing ? 'Speaking' : 'Current speaker'
         const available = availableTargets(view?.legal)
         const disabled = actionDisabled()
         const showThinking = view ? canSeeThinkingActors(view, displayed) : false
@@ -556,7 +556,7 @@ export function mount(root, handlers) {
                 : []
         )
 
-        // 当前轮发言顺序徽章（白天讨论或 PK）
+        // Speaking-order badge for the current round (day talk or run-off)
         const roundMarker = view && (view.phase === 'day_discussion' || view.phase === 'day_pk')
             ? view.events.findLast(e => e.day === view.day && e.kind === 'phase' && e.phase === view.phase)
             : null
@@ -569,7 +569,7 @@ export function mount(root, handlers) {
             }
         }
 
-        // 唱票或最近一轮票向
+        // Vote count, or the latest round of votes
         const ballotSource = (playing && cue?.subkind === 'ballots')
             ? { votes: cue.ballots, tallies: cue.tallies }
             : (() => {
@@ -595,25 +595,25 @@ export function mount(root, handlers) {
             const isSpeaking = speaker === seat.id
             const justFallen = activeCasualties.has(seat.id)
             const votedFor = voteMap?.has(seat.id) ? voteMap.get(seat.id) : undefined
-            const voteTag = votedFor !== undefined ? (votedFor === null ? '弃权' : '投' + votedFor + '号') : ''
+            const voteTag = votedFor !== undefined ? (votedFor === null ? 'abstain' : '→ #' + votedFor) : ''
 
             let statusText = ''
-            if (justFallen) statusText = '刚出局'
-            else if (!seat.alive) statusText = '已出局'
-            else if (isSpeaking) statusText = cue?.badge || '发言中'
-            else if (isThinking) statusText = '思考中…'
+            if (justFallen) statusText = 'Just out'
+            else if (!seat.alive) statusText = 'Out'
+            else if (isSpeaking) statusText = cue?.badge || 'Speaking'
+            else if (isThinking) statusText = 'Thinking…'
             else if (voteTag) statusText = voteTag
 
             const labels = [
-                isSelf ? '你' : '',
+                isSelf ? 'You' : '',
                 effectiveRole ? titleOf(effectiveRole) : '',
                 statusText,
             ].filter(Boolean)
             text(name, seat.name)
-            text(note, labels.join(' · ') || (view ? '在席' : '候场'))
+            text(note, labels.join(' · ') || (view ? 'Seated' : 'Waiting'))
             drawSeatPortrait(portrait, seat)
 
-            // 左上发言顺位章
+            // Top-left: speaking-order badge
             const orderIdx = roundOrder ? roundOrder.indexOf(seat.id) : -1
             if (orderIdx !== -1 && seat.alive) {
                 orderBadge.hidden = false
@@ -628,21 +628,21 @@ export function mount(root, handlers) {
                 delete orderBadge.dataset.done
             }
 
-            // 右上动态状态章 / 得票章 / 猜测标记章
+            // Top-right: status / vote-count / guess-mark badge
             const tallyCount = liveTallies?.[seat.id] ?? 0
             const userMark = canMark ? marks[seat.id] : ''
             if (justFallen) {
                 mark.hidden = false
                 mark.dataset.mark = 'fallen'
-                text(mark, '✕ 出局')
+                text(mark, '✕ Out')
             } else if (tallyCount > 0) {
                 mark.hidden = false
                 mark.dataset.mark = 'tally'
-                text(mark, tallyCount + ' 票')
+                text(mark, tallyCount + ' votes')
             } else if (isSpeaking) {
                 mark.hidden = false
                 mark.dataset.mark = 'speaking'
-                text(mark, cue?.badge || '发言中')
+                text(mark, cue?.badge || 'Speaking')
             } else if (userMark && MARK_LABELS[userMark]) {
                 mark.hidden = false
                 mark.dataset.mark = userMark
@@ -655,11 +655,11 @@ export function mount(root, handlers) {
 
             item.dataset.speaking = isSpeaking
             button.setAttribute('aria-label', [
-                seat.id + ' 号 ' + seat.name,
+                '#' + seat.id + ' ' + seat.name,
                 ...labels,
-                userMark ? '已标记' + MARK_LABELS[userMark] : '',
+                userMark ? 'marked ' + MARK_LABELS[userMark] : '',
                 isSpeaking ? speakerStatus : '',
-            ].filter(Boolean).join('，'))
+            ].filter(Boolean).join(', '))
             button.disabled = !(target || (canMark && available.length === 0))
             button.dataset.target = target
             button.dataset.markable = canMark
@@ -685,18 +685,18 @@ export function mount(root, handlers) {
         if ($('mark-hint')) {
             const choosing = availableTargets(view.legal).length > 0 && !actionDisabled()
             text($('mark-hint'), choosing
-                ? '左键选行动目标；右键座位可标记猜测（好? / 狼! / 神? / 铁好）。'
-                : '点击任意座位可循环标记身份猜测（好? / 狼! / 神? / 铁好）。')
+                ? 'Left-click to choose an action target; right-click a seat to mark a guess (good? / wolf! / power? / trusted).'
+                : 'Click any seat to cycle through role guesses (good? / wolf! / power? / trusted).')
         }
 
         if (model.spectator) {
             drawPortrait($('role-avatar'), SPECTATOR_HOST)
-            text($('role-capture'), '全 AI 观战席')
-            text($('role-name'), model.omniscient ? '全知底牌视角' : '迷雾推理视角')
-            text($('role-state'), view.winner ? '已终局' : '观战中')
+            text($('role-capture'), 'All-AI spectator seat')
+            text($('role-name'), model.omniscient ? 'All-cards view' : 'Mystery view')
+            text($('role-state'), view.winner ? 'Finished' : 'Watching')
             text($('role-desc'), model.omniscient
-                ? '已展示全场真实身份，并同步播放夜间狼队密语、查验与用药暗线。'
-                : '隐藏全部底牌与夜间行动，以公开视角跟随线索推理谁是狼人。')
+                ? 'Every true role is shown, and the wolves’ night whispers, checks and potions play along.'
+                : 'All cards and night actions are hidden: follow the public clues and work out who the wolves are.')
             $('role-tools').hidden = true
             if ($('spectator-controls')) {
                 $('spectator-controls').hidden = Boolean(view.winner)
@@ -707,19 +707,19 @@ export function mount(root, handlers) {
         }
 
         if ($('spectator-controls')) $('spectator-controls').hidden = true
-        text($('role-capture'), '你的身份底牌')
+        text($('role-capture'), 'Your role card')
         drawSeatPortrait($('role-avatar'), self)
         text($('role-name'), titleOf(self.role))
-        text($('role-state'), self.alive ? '在席' : '已出局')
+        text($('role-state'), self.alive ? 'Seated' : 'Out')
         text($('role-desc'), ROLES[self.role]?.description)
         let tools = ''
         if (self.potions) {
-            tools = '解药 ' + (self.potions.save ? '可用' : '已用') + ' · 毒药 ' + (self.potions.poison ? '可用' : '已用')
+            tools = 'Antidote ' + (self.potions.save ? 'available' : 'used') + ' · Poison ' + (self.potions.poison ? 'available' : 'used')
         } else if (self.teammates?.length) {
-            tools = '你的狼队友 · ' + self.teammates.map(id => seatLabel(view.seats, id)).join('、')
+            tools = 'Your wolf teammates · ' + self.teammates.map(id => seatLabel(view.seats, id)).join(', ')
         } else if (self.role === 'seer') {
             const latest = view.privateEvents.findLast(event => event.kind === 'inspect')
-            if (latest) tools = '最近一次查验 · ' + latest.text
+            if (latest) tools = 'Latest check · ' + latest.text
         }
         $('role-tools').hidden = !tools
         text($('role-tools'), tools)
@@ -731,13 +731,13 @@ export function mount(root, handlers) {
         const available = availableTargets(legal)
         const key = JSON.stringify([legal?.id, available])
         if (target.dataset.options !== key) {
-            target.replaceChildren(option('请选择席位', ''), ...available.map(id => option(seatLabel(view.seats, id), id)))
+            target.replaceChildren(option('Choose a seat', ''), ...available.map(id => option(seatLabel(view.seats, id), id)))
             target.dataset.options = key
         }
         target.value = available.includes(selectedTarget) ? String(selectedTarget) : ''
         target.disabled = actionDisabled()
         $('target-submit').disabled = actionDisabled() || !target.value
-        $('target-submit').textContent = TARGET_CTA[legal?.kind] ?? '确认'
+        $('target-submit').textContent = TARGET_CTA[legal?.kind] ?? 'Confirm'
         $('target-pass').hidden = !legal?.allowPass || legal.kind === 'use_potion'
         $('target-pass').disabled = actionDisabled()
     }
@@ -756,12 +756,12 @@ export function mount(root, handlers) {
         if (!model.busy) return ''
         if (canSeeThinkingActors(view, model)) {
             const names = model.thinking.actors.map(id => seatLabel(view.seats, id))
-            const verb = THINKING_KIND_LABELS[model.thinking.kind] ?? '思考行动'
-            if (names.length === 1) return `正在等待 ${names[0]} ${verb}…`
-            if (names.length > 1) return `正在等待 ${model.thinking.actors.join('、')} 号席位${verb}…`
+            const verb = THINKING_KIND_LABELS[model.thinking.kind] ?? 'decide'
+            if (names.length === 1) return `Waiting for ${names[0]} to ${verb}…`
+            if (names.length > 1) return `Waiting for ${model.thinking.actors.map(id => '#' + id).join(', ')} to ${verb}…`
         }
-        if (view.phase === 'night') return '夜幕低垂，暗中行动正在进行…'
-        return '正在等待桌上席位响应…'
+        if (view.phase === 'night') return 'Night has fallen; secret actions are under way…'
+        return 'Waiting for the seats at the table…'
     }
 
     function showTurn(view, model) {
@@ -789,41 +789,41 @@ export function mount(root, handlers) {
         if ($('out-actions')) {
             $('out-actions').hidden = !humanEliminated
             if (humanEliminated) {
-                text($('peek-roles'), model.developer ? '隐藏底牌剧透' : '开启底牌观战')
-                text($('auto-watch'), model.speed === 'auto' ? '切至极速快进' : '切至剧场自动')
+                text($('peek-roles'), model.developer ? 'Hide the spoilers' : 'Reveal all cards')
+                text($('auto-watch'), model.speed === 'auto' ? 'Switch to fast' : 'Switch to auto')
             }
         }
 
         $('cancel').hidden = !model.busy || model.paused || Boolean(winner)
         $('retry').hidden = !model.paused || model.busy || model.resumeNeedsKey || Boolean(winner)
         $('reconnect').hidden = !model.paused || model.busy || !model.canResume || Boolean(winner)
-        text($('reconnect'), model.resumeNeedsKey ? '重新连接模型' : '从存档恢复')
+        text($('reconnect'), model.resumeNeedsKey ? 'Reconnect the model' : 'Resume from save')
         $('use-local').hidden = !(handlers.useLocal && model.paused && !model.busy && model.mode === 'model' && !winner)
         $('new-game').hidden = model.busy || model.playing || (!winner && !model.paused)
         $('wait-actions').hidden = [...$('wait-actions').children].every(child => child.hidden)
         const wait = model.playing
-            ? '剧场正在上演当前环节…'
-            : model.spectator ? '圆桌博弈进行中' : view.self.alive ? '等待桌上其他席位' : '你已出局 · 旁观余下牌局'
-        text($('turn-title'), winner ? resultLabel(winner) : model.paused ? '牌局已暂停'
-            : legal ? actionTitle(view) ?? '轮到你行动' : wait)
+            ? 'The current scene is playing…'
+            : model.spectator ? 'The game is under way' : view.self.alive ? 'Waiting for the other seats' : 'You are out · watching the rest of the game'
+        text($('turn-title'), winner ? resultLabel(winner) : model.paused ? 'The game is paused'
+            : legal ? actionTitle(view) ?? 'Your turn' : wait)
         let help = legal ? ACTION_HELP[legal.kind] : ''
-        if (legal?.kind === 'speak' && view.phase === 'day_pk') help = '你可以回应首轮的票型，并向等候加投的玩家陈述理由。'
-        if (potion) help = legal.victim ? seatLabel(view.seats, legal.victim) + ' 是今夜狼刀目标。每夜至多可用一瓶药。' : '每夜至多可用一瓶药。'
+        if (legal?.kind === 'speak' && view.phase === 'day_pk') help = 'You can answer the first-round votes and make your case to the players waiting to revote.'
+        if (potion) help = legal.victim ? seatLabel(view.seats, legal.victim) + ' is tonight’s wolf target. You may use at most one potion per night.' : 'You may use at most one potion per night.'
         const liveThinking = !legal && !winner && !model.paused && !model.playing ? thinkingDescription(view, model) : ''
-        if (winner) help = '复盘记录揭晓了所有身份、夜间行动和投票。'
-        else if (model.playing) help = '鼠标悬停上方舞台可暂停自动翻页；点击舞台或按空格键推进下一幕。'
+        if (winner) help = 'The replay reveals every role, night action and vote.'
+        else if (model.playing) help = 'Hover over the stage to pause the auto-advance; click the stage or press Space for the next scene.'
         else if (liveThinking) help = liveThinking
-        else if (!help && view.phase === 'night') help = '天亮后统一公布夜间结果。'
-        else if (!help) help = model.spectator ? '可在顶部调节演出节奏，或随时切换迷雾/全知视角。' : '你可以阅读已公开的发言和投票。'
+        else if (!help && view.phase === 'night') help = 'The night’s results are announced together at dawn.'
+        else if (!help) help = model.spectator ? 'Adjust the pacing at the top, or switch between the mystery and all-cards views at any time.' : 'You can read the public speeches and votes.'
         text($('turn-help'), model.status || help)
         if (speaking) {
             $('speech').maxLength = 2 * (legal.maxLength ?? SPEECH_LIMITS[legal.kind])
             $('speech').placeholder = legal.kind === 'wolf_chat'
-                ? '你会给狼队怎样的建议？（Ctrl/Cmd + Enter 发送）'
-                : '你想让这一桌听到什么？（Ctrl/Cmd + Enter 发言）'
+                ? 'What do you suggest to the pack? (Ctrl/Cmd + Enter to send)'
+                : 'What do you want the table to hear? (Ctrl/Cmd + Enter to speak)'
             $('speech').disabled = actionDisabled()
-            text($('speak'), legal.kind === 'last_words' ? '留下遗言' : legal.kind === 'wolf_chat' ? '告诉狼队'
-                : view.phase === 'day_pk' ? '提交 PK 发言' : '公开发言')
+            text($('speak'), legal.kind === 'last_words' ? 'Leave last words' : legal.kind === 'wolf_chat' ? 'Tell the wolves'
+                : view.phase === 'day_pk' ? 'Submit run-off speech' : 'Speak in public')
             $('skip-speech').hidden = !legal.allowPass
             $('skip-speech').disabled = actionDisabled()
             updateSpeech()
@@ -841,7 +841,7 @@ export function mount(root, handlers) {
         const canReview = Boolean(model.recap && (view.winner || model.developer))
         const hasPrivate = Boolean(view.privateEvents?.length || view.legal?.kind === 'wolf_chat')
         $('feed-private').hidden = !hasPrivate
-        const privateTitle = model.spectator ? '夜间暗线' : '我的私密记录'
+        const privateTitle = model.spectator ? 'Night secret' : 'My private record'
         text($('feed-private'), privateTitle + (view.privateEvents.length ? ' · ' + view.privateEvents.length : ''))
         $('feed-recap').hidden = !canReview
         if (view.legal?.kind === 'wolf_chat' && lastWolfAction !== view.legal.id) {
@@ -854,8 +854,8 @@ export function mount(root, handlers) {
             tab.setAttribute('aria-pressed', String(tab.dataset.feed === activeFeed))
         }
 
-        const modePrefix = model.spectator ? '全 AI 观战 · ' : ''
-        text($('mode-label'), modePrefix + (model.mode === 'model' ? '模型对局' : '规则机器人'))
+        const modePrefix = model.spectator ? 'All-AI spectator · ' : ''
+        text($('mode-label'), modePrefix + (model.mode === 'model' ? 'Model game' : 'Rule-based bots'))
         const feed = $('feed')
         const recap = activeFeed === 'recap'
         const events = recap ? model.recap.events.filter(event => event.kind !== 'speak') : activeFeed === 'private' ? view.privateEvents : view.events
@@ -870,7 +870,7 @@ export function mount(root, handlers) {
             if (recap) {
                 content.append(element('h3', resultLabel(model.recap.winner), 'recap-summary'))
                 const seats = element('ul', undefined, 'recap-seats')
-                seats.setAttribute('aria-label', '全部身份')
+                seats.setAttribute('aria-label', 'All roles')
                 for (const seat of model.recap.seats) seats.append(element('li', seatLabel(model.recap.seats, seat.id) + ' · ' + titleOf(seat.role)))
                 content.append(seats)
             }
@@ -878,7 +878,7 @@ export function mount(root, handlers) {
                 for (const event of events) content.append(timelineEntry(event, view.seats,
                     activeFeed === 'private' || (recap && !event.public), drawSeatPortrait))
             } else {
-                content.append(element('p', activeFeed === 'private' ? '私密或暗线消息将在这里出现。' : '公开发言与投票结果将在这里出现。', 'feed-empty'))
+                content.append(element('p', activeFeed === 'private' ? 'Private and secret messages will appear here.' : 'Public speeches and vote results will appear here.', 'feed-empty'))
             }
             feed.replaceChildren(content)
             feed.scrollTop = changedTab && recap ? 0 : (changedTab || followLatest ? feed.scrollHeight : currentScroll)
@@ -893,17 +893,17 @@ export function mount(root, handlers) {
         if (usage) {
             const count = usage.calls ?? 0
             const tokens = [
-                ['输入', usage.inputTokens, usage.reportedInputCalls],
-                ['输出', usage.outputTokens, usage.reportedOutputCalls],
-                ['合计', usage.totalTokens, usage.reportedTotalCalls],
+                ['Input', usage.inputTokens, usage.reportedInputCalls],
+                ['Output', usage.outputTokens, usage.reportedOutputCalls],
+                ['Total', usage.totalTokens, usage.reportedTotalCalls],
             ].filter(([, value, reports]) => reports || (reports == null && value > 0))
               .map(([name, value]) => name + ' ' + value.toLocaleString() + ' tokens')
             const tokenSummary = tokens.length ? ' · ' + tokens.join(' · ') : ''
             const coverage = usage.reportedCalls && usage.reportedCalls !== count
-                ? '（' + usage.reportedCalls + ' 次有用量返回）'
-                : count && !usage.reportedCalls ? ' · 服务未返回 token 用量' : ''
-            const fallbacks = usage.fallbacks ? ' · 兜底 ' + usage.fallbacks + ' 次' : ''
-            text($('stats'), '模型调用 ' + count + ' 次' + tokenSummary + coverage + fallbacks)
+                ? ' (' + usage.reportedCalls + ' with usage reported)'
+                : count && !usage.reportedCalls ? ' · the service returned no token usage' : ''
+            const fallbacks = usage.fallbacks ? ' · fallbacks: ' + usage.fallbacks + '' : ''
+            text($('stats'), 'Model calls: ' + count + '' + tokenSummary + coverage + fallbacks)
         }
         const observations = showStats ? model.observations : null
         const observationsKey = JSON.stringify(observations)
@@ -912,8 +912,8 @@ export function mount(root, handlers) {
             $('observations').replaceChildren()
             for (const [id, record] of Object.entries(observations ?? {})) {
                 const info = element('details')
-                const notePreview = record.privateNote ? `（笔记：${record.privateNote}）` : ''
-                info.append(element('summary', seatLabel(view.seats, Number(id)) + ' · 模型记忆与观察' + notePreview))
+                const notePreview = record.privateNote ? ` (note: ${record.privateNote})` : ''
+                info.append(element('summary', seatLabel(view.seats, Number(id)) + ' · model memory and observations' + notePreview))
                 info.addEventListener('toggle', () => {
                     const existing = info.querySelector('pre')
                     if (info.open && !existing) info.append(element('pre', JSON.stringify(record, null, 2)))
@@ -932,8 +932,8 @@ export function mount(root, handlers) {
         $('playback').dataset.kind = playing ? cue?.kind ?? '' : view.winner ? 'result'
             : view.phase === 'night' ? 'night' : view.speaker ? 'speech' : ''
         $('playback-actions').hidden = !playing
-        text($('advance-playback'), model.nextLabel || '下一幕')
-        text($('playback-count'), pending > 1 ? `余 ${pending - 1} 幕` : '')
+        text($('advance-playback'), model.nextLabel || 'Next')
+        text($('playback-count'), pending > 1 ? `${pending - 1} more` : '')
 
         const pill = $('playback-pill')
         if (pill) {
@@ -941,24 +941,24 @@ export function mount(root, handlers) {
                 pill.hidden = false
                 if (cue.kind === 'speech') {
                     pill.dataset.tone = 'speech'
-                    text(pill, cue.badge || '发言')
+                    text(pill, cue.badge || 'Speak')
                 } else if (cue.kind === 'night') {
                     pill.dataset.tone = 'night'
-                    text(pill, '入夜仪式')
+                    text(pill, 'Nightfall')
                 } else if (cue.kind === 'dawn') {
                     pill.dataset.tone = cue.peaceful ? 'peace' : 'blood'
-                    text(pill, cue.peaceful ? '平安夜' : '破晓死讯')
+                    text(pill, cue.peaceful ? 'Peaceful night' : 'Dawn deaths')
                 } else if (cue.kind === 'resolution') {
                     pill.dataset.tone = cue.spared ? 'peace' : 'blood'
-                    text(pill, cue.isShot ? '猎枪发动' : '投票裁决')
+                    text(pill, cue.isShot ? 'The hunter fires' : 'The vote decides')
                 } else {
                     pill.dataset.tone = 'speech'
-                    text(pill, cue.kind === 'result' ? '终局揭幕' : '阶段播报')
+                    text(pill, cue.kind === 'result' ? 'Final reveal' : 'Phase')
                 }
             } else if (view.legal) {
                 pill.hidden = false
                 pill.dataset.tone = 'speech'
-                text(pill, '你的回合')
+                text(pill, 'Your turn')
             } else {
                 pill.hidden = true
             }
@@ -969,12 +969,12 @@ export function mount(root, handlers) {
         $('playback-avatar').hidden = !speaker
         if (speaker) drawSeatPortrait($('playback-avatar'), speaker)
         const stage = PHASE_NAMES[view.phase]
-        const currentSpeaker = speaker && '轮到 ' + seatLabel(view.seats, speaker.id) + (view.phase === 'last_words'
-            ? ' 留遗言' : view.phase === 'day_pk' ? ' 做 PK 发言' : view.phase === 'night' ? ' 狼队密谈' : ' 发言')
+        const currentSpeaker = speaker && 'Now speaking: ' + seatLabel(view.seats, speaker.id) + (view.phase === 'last_words'
+            ? ' · last words' : view.phase === 'day_pk' ? ' · run-off speech' : view.phase === 'night' ? ' · wolf talk' : ' · speaking')
         const thinkingText = !playing && !view.winner && !model.paused ? thinkingDescription(view, model) : ''
         const title = playing ? cue?.title || stage : view.winner ? resultLabel(view.winner)
             : actionTitle(view) || thinkingText || currentSpeaker || stage
-        text($('playback-title'), title || '等待桌上行动')
+        text($('playback-title'), title || 'Waiting for the table')
 
         const order = playing ? '' : speakingOrderLabel(view.events.findLast(event => event.day === view.day && event.phase === view.phase))
         let detail = cue?.detail || ''
@@ -982,7 +982,7 @@ export function mount(root, handlers) {
             const stageCue = (cue.kind === 'dawn' && view.phase === 'day_discussion')
                 || (cue.kind === 'night' && view.phase === 'night') || (cue.kind === 'result' && view.winner)
             if (!stageCue) {
-                const history = detail && '上一幕 · ' + cue.title + '\n' + detail
+                const history = detail && 'Previous: ' + cue.title + '\n' + detail
                 detail = [order, history].filter(Boolean).join('\n\n')
             }
         } else if (!playing) detail = order
@@ -1020,17 +1020,17 @@ export function mount(root, handlers) {
         if ($('sound-toggle')) {
             const soundOn = model.soundEnabled !== false
             $('sound-toggle').setAttribute('aria-pressed', String(soundOn))
-            text($('sound-toggle'), soundOn ? '音效 · 开' : '音效 · 关')
+            text($('sound-toggle'), soundOn ? 'Sound · on' : 'Sound · off')
         }
         $('playback').hidden = !active
         const size = active ? view.seats.length : Number($('board-size').value)
-        text($('lineup'), size + ' 人局 · ' + lineup(size))
-        text($('rules-title'), size + ' 人局规则')
+        text($('lineup'), size + '-player game · ' + lineup(size))
+        text($('rules-title'), size + '-player rules')
         const spectate = active ? Boolean(model.spectator) : isSpectateSelected()
         const avatarId = active ? view.self.characterId : $('human-avatar').value
         text($('invitation'), spectate
-            ? '整桌皆为 AI 角色，你可以随时切换迷雾推理或全知底牌视角观战。'
-            : avatarId === 'lumine' ? '荧邀请朋友来玩狼人杀。开局后，每个人只看得到自己知道的牌。' : '你邀请朋友来玩狼人杀。开局后，每个人只看得到自己知道的牌。')
+            ? 'Every seat is an AI character. Switch between the mystery and all-cards views at any time while you watch.'
+            : avatarId === 'lumine' ? 'Lumine has invited friends to play Werewolf. Once the game starts, each player sees only the cards they are entitled to know.' : 'You have invited friends to play Werewolf. Once the game starts, each player sees only the cards they are entitled to know.')
         if (active) {
             if (!previousView) {
                 if (!$('remember-session-key')?.checked) $('key').value = ''
@@ -1043,9 +1043,9 @@ export function mount(root, handlers) {
             const night = cueIsNight || view.phase === 'night' || (view.phase === 'shoot' && view.legal?.kind === 'shoot'
                 && !view.events.some(event => event.day === view.day && event.phase === 'day_discussion'))
             $('table').dataset.light = night ? 'night' : 'day'
-            const marker = night ? '第 ' + view.day + ' 夜' : PHASE_NAMES[view.phase] ?? '正在结算'
+            const marker = night ? 'Night ' + view.day : PHASE_NAMES[view.phase] ?? 'Resolving'
             text($('phase-label'), marker)
-            text($('phase-count'), (night ? '天黑闭眼 · ' : '第 ' + view.day + ' 天 · ') + view.seats.filter(seat => seat.alive).length + ' 人在席')
+            text($('phase-count'), (night ? 'Night · ' : 'Day ' + view.day + ' · ') + view.seats.filter(seat => seat.alive).length + ' alive')
             showStageCurtain(view, model)
             showRole(view, model)
             showTurn(view, model)
@@ -1069,12 +1069,12 @@ export function mount(root, handlers) {
             }
             $('table').dataset.light = 'lobby'
             $('table').dataset.hasSpeaker = 'false'
-            text($('phase-label'), spectate ? '全 AI 观战' : '等待入席')
-            text($('phase-count'), size + ' 个席位')
+            text($('phase-label'), spectate ? 'All-AI spectator' : 'Waiting to be seated')
+            text($('phase-count'), size + ' seats')
             text($('setup-status'), model.status)
             text($('test-status'), model.testStatus)
             $('test').disabled = Boolean(model.testing)
-            text($('test'), model.testing ? '正在测试连接…' : '测试连接')
+            text($('test'), model.testing ? 'Testing the connection…' : 'Test connection')
             updateSettings()
         }
         showSeats(active ? view : null)
@@ -1130,9 +1130,9 @@ export function mount(root, handlers) {
         event.target.value = ''
         try {
             storePortrait(profile, await decodePortrait(file))
-            text($('avatar-status'), '已在本机更新 ' + profile.name + ' 的头像。')
+            text($('avatar-status'), 'Updated ' + profile.name + '’s portrait on this device.')
         } catch (error) {
-            text($('avatar-status'), error instanceof Error && error.name === 'Error' ? error.message : '图片无法读取或保存。')
+            text($('avatar-status'), error instanceof Error && error.name === 'Error' ? error.message : 'The image cannot be read or saved.')
         }
     })
     $('friend-profile').addEventListener('change', showFriend)
@@ -1254,8 +1254,8 @@ export function mount(root, handlers) {
             case 'friends': openFriends(); break
             case 'restore-avatar': {
                 const profile = portraitById.get($('avatar-character').value)
-                try { storePortrait(profile, null); text($('avatar-status'), '已恢复 ' + profile.name + ' 的默认头像。') }
-                catch { text($('avatar-status'), '浏览器无法清除这个头像。') }
+                try { storePortrait(profile, null); text($('avatar-status'), 'Restored ' + profile.name + '’s default portrait.') }
+                catch { text($('avatar-status'), 'The browser cannot clear this portrait.') }
                 break
             }
             case 'clear':

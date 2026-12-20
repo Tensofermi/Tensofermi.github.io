@@ -9,7 +9,7 @@ function privateWitchVictim(state, actor, victim, sequence) {
     sequence,
     day: state.day,
     kind: 'witch_target',
-    text: '今夜狼刀目标是 ' + victim + ' 号 ' + name + '。',
+    text: 'Tonight the wolves are attacking #' + victim + ' ' + name + '.',
     seat: actor,
     target: victim,
   }
@@ -38,7 +38,7 @@ function observeEvents(state, seatId) {
  */
 export function observe(state, seatId, action) {
   const player = state.seats[seatId - 1]
-  if (!Number.isInteger(seatId) || !player) throw new Error('未知席位')
+  if (!Number.isInteger(seatId) || !player) throw new Error('Unknown seat')
   const actions = pending(state)
   const current = actions.find(candidate => candidate.actor === seatId)
   const legal = action === undefined ? current : current && action?.id === current.id ? current : undefined
@@ -115,7 +115,7 @@ export function observeSpectator(state, { omniscient = false } = {}) {
   return {
     self: {
       id: 0,
-      name: '观战席',
+      name: 'Spectator seat',
       role: 'spectator',
       alive: true,
       spectator: true,

@@ -3,7 +3,7 @@ import { observe } from './visibility.mjs';
 import { buildRequest, localDecision, parseDecision, updateMemory } from './ai.mjs';
 
 export const DEFAULT_LIMITS = Object.freeze({
-  calls: 160, concurrency: 3, maxInputChars: 11500, maxOutputTokens: 560, repairAttempts: 1,
+  calls: 160, concurrency: 3, maxInputChars: 24000, maxOutputTokens: 560, repairAttempts: 1,
 });
 
 export const createMemory = () => ({ bySeat: {} });
@@ -73,7 +73,7 @@ export async function runAI({
       if (!currentAction(action)) return null;
       if (usage.calls >= options.calls) {
         if (stopOnError) {
-          const budgetErr = new Error('已达到单局模型调用上限（' + options.calls + ' 次）。可继续重试或切换为规则机器人。');
+          const budgetErr = new Error('This game has reached its model-call limit (' + options.calls + ' calls). You can keep retrying or switch to the rule-based bots.');
           budgetErr.code = 'budget';
           throw budgetErr;
         }
@@ -133,7 +133,7 @@ export async function runAI({
         const { action, view } = batch[index];
         if (!reply || !currentAction(action)) continue;
         const { decision, meta } = reply;
-        if (!validate(getState(), action, decision.payload)) throw new Error('当前行动无法结算。');
+        if (!validate(getState(), action, decision.payload)) throw new Error('The current action cannot be resolved.');
         const previous = memory.bySeat[action.actor];
         memory.bySeat[action.actor] = {
           ...updateMemory(view, decision, previous), observation: previous?.observation, lastMode: meta.mode,

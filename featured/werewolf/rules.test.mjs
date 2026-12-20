@@ -23,7 +23,7 @@ function resolvePhase(state, decide) {
 }
 
 function finishNight(state, target) {
-  state = resolvePhase(state, () => ({ text: '夜间商议' }))
+  state = resolvePhase(state, () => ({ text: 'Night council' }))
   state = resolvePhase(state, () => ({ target }))
   if (state.phase.kind === 'seer') state = resolvePhase(state, action => ({ target: action.targets[0] }))
   return state
@@ -66,7 +66,7 @@ test('wolves, seer, and witch each receive distinct scoped facts', () => {
   const seer = roleSeat(state, 'seer')
   const witch = roleSeat(state, 'witch')
   const viewer = 1
-  state = resolvePhase(state, () => ({ text: '绝密狼队消息' }))
+  state = resolvePhase(state, () => ({ text: 'Top-secret wolf message' }))
   assert.equal(observe(state, wolf).self.teammates.length, 2)
   assert.equal(observe(state, wolf).seats.filter(player => player.role === 'wolf').length, 3)
   assert.equal(observe(state, wolf).privateEvents.filter(event => event.kind === 'wolf_chat').length, 3)
@@ -85,7 +85,7 @@ test('wolves, seer, and witch each receive distinct scoped facts', () => {
   assert.equal(observe(state, witch).legal.victim, viewer)
   assert.equal(observe(state, witch).privateEvents.at(-1).target, viewer)
   assert.equal(observe(state, viewer).privateEvents.length, 0)
-  assert.doesNotMatch(JSON.stringify(observe(state, viewer)), /绝密狼队消息|狼队选中|狼刀目标/)
+  assert.doesNotMatch(JSON.stringify(observe(state, viewer)), /Top-secret wolf message|The wolves chose|the wolves’ target|wolves are attacking/)
   state = resolvePhase(state, () => ({ potion: 'pass' }))
   assert.equal(observe(state, witch).privateEvents.some(event => event.kind === 'witch_target'), false)
   assert.equal(observe(state, viewer).self.alive, false)
@@ -172,7 +172,7 @@ test('exiled hunter gives a last word before shooting, and shot victims have no 
   assert.equal(observe(state, 1).legal.kind, 'last_words')
   assert.equal(observe(state, wolf).speaker, 1)
   assert.equal(observe(state, 1).self.alive, false)
-  state = submit(state, pending(state)[0], { text: '请记得我的表态。' })
+  state = submit(state, pending(state)[0], { text: 'Remember where I stood.' })
   assert.equal(observe(state, 1).legal.kind, 'shoot')
   assert.equal(observe(state, wolf).legal, null)
   assert.equal(observe(state, wolf).speaker, undefined)
@@ -223,10 +223,10 @@ test('candidates speak in table order, then independent eligible seats cast thei
   assert.deepEqual(duel.order, expected)
   assert.equal(observe(state, 1).speaker, expected[0])
   assert.equal(pending(state)[0].kind, 'speak')
-  state = submit(state, pending(state)[0], { text: '首位对决玩家发言。' })
+  state = submit(state, pending(state)[0], { text: 'The first run-off candidate speaks.' })
   assert.deepEqual(restoreState(JSON.parse(JSON.stringify(state))), state)
   assert.equal(observe(state, 1).speaker, expected[1])
-  state = submit(state, pending(state)[0], { text: '第二位对决玩家发言。' })
+  state = submit(state, pending(state)[0], { text: 'The second run-off candidate speaks.' })
   assert.equal(state.phase.kind, 'day_revote')
   assert.equal(observe(state, 1).speaker, undefined)
   assert.deepEqual(observe(state, left).events.filter(event => event.pk).map(event => event.seat), expected)
@@ -251,7 +251,7 @@ test('a complete tie gives everyone a duel speech and skips the empty revote', (
   state = resolvePhase(state, action => ({ target: voters[(voters.indexOf(action.actor) + 1) % voters.length] }))
   assert.equal(state.phase.kind, 'day_pk')
   assert.equal(state.dayVote.candidates.length, voters.length)
-  state = resolvePhase(state, action => ({ text: '轮到 ' + action.actor + ' 号。' }))
+  state = resolvePhase(state, action => ({ text: 'Now speaking: ' + action.actor + '.' }))
   assert.equal(state.phase.kind, 'wolf_chat')
   assert.equal(state.day, 2)
   assert.deepEqual(observe(state, 1).events.filter(event => event.revote).at(-1).votes, [])
@@ -322,20 +322,20 @@ test('public evidence IDs reveal no differences in a hidden action history', () 
 
 test('version 1 action journal replays with original cast and speaking order', () => {
   const journal = [
-    [':1/3/wolf_chat', { text: '席位3' }],
-    [':1/4/wolf_chat', { text: '席位4' }],
-    [':1/7/wolf_chat', { text: '席位7' }],
+    [':1/3/wolf_chat', { text: 'Seat 3' }],
+    [':1/4/wolf_chat', { text: 'Seat 4' }],
+    [':1/7/wolf_chat', { text: 'Seat 7' }],
     [':2/3/wolf_kill', { target: 1 }],
     [':2/4/wolf_kill', { target: 1 }],
     [':2/7/wolf_kill', { target: 1 }],
     [':3/2/inspect', { target: 1 }],
     [':4/5/use_potion', { potion: 'pass' }],
-    [':5/2/speak', { text: '席位2' }],
-    [':5/3/speak', { text: '席位3' }],
+    [':5/2/speak', { text: 'Seat 2' }],
+    [':5/3/speak', { text: 'Seat 3' }],
   ].map(([suffix, payload]) => ({ id: legacyId + suffix, payload }))
   const state = legacyState(7103, journal)
   assert.equal(state.version, 1)
-  assert.deepEqual(state.seats.map(player => player.name), ['你', '阿岚', '青禾', '松声', '小满', '夜舟', '栗子', '北辰', '白露'])
+  assert.deepEqual(state.seats.map(player => player.name), ['You', 'Lan', 'Qinghe', 'Songsheng', 'Xiaoman', 'Yezhou', 'Lizi', 'Beichen', 'Bailu'])
   assert.deepEqual(state.seats.map(player => player.role), ['villager', 'seer', 'wolf', 'wolf', 'witch', 'villager', 'wolf', 'villager', 'hunter'])
   assert.equal(pending(state)[0].actor, 4)
   assert.equal(observe(state, 1).self.characterId, undefined)
@@ -344,16 +344,16 @@ test('version 1 action journal replays with original cast and speaking order', (
 
 test('version 2 action journal replays the original fully shuffled speaking order', () => {
   const journal = [
-    [':1/7/wolf_chat', { text: '席位7' }],
-    [':1/3/wolf_chat', { text: '席位3' }],
-    [':1/4/wolf_chat', { text: '席位4' }],
+    [':1/7/wolf_chat', { text: 'Seat 7' }],
+    [':1/3/wolf_chat', { text: 'Seat 3' }],
+    [':1/4/wolf_chat', { text: 'Seat 4' }],
     [':2/3/wolf_kill', { target: 1 }],
     [':2/4/wolf_kill', { target: 1 }],
     [':2/7/wolf_kill', { target: 1 }],
     [':3/2/inspect', { target: 1 }],
     [':4/5/use_potion', { potion: 'pass' }],
-    [':5/2/speak', { text: '席位2' }],
-    [':5/4/speak', { text: '席位4' }],
+    [':5/2/speak', { text: 'Seat 2' }],
+    [':5/4/speak', { text: 'Seat 4' }],
   ].map(([suffix, payload]) => ({ id: legacyId + suffix, payload }))
   let state = restoreState({ version: 2, gameId: legacyId, seed: 7103, humanRole: 'villager', size: 9, avatar: 'lumine', journal })
   const originalOrder = [2, 4, 3, 6, 9, 5, 8, 7]
@@ -386,7 +386,7 @@ test('seeded speaking orders resume and reveal only the permitted speaker', () =
   const initial = pending(state)[0]
   assert.equal(observe(state, 1).speaker, undefined)
   assert.equal(observe(state, initial.actor).speaker, initial.actor)
-  state = submit(state, initial, { text: '确认商议' })
+  state = submit(state, initial, { text: 'Confirm the plan' })
   assert.deepEqual(restoreState(JSON.parse(JSON.stringify(state))), state)
   assert.deepEqual(state.phase.actors, fixed('villager').phase.actors)
   const victim = roleSeat(state, 'villager')
@@ -399,7 +399,7 @@ test('seeded speaking orders resume and reveal only the permitted speaker', () =
   assert.equal(observe(state, 1).speaker, firstDay.order[0])
   assert.ok(!firstDay.order.includes(victim))
   const speech = pending(state)[0]
-  state = submit(state, speech, { text: '第一个发言。' })
+  state = submit(state, speech, { text: 'Speaking first.' })
   assert.deepEqual(restoreState(JSON.parse(JSON.stringify(state))), state)
   assert.equal(observe(state, 1).speaker, firstDay.order[1])
 })
@@ -459,13 +459,13 @@ test('all-AI spectator mode deals full cast, replays deterministically, and scop
 
     for (let step = 0; step < 300 && !state.winner; step++) {
       const [action] = pending(state)
-      const payload = action.maxLength ? { text: '发言' + step }
+      const payload = action.maxLength ? { text: 'Speak' + step }
         : action.kind === 'use_potion' ? { potion: 'pass' }
           : { target: action.targets[0] ?? null }
       state = submit(state, action, payload)
     }
     assert.ok(state.winner)
-    assert.ok(!JSON.stringify(state.events).includes('1 号（你）'))
+    assert.ok(!JSON.stringify(state.events).includes('#1 (you)'))
     assert.deepEqual(restoreState(JSON.parse(JSON.stringify(state))), state)
     const endOmniscient = observeSpectator(state, { omniscient: true })
     assert.ok(endOmniscient.privateEvents.some(e => e.kind === 'wolf_chat'))

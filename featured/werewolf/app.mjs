@@ -244,7 +244,7 @@ function refreshSave() {
     saveError = '';
   } catch {
     saved = null;
-    saveError = '无法读取本地存档。可以清除它或开新局。';
+    saveError = 'The local save cannot be read. You can clear it or start a new game.';
   }
 }
 
@@ -257,13 +257,13 @@ function persist() {
     saveExists = true;
     saveError = '';
   } catch (error) {
-    if (error instanceof Error && error.message.startsWith('存档已在')) {
+    if (error instanceof Error && error.message.startsWith('The save was updated')) {
       displaced = true;
       paused = true;
       request?.abort();
       refreshSave();
-      saveError = '另一个页面已更新存档。恢复存档后可以继续。';
-    } else saveError = '本局仍可游玩。浏览器暂时无法保存存档。';
+      saveError = 'Another tab has updated the save. Resume from the save to continue.';
+    } else saveError = 'You can still play this game, but the browser cannot save it right now.';
   }
 }
 
@@ -342,7 +342,7 @@ function render() {
   const playing = isStagePlaying();
   const visible = playing && playback.view ? { ...playback.view, legal: null } : playback.view;
   const canReview = Boolean(state?.winner && !playing) || developer || Boolean(state?.spectator && omniscient && state?.winner);
-  const feedback = saveError || status || (playing && speed === 'manual' ? '手动逐幕模式：点击舞台或按空格键推进下一幕。' : '');
+  const feedback = saveError || status || (playing && speed === 'manual' ? 'Manual mode: click the stage or press Space for the next scene.' : '');
   const observations = (canReview || (state?.spectator && omniscient)) && memory
     ? Object.fromEntries(Object.entries(memory.bySeat)
       .filter(([, seat]) => seat.observation || seat.note)
@@ -357,8 +357,8 @@ function render() {
 
   const sessionKey = readModelPref().sessionKey;
   const nextLabel = openingHold && !playback.queue.length
-    ? (state?.spectator ? '揭开帷幕' : '知悉身份 · 开始')
-    : (playback.queue[0]?.cue.next ?? '下一幕');
+    ? (state?.spectator ? 'Raise the curtain' : 'Got my role · Start')
+    : (playback.queue[0]?.cue.next ?? 'Next');
   const pendingCount = playback.queue.length + (openingHold ? 1 : 0);
 
   ui.render({
@@ -397,7 +397,7 @@ function render() {
 
 function configure(config) {
   const baseUrl = new URL(config.baseUrl.trim());
-  if (baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash) throw new Error('服务地址请填写不含凭据或查询参数的 URL。');
+  if (baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash) throw new Error('Enter a service URL without credentials or query parameters.');
   const modelName = config.model.trim();
   const key = config.key.trim();
   const adapterInstance = createModelAdapter({
@@ -486,7 +486,7 @@ function resume(config) {
   developer = false;
   lastSoundCueKey = '';
   lastPromptedLegalId = '';
-  status = paused ? '请重新连接模型，或切换到本地机器人继续。' : '';
+  status = paused ? 'Reconnect the model, or switch to the local bots to continue.' : '';
   resetPlayback(saved.presentation);
   render();
   if (!paused) void drive();
@@ -521,7 +521,7 @@ function clear() {
     refreshSave();
     resetPlayback();
   } catch {
-    saveError = '浏览器暂时无法清除本地存档。';
+    saveError = 'The browser cannot clear the local save right now.';
   }
   render();
 }
@@ -532,7 +532,7 @@ function humanAction(payload, expectedActionId) {
   const option = pending(state).find(action => isHumanAction(state, action));
   if (!option || expectedActionId !== option.id) return false;
   if (!validate(state, option, payload)) {
-    status = '这项操作不适用于当前回合。';
+    status = 'This action does not apply to the current turn.';
     render();
     return false;
   }
@@ -550,7 +550,7 @@ function cancel() {
   paused = true;
   request.abort();
   thinking = { actors: [], kind: null };
-  status = '已暂停。可以重试或继续查看发言。';
+  status = 'Paused. You can retry or keep reading the speeches.';
   persist();
   render();
 }
@@ -616,8 +616,8 @@ async function drive() {
   } catch (error) {
     if (request === active && !active.signal.aborted) {
       paused = true;
-      const detail = error instanceof Error && error.message ? error.message : '模型请求未能完成。';
-      status = detail + ' 可点击“继续 / 重试”或切换为规则机器人。';
+      const detail = error instanceof Error && error.message ? error.message : 'The model request did not complete.';
+      status = detail + ' Click “Continue / Retry”, or switch to the rule-based bots.';
     }
   } finally {
     if (request === active) {
@@ -630,22 +630,22 @@ async function drive() {
 }
 
 function configError(error) {
-  if (error instanceof TypeError) return '请检查模型服务地址、模型名和 Key。';
-  return error instanceof Error ? error.message : '无法配置模型连接。';
+  if (error instanceof TypeError) return 'Check the model service URL, the model name and the key.';
+  return error instanceof Error ? error.message : 'Cannot configure the model connection.';
 }
 
 async function testConnection(config) {
   testRequest?.abort();
   const active = new AbortController();
   testRequest = active;
-  testStatus = '正在测试连接…';
+  testStatus = 'Testing the connection…';
   render();
   try {
     const chosen = configure(config).adapter;
     const res = await chosen.test({ signal: active.signal });
     if (testRequest === active) {
-      const tokenNote = res.usage?.totalTokens ? `（消耗 ${res.usage.totalTokens} tokens）` : '';
-      testStatus = `连接测试通过 · ${res.model}${tokenNote}`;
+      const tokenNote = res.usage?.totalTokens ? ` (${res.usage.totalTokens} tokens)` : '';
+      testStatus = `Connection OK · ${res.model}${tokenNote}`;
     }
   } catch (error) {
     if (testRequest === active) testStatus = configError(error);
@@ -666,7 +666,7 @@ window.addEventListener('storage', event => {
     displaced = true;
     paused = true;
     request?.abort();
-    saveError = '另一个页面已更新存档。恢复存档后可以继续。';
+    saveError = 'Another tab has updated the save. Resume from the save to continue.';
   }
   render();
 });

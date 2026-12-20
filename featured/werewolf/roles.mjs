@@ -1,31 +1,31 @@
 export const ROLES = Object.freeze({
   wolf: {
-    name: '狼人',
-    description: '知道其他狼人的身份。每夜与狼队商议，再选择一名好人袭击。',
+    name: 'Wolf',
+    description: 'Knows who the other wolves are. Each night talks it over with the pack, then picks a good player to attack.',
     count: 3,
     alignment: 'wolf',
   },
   villager: {
-    name: '村民',
-    description: '通过发言和投票寻找狼人。',
+    name: 'Villager',
+    description: 'Finds the wolves through speeches and votes.',
     count: 3,
     alignment: 'village',
   },
   seer: {
-    name: '预言家',
-    description: '每夜查验一名其他存活玩家，得知对方是好人还是狼人。',
+    name: 'Seer',
+    description: 'Each night checks one other living player and learns whether they are good or a wolf.',
     count: 1,
     alignment: 'village',
   },
   witch: {
-    name: '女巫',
-    description: '全局各有一瓶解药和毒药。解药救当夜狼刀目标，毒药使一名其他存活玩家出局。',
+    name: 'Witch',
+    description: 'Has one antidote and one poison for the whole game. The antidote saves that night’s wolf victim; the poison eliminates another living player.',
     count: 1,
     alignment: 'village',
   },
   hunter: {
-    name: '猎人',
-    description: '若被狼刀或投票放逐，可以开枪带走一名存活玩家。',
+    name: 'Hunter',
+    description: 'If killed by the wolves or banished by vote, may shoot and take down one living player.',
     count: 1,
     alignment: 'village',
   },
@@ -38,30 +38,30 @@ export const BOARDS = Object.freeze({
 })
 
 export const RULES = [
-  ['开局', '可选 6、9、12 人局。你占一个席位，其他席位由 AI 扮演。身份与人物独立分配。旧存档沿用开局时的规则。'],
-  ['入夜', '狼人随机决定商议顺序，每位活狼发言一次，再同时选刀。票数最多的好人成为目标，平票时取座号最小的一位。随后预言家查验，再由女巫决定是否用药。'],
-  ['用药', '女巫首夜可以用解药自救。每夜至多用一瓶药，各瓶药全局只能用一次。毒药与狼刀命中同一人时，按中毒处理。'],
-  ['天亮', '夜间出局人数和席位在天亮时一起公布。狼刀与毒药先按座号同时登记，之后才结算猎人开枪。中毒的猎人无法开枪。'],
-  ['白天发言', '本桌没有警长。主持人每天抽一个方向，沿圆桌逐席发言，跳过出局席位。昨夜有人出局时，从其中最小号旁的第一位活人开始；平安夜就从一名随机抽中的活人开始。'],
-  ['放逐与平票', '所有存活玩家同时投票，落票后统一公开，不能投自己。首轮最高票并列时，候选人按照当天原顺序各发言一次，再由台下存活玩家给候选人投票。再次平票或没有台下选民时，无人出局。'],
-  ['遗言与开枪', '被放逐者可留一次遗言。若是猎人，遗言后决定是否开枪。夜间出局和枪击出局均没有遗言。'],
-  ['胜负', '死亡和技能连锁处理完再判断胜负。场上没有狼人时好人胜。仍有狼人且人数达到或超过存活好人数时，狼人胜。'],
-  ['身份保密', '出局时展示席位，不公开身份。若猎人开枪，放逐或天亮公告会显示该枪击。终局公开全部身份和夜间行动。'],
+  ['Setup', 'Choose a game of 6, 9 or 12. You take one seat and AI plays the others. Roles and characters are dealt independently. Older saves keep the rules they started with.'],
+  ['Nightfall', 'The wolves speak in a random order, each living wolf once, then vote on a kill together. The good player with the most votes becomes the target; ties go to the lowest seat number. Then the seer checks, and the witch decides whether to use a potion.'],
+  ['Potions', 'On the first night the witch may use the antidote on herself. At most one potion per night, and each potion only once per game. If the poison and the wolves hit the same player, it counts as poisoning.'],
+  ['Dawn', 'The number and seats of the night’s deaths are announced together at dawn. Wolf kills and poisonings are recorded at the same time in seat order, and only then is the hunter’s shot resolved. A poisoned hunter cannot shoot.'],
+  ['Day speeches', 'There is no sheriff. Each day the host draws a direction and the speeches go seat by seat around the table, skipping eliminated seats. If someone died last night, the first speaker is the first living player next to the lowest of those seats; after a peaceful night it is a randomly drawn living player.'],
+  ['Banishment and ties', 'All living players vote at once; the votes are revealed together, and nobody may vote for themselves. If the top votes are tied in the first round, the candidates each speak once in the day’s original order, and the living off-stage players then vote among the candidates. If it ties again, or there are no off-stage voters, nobody is banished.'],
+  ['Last words and the shot', 'A banished player gets one set of last words. A banished hunter then decides whether to shoot. Players who die at night or are shot get no last words.'],
+  ['Winning', 'The winner is decided after deaths and ability chains are resolved. The good side wins when no wolves remain. The wolves win while any remain and their number reaches or exceeds the living good players.'],
+  ['Hidden roles', 'An eliminated player’s seat is shown, but not their role. If the hunter shoots, the banishment or dawn announcement shows the shot. All roles and night actions are revealed at the end.'],
 ]
 
-export const SPEECH_LIMITS = Object.freeze({ speak: 320, wolf_chat: 140, last_words: 240 })
+export const SPEECH_LIMITS = Object.freeze({ speak: 700, wolf_chat: 320, last_words: 520 })
 
 const temperament = [
-  ['直截了当', '较高', '先定疑点，再找反证'],
-  ['温和简洁', '较低', '比较不同人的时间线'],
-  ['条理清楚', '中等', '重视承诺和投票的一致性'],
-  ['带一点反问', '中等', '反复追踪同一处矛盾'],
-  ['谨慎克制', '较低', '保留两种并行解释'],
-  ['快节奏、少铺垫', '较高', '劝票前明确表态'],
-  ['爱举小例子', '中等', '比较对同一件事的不同描述'],
-  ['语气沉稳', '较低', '从投票组合反推关系'],
-  ['说话直接、愿意改口', '较高', '先提假设，再随新证据调整'],
+  ['Straight to the point', 'high', 'Names a suspicion first, then looks for counter-evidence'],
+  ['Gentle and brief', 'low', 'Compares different people’s timelines'],
+  ['Clear and orderly', 'medium', 'Values consistency between promises and votes'],
+  ['Likes a rhetorical question', 'medium', 'Keeps chasing the same contradiction'],
+  ['Careful and restrained', 'low', 'Keeps two explanations open in parallel'],
+  ['Fast, with little preamble', 'high', 'Takes a clear stance before canvassing votes'],
+  ['Loves a small example', 'medium', 'Compares different accounts of the same event'],
+  ['Steady voice', 'low', 'Infers relationships from voting patterns'],
+  ['Direct, and willing to change their mind', 'high', 'States a hypothesis first, then adjusts to new evidence'],
 ]
 
 export const PERSONALITIES = temperament.map(([tone, risk, habit]) => ({ tone, risk, habit }))
-export const SEAT_NAMES = ['你', '阿岚', '青禾', '松声', '小满', '夜舟', '栗子', '北辰', '白露']
+export const SEAT_NAMES = ['You', 'Lan', 'Qinghe', 'Songsheng', 'Xiaoman', 'Yezhou', 'Lizi', 'Beichen', 'Bailu']

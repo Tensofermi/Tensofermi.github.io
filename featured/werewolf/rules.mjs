@@ -43,7 +43,7 @@ function alive(state, filter = () => true) {
 }
 
 function playerName(state, id) {
-  return !state.spectator && id === HUMAN ? '1 号（你）' : id + ' 号 ' + seat(state, id).name
+  return !state.spectator && id === HUMAN ? '#1 (you)' : '#' + id + ' ' + seat(state, id).name
 }
 
 function append(state, visibility, kind, text, fields = {}) {
@@ -120,12 +120,12 @@ export function newGame({
   size = 9, humanRole = null, avatar = 'lumine', spectator = false,
   seed = crypto.getRandomValues(new Uint32Array(1))[0],
 } = {}) {
-  if (!hasBoard(size)) throw new Error('未知人数配置')
-  if (typeof spectator !== 'boolean') throw new Error('观战模式参数无效')
+  if (!hasBoard(size)) throw new Error('Unknown table size')
+  if (typeof spectator !== 'boolean') throw new Error('Invalid spectator-mode setting')
   const role = spectator || humanRole === '' ? null : humanRole
-  if (!hasRole(size, role)) throw new Error('这个人数配置没有所选身份')
-  if (!hasAvatar(avatar)) throw new Error('未知玩家人物')
-  if (!Number.isSafeInteger(seed) || seed < 0 || seed >= 2 ** 32) throw new Error('随机种子须为无符号 32 位整数')
+  if (!hasRole(size, role)) throw new Error('This table size has no such role')
+  if (!hasAvatar(avatar)) throw new Error('Unknown player character')
+  if (!Number.isSafeInteger(seed) || seed < 0 || seed >= 2 ** 32) throw new Error('The random seed must be an unsigned 32-bit integer')
   return makeGame({ version: SAVE_VERSION, gameId: crypto.randomUUID(), seed, humanRole: role, size, avatar, spectator })
 }
 
@@ -142,7 +142,7 @@ function setPhase(state, kind, actors = []) {
 function startNight(state) {
   state.dayVote = { candidates: [], exile: null }
   state.night = { target: null, poison: null, saved: false, deaths: [] }
-  append(state, 'public', 'phase', '第 ' + state.day + ' 夜。', { phase: 'night' })
+  append(state, 'public', 'phase', 'Night ' + state.day + '.', { phase: 'night' })
   const wolves = alive(state, player => player.role === 'wolf')
   const order = state.version === LEGACY_VERSION ? wolves : seededOrder(state, wolves, 0xd1b54a35)
   setPhase(state, 'wolf_chat', order)
@@ -174,16 +174,16 @@ function daySpeakingOrder(state, deaths) {
 
 function startDay(state) {
   const dawnIndex = state.events.length
-  append(state, 'public', 'phase', '第 ' + state.day + ' 天，天亮了。', { phase: 'day_discussion' })
+  append(state, 'public', 'phase', 'Day ' + state.day + ': dawn breaks.', { phase: 'day_discussion' })
   const deaths = state.night.deaths
-  if (!deaths.length) append(state, 'public', 'death', '昨夜无人出局。', { seats: [] })
+  if (!deaths.length) append(state, 'public', 'death', 'No one died last night.', { seats: [] })
   for (const death of deaths) {
     if (death.cause === 'shot') {
-      append(state, 'public', 'shoot', playerName(state, death.from) + ' 开枪带走了 ' + playerName(state, death.id) + '。', {
+      append(state, 'public', 'shoot', playerName(state, death.from) + ' shot ' + playerName(state, death.id) + '.', {
         seat: death.from, target: death.id,
       })
     }
-    append(state, 'public', 'death', playerName(state, death.id) + ' 昨夜出局。', { seat: death.id })
+    append(state, 'public', 'death', playerName(state, death.id) + ' died last night.', { seat: death.id })
   }
   state.night = null
   if (finishIfWon(state)) return
@@ -204,7 +204,7 @@ function finishIfWon(state) {
   const villagers = alive(state).length - wolves
   if (wolves && wolves < villagers) return false
   state.winner = wolves ? 'wolf' : 'village'
-  append(state, 'public', 'result', wolves ? '狼人阵营获胜。' : '好人阵营获胜。', { winner: state.winner })
+  append(state, 'public', 'result', wolves ? 'The wolves win.' : 'The good side wins.', { winner: state.winner })
   setPhase(state, 'over')
   return true
 }
@@ -267,7 +267,7 @@ export function validate(state, action, payload) {
 function recordSpeech(state, action, payload) {
   if (!action.maxLength) return
   const audience = action.kind === 'wolf_chat' ? alive(state, player => player.role === 'wolf') : 'public'
-  const text = payload.text || '略过发言。'
+  const text = payload.text || '(Passed.)'
   append(state, audience, action.kind, text, {
     seat: action.actor,
     ...(state.phase.kind === 'day_pk' ? { pk: true } : {}),
@@ -287,7 +287,7 @@ function canonicalPayload(action, payload) {
 
 export function submit(state, action, payload) {
   const actual = currentAction(state, action)
-  if (!actual || !accepts(actual, payload)) throw new Error('行动已过期、重复或不符合规则')
+  if (!actual || !accepts(actual, payload)) throw new Error('The action is stale, repeated or against the rules')
   const next = structuredClone(state)
   applyAction(next, actual, canonicalPayload(actual, payload))
   return next
@@ -310,7 +310,7 @@ function wolfVote(state) {
   const votes = ballots(state)
   const target = leaders(votes)[0]
   state.night.target = target
-  append(state, [...state.phase.actors], 'wolf_kill', '狼队选中 ' + playerName(state, target) + '。', { target, votes })
+  append(state, [...state.phase.actors], 'wolf_kill', 'The wolves chose ' + playerName(state, target) + '.', { target, votes })
   setPhase(state, 'seer', alive(state, player => player.role === 'seer'))
 }
 
@@ -319,7 +319,7 @@ function checkSeer(state) {
   if (actor) {
     const target = state.phase.responses[actor].target
     const alignment = ROLES[seat(state, target).role].alignment
-    append(state, [actor], 'inspect', '查验 ' + playerName(state, target) + '，对方属于' + (alignment === 'wolf' ? '狼人' : '好人') + '阵营。', {
+    append(state, [actor], 'inspect', 'Checked ' + playerName(state, target) + ': they are on the ' + (alignment === 'wolf' ? 'wolf' : 'good') + ' side.', {
       seat: actor, target, alignment,
     })
   }
@@ -333,20 +333,20 @@ function usePotion(state) {
   if (!actor) return
   const response = state.phase.responses[actor]
   const victim = state.night.target
-  append(state, 'recap', 'witch_target', '女巫得知狼刀目标是 ' + playerName(state, victim) + '。', { seat: actor, target: victim })
+  append(state, 'recap', 'witch_target', 'The witch learns the wolves’ target: ' + playerName(state, victim) + '.', { seat: actor, target: victim })
   if (response.potion === 'save') {
     state.potions.save = false
     state.night.saved = true
-    append(state, [actor], 'use_potion', '解药救了 ' + playerName(state, victim) + '。', { seat: actor, target: victim, potion: 'save' })
+    append(state, [actor], 'use_potion', 'The antidote saved ' + playerName(state, victim) + '.', { seat: actor, target: victim, potion: 'save' })
   }
   if (response.potion === 'poison') {
     state.potions.poison = false
     state.night.poison = response.target
-    append(state, [actor], 'use_potion', '使用毒药，目标是 ' + playerName(state, response.target) + '。', {
+    append(state, [actor], 'use_potion', 'Poison used on ' + playerName(state, response.target) + '.', {
       seat: actor, target: response.target, potion: 'poison',
     })
   }
-  if (response.potion === 'pass') append(state, [actor], 'use_potion', '本夜未用药。', { seat: actor, potion: 'pass' })
+  if (response.potion === 'pass') append(state, [actor], 'use_potion', 'No potion used tonight.', { seat: actor, potion: 'pass' })
 }
 
 function resolveNight(state) {
@@ -358,7 +358,7 @@ function resolveNight(state) {
   for (const [id, cause] of entries) {
     seat(state, id).alive = false
     state.night.deaths.push({ id, cause })
-    append(state, 'recap', 'night_death', playerName(state, id) + (cause === 'poison' ? ' 因中毒出局。' : ' 因狼刀出局。'), { seat: id, cause })
+    append(state, 'recap', 'night_death', playerName(state, id) + (cause === 'poison' ? ' was poisoned.' : ' was killed by the wolves.'), { seat: id, cause })
   }
   const hunter = entries.find(([id, cause]) => cause === 'wolf' && seat(state, id).role === 'hunter')
   if (hunter && !state.hunterUsed) setPhase(state, 'night_hunter', [hunter[0]])
@@ -370,20 +370,20 @@ function resolveShot(state, night) {
   const target = state.phase.responses[actor].target
   state.hunterUsed = true
   if (target === null) {
-    append(state, [actor], 'shoot', '猎人选择不开枪。', { seat: actor, target })
+    append(state, [actor], 'shoot', 'The hunter chose not to shoot.', { seat: actor, target })
     return
   }
   seat(state, target).alive = false
   if (night) state.night.deaths.push({ id: target, cause: 'shot', from: actor })
   else {
-    append(state, 'public', 'shoot', playerName(state, actor) + ' 开枪带走了 ' + playerName(state, target) + '。', { seat: actor, target })
-    append(state, 'public', 'death', playerName(state, target) + ' 被猎人带走。', { seat: target })
+    append(state, 'public', 'shoot', playerName(state, actor) + ' shot ' + playerName(state, target) + '.', { seat: actor, target })
+    append(state, 'public', 'death', playerName(state, target) + ' was shot by the hunter.', { seat: target })
   }
 }
 
 function resolveDayVote(state, revote) {
   const votes = ballots(state)
-  const summary = revote ? votes.length ? '加投结果。' : '没有符合条件的加投者。' : '首轮投票结果。'
+  const summary = revote ? votes.length ? 'Revote result.' : 'No eligible revoters.' : 'First-round votes.'
   append(state, 'public', 'votes', summary, { votes, revote })
   const top = leaders(votes)
   if (top.length > 1 && !revote) {
@@ -392,7 +392,7 @@ function resolveDayVote(state, revote) {
     else {
       const dawn = state.events.findLast(event => event.day === state.day && event.phase === 'day_discussion')
       const order = dawn.order.filter(actor => top.includes(actor))
-      append(state, 'public', 'phase', '平票候选 ' + top.join('、') + ' 号依次进行对决发言。', {
+      append(state, 'public', 'phase', 'Tied candidates ' + top.map(id => '#' + id).join(', ') + ' give run-off speeches in turn.', {
         phase: 'day_pk', candidates: top, order: [...order],
       })
       setPhase(state, 'day_pk', order)
@@ -400,21 +400,21 @@ function resolveDayVote(state, revote) {
     return
   }
   if (top.length !== 1) {
-    append(state, 'public', 'death', '本轮无人被放逐。', { seats: [] })
+    append(state, 'public', 'death', 'No one is banished this round.', { seats: [] })
     finishDay(state)
     return
   }
   const exile = top[0]
   seat(state, exile).alive = false
   state.dayVote.exile = exile
-  append(state, 'public', 'death', playerName(state, exile) + ' 被投票放逐。', { seat: exile })
+  append(state, 'public', 'death', playerName(state, exile) + ' was banished by vote.', { seat: exile })
   setPhase(state, 'last_words', [exile])
 }
 
 function startRevote(state) {
   const candidates = state.dayVote.candidates
   const voters = alive(state, player => state.version !== SAVE_VERSION || !candidates.includes(player.id))
-  append(state, 'public', 'phase', '平票候选 ' + candidates.join('、') + ' 号进入加投。', {
+  append(state, 'public', 'phase', 'Tied candidates ' + candidates.map(id => '#' + id).join(', ') + ' go to the revote.', {
     phase: 'day_revote', candidates,
   })
   setPhase(state, 'day_revote', voters)
@@ -440,7 +440,7 @@ function finishPhase(state) {
       startDay(state)
       return
     case 'day_discussion':
-      append(state, 'public', 'phase', '开始放逐投票。', { phase: 'day_vote' })
+      append(state, 'public', 'phase', 'Banishment vote begins.', { phase: 'day_vote' })
       setPhase(state, 'day_vote', alive(state))
       return
     case 'day_vote':
@@ -463,7 +463,7 @@ function finishPhase(state) {
       finishDay(state)
       return
     default:
-      throw new Error('无法结算该阶段')
+      throw new Error('Cannot resolve this phase')
   }
 }
 
@@ -472,17 +472,17 @@ export function restoreState(raw) {
   if (!raw || ![LEGACY_VERSION, SHUFFLED_VERSION, SAVE_VERSION].includes(raw.version) || typeof raw.gameId !== 'string'
     || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(raw.gameId)
     || !Number.isSafeInteger(raw.seed) || raw.seed < 0 || raw.seed >= 2 ** 32
-    || !Array.isArray(raw.journal)) throw new Error('无法读取这个版本的存档')
+    || !Array.isArray(raw.journal)) throw new Error('Cannot read a save from this version')
   const legacy = raw.version === LEGACY_VERSION
   const size = legacy ? 9 : raw.size
   const avatar = legacy ? 'plain' : raw.avatar
   const spectator = raw.version === SAVE_VERSION && raw.spectator === true
-  if (raw.spectator !== undefined && typeof raw.spectator !== 'boolean') throw new Error('存档观战标记无效')
-  if (!hasBoard(size) || !hasRole(size, raw.humanRole) || !hasAvatar(avatar)) throw new Error('存档的人数、身份或人物无效')
+  if (raw.spectator !== undefined && typeof raw.spectator !== 'boolean') throw new Error('Invalid spectator flag in the save')
+  if (!hasBoard(size) || !hasRole(size, raw.humanRole) || !hasAvatar(avatar)) throw new Error('Invalid table size, roles or characters in the save')
   const state = makeGame({ version: raw.version, gameId: raw.gameId, seed: raw.seed, humanRole: raw.humanRole, size, avatar, spectator })
   for (const record of raw.journal) {
     const action = pending(state).find(candidate => candidate.id === record?.id)
-    if (!action || !accepts(action, record.payload)) throw new Error('存档包含无效行动')
+    if (!action || !accepts(action, record.payload)) throw new Error('The save contains an invalid action')
     applyAction(state, action, canonicalPayload(action, record.payload))
   }
   return state

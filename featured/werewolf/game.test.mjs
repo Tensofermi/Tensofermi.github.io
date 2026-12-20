@@ -69,7 +69,7 @@ test('save excludes connection keys and guards against sequential stale writes',
   assert.equal(readSave(storage).connection.key, undefined);
   assert.doesNotMatch(storage.getItem(SAVE_KEY), /test-secret-marker/);
   assert.equal(writeSave(payload, null, storage), 2);
-  assert.throws(() => writeSave(payload, initial, storage), /另一个页面/);
+  assert.throws(() => writeSave(payload, initial, storage), /another tab/);
   clearSave(storage);
   assert.equal(readSave(storage), null);
 });

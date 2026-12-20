@@ -46,7 +46,7 @@ h1 { font: 650 clamp(34px, 4.6vw, 56px)/1.13 var(--display); letter-spacing: .02
 .lineup { flex: none; padding: 0 0 3px; font-size: 12px; text-align: right; }
 .layout { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 0.96fr); gap: 20px; align-items: start; }
 
-/* 顶部聚光灯剧场台词卡 */
+/* Spotlight stage card at the top */
 .playback {
     position: relative;
     overflow: hidden;
@@ -142,7 +142,7 @@ h1 { font: 650 clamp(34px, 4.6vw, 56px)/1.13 var(--display); letter-spacing: .02
 
 .table-column, .side { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 13px; }
 
-/* 圆桌主舞台与昼夜平滑光影 */
+/* Round-table main stage with smooth day/night lighting */
 .table {
     --rim: #8c7b54;
     --surface: #233c30;
@@ -229,7 +229,7 @@ h1 { font: 650 clamp(34px, 4.6vw, 56px)/1.13 var(--display); letter-spacing: .02
 [data-light=night] .phase-symbol { background: var(--mark); border: none; box-shadow: 0 0 16px #9ec4cf55; }
 [data-light=night] .phase-symbol::after { inset: -4px -4px 4px 10px; background: #132119; border: 0; }
 
-/* 圆桌中央剧场帷幕铭牌 */
+/* Centre plaque of the round table */
 @keyframes stage-curtain-in {
     from { opacity: 0; transform: scale(0.93) translateY(6px); }
     to { opacity: 1; transform: scale(1) translateY(0); }
@@ -315,7 +315,7 @@ h1 { font: 650 clamp(34px, 4.6vw, 56px)/1.13 var(--display); letter-spacing: .02
     white-space: pre-wrap;
 }
 
-/* 圆桌席位与空间动态徽章 */
+/* Table seats and positioned status badges */
 .seats { position: absolute; inset: 0; z-index: 2; list-style: none; padding: 0; margin: 0; }
 .seat { position: absolute; left: var(--x); top: var(--y); width: 24%; transform: translate(-50%, -50%); text-align: center; transition: opacity 0.35s ease; }
 .table[data-has-speaker=true] .seat:not([data-speaking=true]) { opacity: 0.76; }
@@ -378,7 +378,7 @@ h1 { font: 650 clamp(34px, 4.6vw, 56px)/1.13 var(--display); letter-spacing: .02
     animation: seat-fallen-shake 0.72s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* 座位角标系统：发言顺位(左上) + 推理标记/得票/发言气泡(右上) */
+/* Seat corner badges: speaking order (top left) + guess mark / votes / speech bubble (top right) */
 .seat-order-badge {
     position: absolute;
     top: -7px;
@@ -668,3 +668,6 @@ textarea::placeholder, input::placeholder { color: #afc0b081; }
     .speed-control { gap: 3px; }
     .speed-control select { padding-inline: 4px; }
 }
+
+/* The site lab bar replaces the old back link; the masthead keeps only the actions. */
+.masthead { justify-content: flex-end; }

@@ -42,7 +42,7 @@ test('validates structured response shape and keeps private decision fields out 
   assert.deepEqual(parseDecision(text, vote), { payload: { target: 4 }, suspect: 3, evidence: ['e1'] });
   assert.equal(parseDecision('{"target":4,"role":"wolf"}', vote), null);
   assert.equal(parseDecision('{"potion":"save","target":4}', { kind: 'use_potion' }), null);
-  assert.equal(parseDecision('{"text":"甲𠮷乙"}', { kind: 'speak', maxLength: 2 }), null);
+  assert.equal(parseDecision('{"text":"a𠮷b"}', { kind: 'speak', maxLength: 2 }), null);
 });
 
 test('visibility controls every request and the evidence retained by each role', () => {
@@ -64,7 +64,7 @@ test('visibility controls every request and the evidence retained by each role',
     }));
     assert.equal(messages[1].content.includes(action.id), false);
     assert.equal(messages[1].content.includes('__foreign'), false);
-    assert.equal(messages.map(message => message.content).join('').length <= 11500, true);
+    assert.equal(messages.map(message => message.content).join('').length <= 24000, true);
     const memory = updateMemory(view, { suspect: 5, evidence: ['__foreign'] });
     assert.equal(JSON.stringify(memory).includes('__foreign'), false);
     actions.add(action.kind);
@@ -83,7 +83,7 @@ test('local bot reacts to repeated public suspicion from the human', () => {
   const before = localDecision(view).target;
   const other = candidates.find(seat => seat.id !== before).id;
   view.events = Array.from({ length: 4 }, (_, index) => ({
-    id: 'human-' + index, day: 1, kind: 'speak', seat: 1, text: '我明确怀疑' + other + '号，跟前一轮的理由不一致。',
+    id: 'human-' + index, day: 1, kind: 'speak', seat: 1, text: 'I clearly suspect #' + other + ', whose reasoning contradicts last round.',
   }));
   assert.equal(localDecision(view).target, other);
 });
@@ -94,10 +94,10 @@ test('model instructions use the actual board and the human host frame', () => {
     const [action] = pending(game);
     const view = observe(game, action.actor, action);
     const [system, data] = buildRequest(view);
-    assert.match(system.content, /荧邀几位朋友围桌玩狼人杀/);
-    assert.ok(system.content.includes(size + ' 人狼人杀'));
+    assert.match(system.content, /Lumine has invited a few friends to play Werewolf/);
+    assert.ok(system.content.includes(size + '-player game of Werewolf'));
     for (const [role, count] of Object.entries(BOARDS[size])) {
-      if (count) assert.ok(system.content.includes(ROLES[role].name + ' ' + count + ' 位'));
+      if (count) assert.ok(system.content.includes(count + ' × ' + ROLES[role].name));
       else assert.ok(!system.content.includes(ROLES[role].name));
     }
     assert.equal(JSON.parse(data.content).self.personality.voice, view.self.personality.voice);
@@ -112,49 +112,49 @@ test('PK candidates and off-stage voters get different instructions and public c
   view.legal = { kind: 'speak', targets: [], maxLength: 320, allowPass: true };
   const dawn = {
     id: 'p:2', kind: 'phase', day: 1, phase: 'day_discussion', order: [3, 2, 1],
-    direction: 'counterclockwise', anchor: 4, text: '天亮了。',
+    direction: 'counterclockwise', anchor: 4, text: 'Dawn breaks.',
   };
   view.phase = 'day_discussion';
   view.events = [dawn];
   let data = JSON.parse(buildRequest(view)[1].content);
   assert.deepEqual(data.publicRound, { speaker: 2, order: [3, 2, 1], direction: 'counterclockwise', anchor: 4 });
 
-  const preceding = { id: 'p:3', kind: 'speak', day: 1, seat: 3, text: '这是刚才的发言。'.repeat(40) };
+  const preceding = { id: 'p:3', kind: 'speak', day: 1, seat: 3, text: 'This was the last speech. '.repeat(40) };
   view.events.push(preceding);
   const maxInputChars = buildRequest(view).reduce((count, message) => count + message.content.length, 0);
   const privateHistory = Array.from({ length: 12 }, (_, index) => ({
-    id: 's:' + (index + 1), kind: 'inspect', day: 1, text: '旧查验记录。'.repeat(50),
+    id: 's:' + (index + 1), kind: 'inspect', day: 1, text: 'Old check record. '.repeat(50),
   }));
   const pressed = JSON.parse(buildRequest({ ...view, privateEvents: privateHistory }, null, { maxInputChars })[1].content);
   assert.equal(pressed.recentPublic.at(-1).id, preceding.id);
 
   const firstVotes = {
-    id: 'p:6', kind: 'votes', day: 1, revote: false, text: '首轮投票结果。',
+    id: 'p:6', kind: 'votes', day: 1, revote: false, text: 'First-round votes.',
     votes: [{ actor: 1, target: 2 }, { actor: 2, target: 3 }, { actor: 3, target: 2 }, { actor: 4, target: 3 }],
   };
   const tied = {
-    id: 'p:7', kind: 'phase', day: 1, phase: 'day_pk', candidates: [2, 3], order: [3, 2], text: '平票候选开始自辩。',
+    id: 'p:7', kind: 'phase', day: 1, phase: 'day_pk', candidates: [2, 3], order: [3, 2], text: 'Tied candidates begin their defence.',
   };
-  const earlierDefense = { id: 'p:8', kind: 'speak', day: 1, seat: 3, pk: true, text: '我首轮没有乱跟其他人的票。' };
+  const earlierDefense = { id: 'p:8', kind: 'speak', day: 1, seat: 3, pk: true, text: 'In the first round I didn’t just follow other people’s votes.' };
   view.phase = 'day_pk';
   view.events = [dawn, firstVotes, tied, earlierDefense];
   data = JSON.parse(buildRequest(view)[1].content);
   assert.deepEqual(data.publicRound, { speaker: 2, order: [3, 2], candidates: [2, 3] });
-  assert.match(data.task, /自辩/);
+  assert.match(data.task, /run-off/);
   assert.equal(data.recentPublic.at(-1).pk, true);
   assert.equal(data.recentPublic.at(-1).text, earlierDefense.text);
-  assert.match(localDecision(view).text, /首轮我投了3号.*请场外将候选发言与首轮票型一起比较/);
+  assert.match(localDecision(view).text, /In the first round I voted for .*Off-stage voters, compare the candidates/);
 
   const revote = observe(state, 1);
   revote.phase = 'day_revote';
   revote.legal = { kind: 'vote', targets: [2, 3], allowPass: false };
   revote.events = view.events.concat(
-    { id: 'p:9', kind: 'speak', day: 1, seat: 2, pk: true, text: '请再核查三号的发言。' },
-    { id: 'p:10', kind: 'phase', day: 1, phase: 'day_revote', candidates: [2, 3], text: '场外加投。' },
+    { id: 'p:9', kind: 'speak', day: 1, seat: 2, pk: true, text: 'Check #3’s speech again, please.' },
+    { id: 'p:10', kind: 'phase', day: 1, phase: 'day_revote', candidates: [2, 3], text: 'Off-stage revote.' },
   );
   data = JSON.parse(buildRequest(revote)[1].content);
   assert.deepEqual(data.publicRound, { candidates: [2, 3], offStageRevote: true });
-  assert.match(data.task, /场外投票者.*比较候选人的 PK 发言/);
+  assert.match(data.task, /off-stage voter.*run-off speeches/);
   assert.deepEqual(data.recentPublic.filter(event => event.pk).map(event => event.seat), [3, 2]);
   assert.deepEqual(data.recentPublic.filter(event => event.kind === 'votes').map(event => event.revote), [false]);
   assert.ok(revote.legal.targets.includes(localDecision(revote).target));
@@ -162,13 +162,13 @@ test('PK candidates and off-stage voters get different instructions and public c
 
 test('every named character produces a distinct original line in each speech phase', () => {
   assert.equal(CHARACTERS.length, 11);
-  assert.equal(HUMAN_AVATARS.lumine.name, '荧');
+  assert.equal(HUMAN_AVATARS.lumine.name, 'Lumine');
   assert.equal(characterById('retired'), null);
   for (const kind of ['speak', 'wolf_chat', 'last_words']) {
     for (const turn of [1, 2]) {
-      const lines = CHARACTERS.map(character => characterLine({ characterId: character.id }, '4号', kind, turn));
+      const lines = CHARACTERS.map(character => characterLine({ characterId: character.id }, '#4', kind, turn));
       assert.equal(new Set(lines).size, 11);
-      assert.ok(lines.every(line => line.includes('4号') && !line.includes('{target}')));
+      assert.ok(lines.every(line => line.includes('#4') && !line.includes('{target}')));
     }
   }
 });
@@ -179,7 +179,7 @@ test('repairs one bad JSON action, counts requests immediately, and falls back o
   const game = makeSession({ adapter: { async generate() {
     requests++;
     moment.push(game.usage.calls);
-    return { text: requests === 1 ? '{broken' : '{"text":"今晚先选一个目标。"}', usage: { inputTokens: 9, outputTokens: 3, totalTokens: 12 } };
+    return { text: requests === 1 ? '{broken' : '{"text":"Let’s pick a target tonight."}', usage: { inputTokens: 9, outputTokens: 3, totalTokens: 12 } };
   } }, limits: { calls: 2, concurrency: 1 } });
   await game.run();
   assert.deepEqual(moment, [1, 2]);
@@ -189,7 +189,7 @@ test('repairs one bad JSON action, counts requests immediately, and falls back o
   assert.equal(game.commits[0].meta.mode, 'model');
   assert.ok(game.commits.slice(1).some(entry => entry.meta.reason === 'budget'));
   const diagnostic = game.memory.bySeat[game.commits[0].action.actor].observation;
-  assert.match(diagnostic.messages[0].content, /上一次行动格式或目标无效/);
+  assert.match(diagnostic.messages[0].content, /The previous action had an invalid format or target/);
 });
 
 test('human votes first, AI ballots remain sealed, and concurrency is bounded', async () => {
@@ -249,17 +249,17 @@ test('model speeches follow table order and observe the preceding human or model
     maxActive = Math.max(maxActive, active);
     await Promise.resolve();
     active--;
-    return { text: JSON.stringify({ text: '席位 ' + data.self.id + ' 的发言' }) };
+    return { text: JSON.stringify({ text: 'Seat ' + data.self.id + '’s speech' }) };
   } };
   await game.run({ adapter, limits: { concurrency: 8 } });
   assert.equal(pending(game.getState())[0].actor, 1);
   assert.deepEqual(game.commits.map(({ action }) => action.actor), order.slice(0, order.indexOf(1)));
-  game.step({ text: '人类在自己的轮次发言。' });
+  game.step({ text: 'The human speaks on their own turn.' });
   await game.run({ adapter, limits: { concurrency: 8 } });
   assert.equal(maxActive, 1);
   assert.deepEqual(received.map(({ speaker }) => speaker), order.filter(id => id !== 1));
   for (const { speaker, before } of received) assert.deepEqual(before, order.slice(0, order.indexOf(speaker)));
-  assert.equal(received.find(({ speaker }) => speaker === order[order.indexOf(1) + 1]).lastText, '人类在自己的轮次发言。');
+  assert.equal(received.find(({ speaker }) => speaker === order[order.indexOf(1) + 1]).lastText, 'The human speaks on their own turn.');
   assert.ok(game.commits.every(({ meta }) => meta.mode === 'model'));
 });
 
@@ -273,10 +273,10 @@ test('late replies from a cancelled, already-resolved action cannot commit', asy
     assert.equal(game.usage.calls, 1);
     if (invalidate === 'abort') controller.abort();
     else game.step();
-    deliver({ text: '{"text":"迟到的发言"}' });
+    deliver({ text: '{"text":"Late speech"}' });
     await running;
     assert.equal(game.commits.length, 0);
-    assert.ok(!game.getState().events.some(event => event.text === '迟到的发言'));
+    assert.ok(!game.getState().events.some(event => event.text === 'Late speech'));
   }
 });
 
@@ -330,7 +330,7 @@ test('a whole game runs through a real HTTP connection to a simulated provider',
     const parsed = JSON.parse(body);
     requestBodies.push(parsed);
     const observation = JSON.parse(parsed.messages[1].content);
-    const payload = observation.maxTextLength ? { text: '这轮我会从目前的公开信息来判断。' }
+    const payload = observation.maxTextLength ? { text: 'This round I’ll judge from the public information so far.' }
       : observation.canSave !== undefined ? { potion: observation.canSave ? 'save' : 'pass' }
         : { target: observation.targets[0] ?? null };
     response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
@@ -363,20 +363,20 @@ test('a whole game runs through a real HTTP connection to a simulated provider',
 
 test('extracts JSON from reasoning wrappers, softly trims slightly long speeches, and carries private notes & board ledger', () => {
   const speakAction = { kind: 'speak', maxLength: 30 };
-  const wrapped = '<think>我需要先盘一下昨天的票型。</think>\n好的，发言如下：\n```json\n{"text":"我认为4号发言前后矛盾，今天建议先投4号。","suspect":4,"evidence":["p:2"],"note":"明天继续盯紧4号同伙"}\n```';
-  const parsed = parseDecision(wrapped, speakAction, { allowTrim: true });
+  const wrapped = '<think>I need to go over yesterday’s votes first.</think>\nOK, here is my speech:\n```json\n{"text":"I think #4 contradicted themselves; I suggest we vote #4 today.","suspect":4,"evidence":["p:2"],"note":"Keep watching #4’s partner tomorrow"}\n```';
+  const parsed = parseDecision(wrapped, { kind: 'speak', maxLength: 120 }, { allowTrim: true });
   assert.deepEqual(parsed, {
-    payload: { text: '我认为4号发言前后矛盾，今天建议先投4号。' },
+    payload: { text: 'I think #4 contradicted themselves; I suggest we vote #4 today.' },
     suspect: 4,
     evidence: ['p:2'],
-    note: '明天继续盯紧4号同伙',
+    note: 'Keep watching #4’s partner tomorrow',
   });
 
-  const slightlyLong = JSON.stringify({ text: '第一句完整判断已经写清楚了。第二句稍微超出了三十字的限制一点点。' });
+  const slightlyLong = JSON.stringify({ text: 'First point is complete. The second runs over the limit.' });
   const trimmed = parseDecision(slightlyLong, speakAction, { allowTrim: true });
   assert.ok(trimmed);
   assert.ok(Array.from(trimmed.payload.text).length <= 30);
-  assert.equal(trimmed.payload.text, '第一句完整判断已经写清楚了。');
+  assert.equal(trimmed.payload.text, 'First point is complete.');
 
   const state = newGame({ humanRole: 'villager', seed: 88 });
   const view = observe(state, 2);
@@ -384,43 +384,43 @@ test('extracts JSON from reasoning wrappers, softly trims slightly long speeches
   view.phase = 'day_discussion';
   view.legal = { kind: 'speak', targets: [], maxLength: 320, allowPass: true };
   view.events = [
-    { id: 'p:1', day: 1, kind: 'death', seat: 3, text: '3 号昨夜出局。' },
-    { id: 'p:2', day: 1, kind: 'speak', seat: 5, text: '我认预言家，昨晚查验4号是狼人。' },
-    { id: 'p:2b', day: 1, kind: 'speak', seat: 2, text: '5号跳预言家报4号查杀，你们认不认5号这个预言家？' },
-    { id: 'p:3', day: 1, kind: 'votes', revote: false, text: '首轮投票结果。', votes: [{ actor: 1, target: 4 }, { actor: 2, target: 4 }, { actor: 4, target: 5 }] },
-    { id: 'p:4', day: 1, kind: 'death', seat: 4, text: '4 号被投票放逐。' },
+    { id: 'p:1', day: 1, kind: 'death', seat: 3, text: '#3 died last night.' },
+    { id: 'p:2', day: 1, kind: 'speak', seat: 5, text: 'I claim seer: last night I checked #4 and they are a wolf.' },
+    { id: 'p:2b', day: 1, kind: 'speak', seat: 2, text: '#5 claims seer and calls #4 a wolf. Do you believe #5 is the seer?' },
+    { id: 'p:3', day: 1, kind: 'votes', revote: false, text: 'First-round votes.', votes: [{ actor: 1, target: 4 }, { actor: 2, target: 4 }, { actor: 4, target: 5 }] },
+    { id: 'p:4', day: 1, kind: 'death', seat: 4, text: '#4 was banished by vote.' },
   ];
-  assert.equal(compactBallotSummary(view.events[3]), 'D1首轮: 1,2→4号(2); 4→5号(1)');
+  assert.equal(compactBallotSummary(view.events[3]), 'D1 first round: 1,2→#4(2); 4→#5(1)');
   const n1 = view.seats[0].name;
   const n2 = view.seats[1].name;
   const n3 = view.seats[2].name;
   const n4 = view.seats[3].name;
   const n5 = view.seats[4].name;
-  assert.equal(compactBallotSummary(view.events[3], view.seats), `D1首轮: ${n1},${n2}→${n4}(2); ${n4}→${n5}(1)`);
+  assert.equal(compactBallotSummary(view.events[3], view.seats), `D1 first round: ${n1},${n2}→${n4}(2); ${n4}→${n5}(1)`);
   const ledger = buildBoardLedger(view);
-  assert.deepEqual(ledger.casualties, [`D1夜出:${n3}`, `D1放逐:${n4}`]);
-  assert.deepEqual(ledger.ballots, [`D1首轮: ${n1},${n2}→${n4}(2); ${n4}→${n5}(1)`]);
-  assert.deepEqual(ledger.roleClaims, [`D1${n5}称预言家`]);
+  assert.deepEqual(ledger.casualties, [`D1 died at night: ${n3}`, `D1 banished: ${n4}`]);
+  assert.deepEqual(ledger.ballots, [`D1 first round: ${n1},${n2}→${n4}(2); ${n4}→${n5}(1)`]);
+  assert.deepEqual(ledger.roleClaims, [`D1 ${n5} claimed seer`]);
 
   const mem = updateMemory(view, parsed, null);
-  assert.equal(mem.note, '明天继续盯紧4号同伙');
+  assert.equal(mem.note, 'Keep watching #4’s partner tomorrow');
   const [, userMsg] = buildRequest(view, mem);
   const reqData = JSON.parse(userMsg.content);
   assert.deepEqual(reqData.boardLedger, ledger);
-  assert.equal(reqData.previousJudgement.note, '明天继续盯紧4号同伙');
+  assert.equal(reqData.previousJudgement.note, 'Keep watching #4’s partner tomorrow');
 });
 
 test('injects canon per-character few-shots and strips seat numbers into character names', () => {
   const state = newGame({ spectator: true, size: 6, seed: 303 });
   const seats = state.seats.map(seat => ({ id: seat.id, name: seat.name }));
   const sampleRaw = JSON.stringify({
-    text: `我觉得2号${seats[1].name}和4号玩家发言矛盾，先投4号位。`,
-    note: `盯紧2号和4号`,
+    text: `I think #2 ${seats[1].name} and player 4 contradict each other, so vote seat 4.`,
+    note: `Watch #2 and #4`,
   });
   const parsed = parseDecision(sampleRaw, { kind: 'speak', maxLength: 120 }, { allowTrim: true, seats });
-  assert.equal(parsed.payload.text, `我觉得${seats[1].name}和${seats[3].name}发言矛盾，先投${seats[3].name}。`);
-  assert.equal(parsed.note, `盯紧${seats[1].name}和${seats[3].name}`);
-  assert.equal(/\d\s*号/.test(parsed.payload.text), false);
+  assert.equal(parsed.payload.text, `I think ${seats[1].name} and ${seats[3].name} contradict each other, so vote ${seats[3].name}.`);
+  assert.equal(parsed.note, `Watch ${seats[1].name} and ${seats[3].name}`);
+  assert.equal(/(?:#|seat |player )\d/i.test(parsed.payload.text), false);
 
   for (const ch of [...CHARACTERS, HUMAN_AVATARS.lumine]) {
     const shots = characterFewShots({ characterId: ch.id, name: ch.name });
@@ -428,8 +428,8 @@ test('injects canon per-character few-shots and strips seat numbers into charact
     assert.ok(shots.day.length >= 2, ch.id);
     assert.ok(shots.wolfChat.length > 10, ch.id);
     const allLines = [...shots.canon, ...shots.day, shots.wolfChat].join('\n');
-    assert.equal(/\d\s*号/.test(allLines), false, `${ch.id} few-shots should not use numeric seat labels`);
-    assert.equal(allLines.includes('猎人'), false, `${ch.id} few-shots must not leak hunter role into 6-seat boards`);
+    assert.equal(/(?:#|seat |player )\d/i.test(allLines), false, `${ch.id} few-shots should not use numeric seat labels`);
+    assert.equal(allLines.includes('Hunter'), false, `${ch.id} few-shots must not leak hunter role into 6-seat boards`);
   }
 
   const view = observe(state, 2);
@@ -439,7 +439,7 @@ test('injects canon per-character few-shots and strips seat numbers into charact
   const expectedShots = CHARACTER_FEWSHOTS[view.self.characterId];
   assert.ok(sysMsg.content.includes(expectedShots.canon[0]));
   assert.ok(sysMsg.content.includes(expectedShots.day[0]));
-  assert.ok(sysMsg.content.includes('严禁叫“几号”'));
+  assert.ok(sysMsg.content.includes('Never use seat numbers'));
 });
 
 test('adapter retries transient 429 rate limits and scheduler stopOnError surfaces real failures with live progress', async () => {
@@ -463,7 +463,7 @@ test('adapter retries transient 429 rate limits and scheduler stopOnError surfac
   const progressUpdates = [];
   const failingAdapter = {
     async generate() {
-      const err = new Error('模型服务拒绝授权。');
+      const err = new Error('The model service refused authorisation.');
       err.code = 'authorization';
       throw err;
     },

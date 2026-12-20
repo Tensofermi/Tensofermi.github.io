@@ -11,7 +11,7 @@ export function readSave(storage = localStorage) {
   if (save?.version !== VERSION || !Number.isSafeInteger(save.revision) || save.revision < 1
     || !['local', 'model'].includes(save.mode)
     || !save.memory || typeof save.memory !== 'object' || !save.usage || typeof save.usage !== 'object') {
-    throw new Error('无法读取这个版本的存档。');
+    throw new Error('Cannot read a save from this version.');
   }
   const connection = save.mode === 'model' ? validateConnection(save.connection) : null;
   return {
@@ -22,18 +22,18 @@ export function readSave(storage = localStorage) {
 
 function validateConnection(connection) {
   if (typeof connection?.baseUrl !== 'string' || typeof connection.model !== 'string' || !connection.model.trim()) {
-    throw new Error('存档缺少模型连接信息。');
+    throw new Error('The save is missing the model connection details.');
   }
   const destination = new URL(connection.baseUrl);
   if (!['https:', 'http:'].includes(destination.protocol) || destination.username || destination.password
-    || destination.search || destination.hash) throw new Error('存档中的请求地址无效。');
+    || destination.search || destination.hash) throw new Error('The request URL in the save is invalid.');
   return { baseUrl: destination.href, model: connection.model };
 }
 
 export function writeSave({ state, mode, connection, memory, usage, presentation }, expectedRevision, storage = localStorage) {
   const old = storage.getItem(SAVE_KEY);
   if (expectedRevision !== null && JSON.parse(old ?? 'null')?.revision !== expectedRevision) {
-    throw new Error('存档已在另一个页面更新。请重新读取存档。');
+    throw new Error('The save was updated in another tab. Load the save again.');
   }
   let previousRevision = expectedRevision ?? 0;
   if (expectedRevision === null && old !== null) {

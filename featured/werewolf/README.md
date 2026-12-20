@@ -1,36 +1,59 @@
-# 夜议 · AI 狼人杀
+# Night Council · AI Werewolf
 
-荧邀请朋友们围桌玩狼人杀。你占一个席位，其余由 AI 扮演。GitHub Pages 直接从个人站仓库提供静态页面。Featured 的 Games 区只放链接，进入此目录后才加载游戏。可用任何静态 HTTP 服务预览。示例命令在仓库根目录运行。
+Lumine has invited friends to a game of Werewolf. You take one seat and AI plays the rest. GitHub Pages serves the page as static files from the site repository; the Games card on Featured is only a link, and the game loads once you enter this directory. Any static HTTP server works for a preview. Run the example commands from the repository root.
 
 ```sh
 python -m http.server 8000
 node --test featured/werewolf/*.test.mjs
 ```
 
-在浏览器打开 `http://localhost:8000/featured/werewolf/`。支持**亲自入席**与**全 AI 观战（支持迷雾推理与全知底牌双视角随时切换）**。试玩模式使用本地策略机器人；模型模式使用兼容 Chat Completions 的接口（内置 DeepSeek / OpenAI / SiliconFlow / OpenRouter / 本地 Ollama 一键预设，默认 `deepseek-chat`），支持 `429`/5xx 自动指数退避重试、`<think>` 块与包裹文本容错解析、全局公开票型与跳神账本（`boardLedger`）以及跨回合私有战术笔记（`note`）。API Key 默认仅暂存于当前标签页 `sessionStorage`（刷新不丢、关闭标签页即销毁，也可取消勾选仅保留在页面内存），绝不写入长期存档。已保存的模型局也可以随时切换到试玩继续。
+Then open `http://localhost:8000/featured/werewolf/`. You can **take a seat** yourself or start **all-AI spectating**, and switch at any time between the mystery view and the all-cards view.
 
-## 一局如何推进
+- **Local play** uses rule-based strategy bots; nothing leaves the browser.
+- **Model play** uses any Chat Completions-compatible endpoint. It has one-click presets for DeepSeek, OpenAI, SiliconFlow, OpenRouter and a local Ollama, and the default model is `deepseek-chat`. It retries `429` and 5xx errors with exponential back-off, and it tolerates `<think>` blocks and text wrapped around the JSON. Every seat also gets a public ledger of votes and role claims (`boardLedger`) and keeps a private tactical note (`note`) between turns.
+- **Keys:** the API key is kept only in the current tab's `sessionStorage` by default. It survives a reload and is destroyed when the tab closes; untick the option to keep it in page memory only. It is never written into the long-term save, and a saved model game can switch to local play at any time.
 
-- 6 人局有 2 狼、2 村民、1 预言家和 1 女巫。9 人局有 3 狼、3 村民、1 预言家、1 女巫和 1 猎人。12 人局有 4 狼、5 村民、1 预言家、1 女巫和 1 猎人。
-- 每张公开角色卡固定一位朋友的说话方式、风险偏好和推理习惯。6 人和 9 人从 11 位朋友中抽取所需席位，12 人全员入席。朋友座次和牌局身份独立洗牌。默认角色头像采用允许转载或署名使用的同人插画，名片链接到画师原帖。玩家可以选择荧或通用头像，也可以为角色上传头像。上传的头像只保存在当前浏览器。
-- 夜间先进行一次狼队发言，每名活狼最多发一次。狼刀以队内同组投票决定，平票取席位号最小的目标。随后预言家查验，女巫用药。
-- 女巫每局有一瓶解药和一瓶毒药，每夜至多用一瓶。首夜可自救。解药抵消狼刀，毒药导致出局。猎人中毒时无法开枪。
-- 无警长。主持人每天抽签决定沿圆桌顺时针或逆时针发言，跳过出局席位。昨夜有人出局时，以其中最小号为起点，从该方向相邻的第一位存活玩家开始。平安夜从随机抽中的存活玩家开始。主持人在天亮时公布起点和次序。
-- 所有存活席位进行首轮放逐投票。最高票并列的候选人依当天原顺序各发言一次，由台下存活席位对候选人加投。再次平票或台下无人时不放逐。较早版本的存档保留本局原本的发言和投票规则。
-- 放逐者先留遗言，再结算猎人技能。夜间出局和被猎人带走的席位没有遗言。死亡按固定顺序结算，复盘揭示身份和夜间行动。
-- 完成遗言和技能连锁后判定胜负。狼全灭则好人获胜。活狼达到或超过活好人人数则狼人获胜。
-- 默认手动逐条阅读。天亮、发言、票型、放逐和终局各占一条或一组可见事件。自动播放按文字长度留出时间，快速展示跳过阅读等待。刷新后保留已读位置。
+## How a game runs
 
-## 修改位置
+- **Tables:**
+  - 6 players: 2 wolves, 2 villagers, a seer and a witch.
+  - 9 players: 3 wolves, 3 villagers, a seer, a witch and a hunter.
+  - 12 players: 4 wolves, 5 villagers, a seer, a witch and a hunter.
+- **Characters:**
+  - Each public character card fixes one friend's voice, appetite for risk and reasoning habit.
+  - The 6- and 9-player tables draw the seats they need from 11 friends; at 12 everyone sits down. Seats and roles are shuffled independently.
+  - Default portraits are fan illustrations that allow reposting or use with credit, and each card links to the artist's original post.
+  - The player can choose Lumine or a generic portrait, or upload a portrait for any character. Uploads are stored only in the current browser.
+- **Night:**
+  - The wolves talk once, each living wolf at most once, then vote on a kill together; ties go to the lowest seat number.
+  - Then the seer checks a seat and the witch decides on her potions.
+- **Potions:** the witch has one antidote and one poison per game and uses at most one per night. She may save herself on the first night. The antidote cancels the wolves' kill; the poison eliminates. A poisoned hunter cannot shoot.
+- **Day speeches:**
+  - There is no sheriff. Each day the host draws clockwise or anticlockwise, and speeches go around the table, skipping eliminated seats.
+  - If someone died in the night, the lowest of those seats is the anchor, and the first speaker is the first living player next to it in that direction. After a peaceful night the first speaker is drawn at random from the living.
+  - The host announces the start and the order at dawn.
+- **Voting:**
+  - All living seats vote in the first banishment round.
+  - Candidates tied for the top each speak once in the day's original order, and the living off-stage seats then revote among them.
+  - A second tie, or no off-stage voters, means nobody is banished.
+  - Saves from earlier versions keep the speaking and voting rules they started with.
+- **Last words:** a banished player gives last words before the hunter's ability resolves. Seats lost at night or to the hunter's shot get no last words. Deaths resolve in a fixed order, and the replay reveals every role and night action.
+- **Winning:** the winner is decided after last words and ability chains are resolved. The good side wins when every wolf is gone. The wolves win when the living wolves equal or outnumber the living good players.
+- **Reading pace:**
+  - By default you advance one entry at a time. Dawn, speeches, votes, banishments and the ending each take one visible event or group.
+  - Auto-play times each entry by its length; fast mode skips the reading pauses.
+  - A reload keeps your reading position.
 
-| 修改 | 文件与约定 |
+## Where to change things
+
+| Change | Files and conventions |
 | --- | --- |
-| 角色、夜间顺序、结算、胜负 | `roles.mjs` 保存配置和说明，`rules.mjs` 负责新建局、推进阶段、列出合法行动及提交。新增角色时同时添加行动类型、权威校验、可见性分支和页面控件。以规则测试保护新技能与既有技能的结算顺序。 |
-| 哪个席位能知道什么 | `visibility.mjs` 的 `observe` 是唯一给模型输入和人类现场界面供数的通道。更新信息时逐一核对各身份。狼队私聊、查验、狼刀目标的可见规则都在这里。 |
-| 角色卡、头像、提示词、发言长度 | `characters.mjs` 定义公开角色与备用图标。`portraits.mjs` 保存默认头像的路径与画师来源。AI 的系统提示词、行动结构和私有记忆在 `ai.mjs`。约束发言长度时同步修改规则校验和输入控件。 |
-| 请求格式和服务 | `model.mjs` 将消息和输出上限转换为模型请求。适配器提供 `generate(messages, {signal, maxTokens})` 和 `test({signal})` 两个异步方法。可以换成向自有代理发请求的适配器。 |
-| 并发、预算、异常恢复 | `scheduler.mjs` 的 `DEFAULT_LIMITS` 控制每局模型调用次数、并发、输入长度、输出长度、修复尝试。调整历史截断、观察摘要、私人判断时一起检查 `ai.mjs`。调度器通过 `observe` 构建每次请求，模型提议仍由引擎验证。 |
-| 保存、恢复、暂停 | `save.mjs` 包含存档版本和可写字段。 `app.mjs` 将规则、调度器、界面和存档连接起来。更改存档形状时应同步修改读取校验和版本处理。 |
-| 提交和回放 | `view.mjs` 只接收人类可见视图。 `playback.mjs` 从可见事件建立阅读队列， `app.mjs` 管理手动推进、自动播放与存档。密语和私人观察与公开日志分开。 |
+| Roles, night order, resolution, winning | `roles.mjs` holds the configuration and descriptions. `rules.mjs` creates games, advances phases, lists legal actions and accepts submissions. A new role also needs an action type, authoritative validation, a visibility branch and a page control. Protect the resolution order of new and existing abilities with rule tests. |
+| Who can know what | `observe` in `visibility.mjs` is the only channel that feeds both the model input and the human's live view. When you change what is shown, check each role in turn. The visibility of the wolf chat, checks and the wolves' target all lives here. |
+| Character cards, portraits, prompts, speech length | `characters.mjs` defines the public characters and fallback icons. `portraits.mjs` stores the default portrait paths and artist credits. The AI system prompt, action schema and private memory are in `ai.mjs`. When you limit speech length, change the rule validation and the input control together. |
+| Request format and service | `model.mjs` turns messages and the output limit into a model request. An adapter provides two async methods, `generate(messages, {signal, maxTokens})` and `test({signal})`, and can be swapped for one that calls your own proxy. |
+| Concurrency, budget, recovery | `DEFAULT_LIMITS` in `scheduler.mjs` controls the per-game call count, concurrency, input length, output length and repair attempts. When you adjust history truncation, observation summaries or private judgements, check `ai.mjs` as well. The scheduler builds each request through `observe`, and the engine still validates every model proposal. |
+| Save, restore, pause | `save.mjs` holds the save version and the writable fields. `app.mjs` wires the rules, scheduler, interface and save together. When the save shape changes, update the load validation and version handling with it. |
+| Submission and playback | `view.mjs` receives only the human-visible view. `playback.mjs` builds the reading queue from visible events, and `app.mjs` handles manual advance, auto-play and saving. Whispers and private observations are kept apart from the public log. |
 
-终局的观察检查显示最近一份实际发送给每个席位的模型消息。这份记录也可通过明确开启的开发模式查看。试玩席位没有向外部模型发送请求。模型计数和服务报告的 token 在复盘中显示，费用未配置定价时省略。
+At the end of the game, the observation panel shows the latest model messages actually sent to each seat. The same record is available in developer mode once you explicitly switch it on. Local seats never send requests to an external model. The replay shows the call count and the tokens the service reported; the cost is left out unless pricing is configured.

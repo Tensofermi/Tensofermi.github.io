@@ -5,17 +5,17 @@ export const MODEL_PRESETS = Object.freeze([
   Object.freeze({ id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' }),
   Object.freeze({ id: 'siliconflow', label: 'SiliconFlow', baseUrl: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-72B-Instruct' }),
   Object.freeze({ id: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'deepseek/deepseek-chat' }),
-  Object.freeze({ id: 'ollama', label: 'Ollama 本地', baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:14b' }),
+  Object.freeze({ id: 'ollama', label: 'Ollama (local)', baseUrl: 'http://localhost:11434/v1', model: 'qwen2.5:14b' }),
 ]);
 
 export function completionEndpoint(baseUrl) {
   let url;
-  try { url = new URL(baseUrl.trim()); } catch { throw new Error('请输入完整的模型服务地址。'); }
+  try { url = new URL(baseUrl.trim()); } catch { throw new Error('Enter the full model service URL.'); }
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && loopback)) {
-    throw new Error('模型服务需要 HTTPS，本机服务可以使用 HTTP。');
+    throw new Error('The model service needs HTTPS; services on this machine may use HTTP.');
   }
-  if (url.username || url.password || url.search || url.hash) throw new Error('服务地址请勿包含凭据、查询参数或片段。');
+  if (url.username || url.password || url.search || url.hash) throw new Error('The service URL must not contain credentials, query parameters or a fragment.');
   url.pathname = url.pathname.replace(/\/+$/, '');
   if (!url.pathname.endsWith('/chat/completions')) url.pathname = `${url.pathname === '/' ? '' : url.pathname}/chat/completions`;
   return url.href;
@@ -29,12 +29,12 @@ function modelError(code, message, retryable = false) {
 }
 
 function statusError(status) {
-  if (status === 401 || status === 403) return modelError('authorization', '模型服务拒绝授权。请检查 Key 和模型权限。');
-  if (status === 429) return modelError('rate_limit', '模型服务限流。可以稍后重试。', true);
-  if (status === 404) return modelError('endpoint', '找不到模型或接口。请检查服务地址与模型名。');
-  if (status === 400 || status === 422) return modelError('parameters', '模型服务不接受这个请求格式。请检查接口类型与模型设置。');
-  if (status >= 500 && status <= 599) return modelError('http', `模型服务暂时繁忙（HTTP ${status}）。`, true);
-  return modelError('http', `模型服务返回 HTTP ${status}。`);
+  if (status === 401 || status === 403) return modelError('authorization', 'The model service refused authorisation. Check the key and the model permissions.');
+  if (status === 429) return modelError('rate_limit', 'The model service is rate-limiting. You can retry later.', true);
+  if (status === 404) return modelError('endpoint', 'Model or endpoint not found. Check the service URL and the model name.');
+  if (status === 400 || status === 422) return modelError('parameters', 'The model service does not accept this request format. Check the endpoint type and model settings.');
+  if (status >= 500 && status <= 599) return modelError('http', `The model service is busy right now (HTTP ${status}).`, true);
+  return modelError('http', `The model service returned HTTP ${status}.`);
 }
 
 function tokenUsage(raw) {
@@ -52,13 +52,13 @@ function waitWithSignal(ms, signal) {
   if (ms <= 0) return Promise.resolve();
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
-      reject(modelError('cancelled', '请求已取消。'));
+      reject(modelError('cancelled', 'Request cancelled.'));
       return;
     }
     let timer;
     const onAbort = () => {
       clearTimeout(timer);
-      reject(modelError('cancelled', '请求已取消。'));
+      reject(modelError('cancelled', 'Request cancelled.'));
     };
     signal?.addEventListener('abort', onAbort, { once: true });
     timer = setTimeout(() => {
@@ -75,24 +75,24 @@ export function createModelAdapter({
   const destination = completionEndpoint(baseUrl);
   const modelName = model.trim();
   const apiKey = key.trim();
-  if (!modelName || modelName.length > 160) throw new Error('请填写有效的模型名。');
-  if (!apiKey || /[\r\n]/.test(apiKey)) throw new Error('请输入有效的 API Key。');
-  if (!['max_tokens', 'max_completion_tokens'].includes(tokenParameter)) throw new Error('输出限制参数无效。');
+  if (!modelName || modelName.length > 160) throw new Error('Enter a valid model name.');
+  if (!apiKey || /[\r\n]/.test(apiKey)) throw new Error('Enter a valid API key.');
+  if (!['max_tokens', 'max_completion_tokens'].includes(tokenParameter)) throw new Error('Invalid output limit parameter.');
   const maxRetries = Number.isSafeInteger(retries) ? Math.max(0, Math.min(3, retries)) : 0;
 
   async function singleAttempt(messages, { signal, maxTokens = 560 } = {}) {
-    if (signal?.aborted) throw modelError('cancelled', '请求已取消。');
+    if (signal?.aborted) throw modelError('cancelled', 'Request cancelled.');
     const controller = new AbortController();
     let timeout;
     let listener;
     const interrupted = new Promise((_, reject) => {
       listener = () => {
-        reject(modelError('cancelled', '请求已取消。'));
+        reject(modelError('cancelled', 'Request cancelled.'));
         controller.abort();
       };
       signal?.addEventListener('abort', listener, { once: true });
       timeout = setTimeout(() => {
-        reject(modelError('timeout', '模型响应超时。', true));
+        reject(modelError('timeout', 'The model timed out.', true));
         controller.abort();
       }, timeoutMs);
     });
@@ -106,11 +106,11 @@ export function createModelAdapter({
             body: JSON.stringify({ model: modelName, messages, stream: false, [tokenParameter]: maxTokens }),
           });
         } catch {
-          throw modelError('network', '浏览器无法连接模型服务。请检查网络、HTTPS 和服务的跨域设置。', true);
+          throw modelError('network', 'The browser cannot reach the model service. Check the network, HTTPS and the service’s CORS settings.', true);
         }
         if (!response.ok) throw statusError(response.status);
         let json;
-        try { json = await response.json(); } catch { throw modelError('invalid_response', '模型服务返回了无法读取的 JSON。'); }
+        try { json = await response.json(); } catch { throw modelError('invalid_response', 'The model service returned unreadable JSON.'); }
         const message = json?.choices?.[0]?.message;
         const text = typeof message?.content === 'string' ? message.content : '';
         return { text, usage: tokenUsage(json?.usage) };
@@ -140,7 +140,7 @@ export function createModelAdapter({
       { role: 'system', content: 'This is a connectivity test. Reply with a short JSON object.' },
       { role: 'user', content: 'Reply with {"ok":true}.' },
     ], { signal, maxTokens: 96 });
-    if (!reply.text.trim()) throw modelError('invalid_response', '服务已应答，但未返回可读的聊天内容。');
+    if (!reply.text.trim()) throw modelError('invalid_response', 'The service answered but returned no readable chat content.');
     return { ok: true, destination, model: modelName, usage: reply.usage };
   }
 

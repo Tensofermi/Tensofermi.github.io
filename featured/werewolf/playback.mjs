@@ -3,7 +3,7 @@ const deathKinds = new Set(['death', 'shoot']);
 
 function seatName(view, id) {
   const seat = view.seats.find(candidate => candidate.id === id);
-  return seat ? id + ' 号 ' + seat.name : id + ' 号';
+  return seat ? '#' + id + ' ' + seat.name : '#' + id;
 }
 
 function voteSummary(event, view) {
@@ -15,7 +15,7 @@ function voteSummary(event, view) {
     .sort((left, right) => right.count - left.count || left.target - right.target)
     .map(({ target, count }) => {
       const name = view?.seats?.find(seat => seat.id === target)?.name;
-      return (name ? name + ' · ' : '') + target + ' 号 ' + count + ' 票';
+      return (name ? name + ' · ' : '') + '#' + target + ' · ' + count + (count === 1 ? ' vote' : ' votes');
     }).join('  |  ');
 }
 
@@ -29,12 +29,12 @@ function tallyMap(event) {
 
 export function speakingOrderLabel(event) {
   if (!event?.order?.length) return '';
-  const order = event.order.map(id => id + ' 号').join(' → ');
-  if (event.phase === 'day_pk') return 'PK 发言顺序 ' + order;
-  const direction = { clockwise: '顺时针', counterclockwise: '逆时针' }[event.direction];
-  if (!direction) return '发言顺序 ' + order;
-  const start = event.anchor == null ? '' : '从 ' + event.anchor + ' 号旁起，';
-  return start + direction + '发言\n' + order;
+  const order = event.order.map(id => '#' + id).join(' → ');
+  if (event.phase === 'day_pk') return 'Run-off order ' + order;
+  const direction = { clockwise: 'clockwise', counterclockwise: 'anticlockwise' }[event.direction];
+  if (!direction) return 'Speaking order ' + order;
+  const start = event.anchor == null ? '' : 'starting next to #' + event.anchor;
+  return 'Speaking order: ' + direction + (start ? ', ' + start : '') + '\n' + order;
 }
 
 function cueFor(events, view, privateChannel = false) {
@@ -42,8 +42,8 @@ function cueFor(events, view, privateChannel = false) {
   if (!event) return null;
   if (speechKinds.has(event.kind)) {
     const subject = seatName(view, event.seat);
-    const type = event.kind === 'last_words' ? '遗言' : privateChannel ? '狼队密语' : event.pk ? 'PK 发言' : '发言';
-    const next = event.kind === 'last_words' ? '听完遗言' : event.pk ? '下一位 PK 发言' : '下一位发言';
+    const type = event.kind === 'last_words' ? 'Last words' : privateChannel ? 'Wolf whisper' : event.pk ? 'Run-off speech' : 'Speak';
+    const next = event.kind === 'last_words' ? 'Done listening' : event.pk ? 'Next run-off speech' : 'Next speaker';
     return {
       title: subject + ' · ' + type,
       detail: event.text,
@@ -57,21 +57,21 @@ function cueFor(events, view, privateChannel = false) {
     };
   }
   if (privateChannel) {
-    const labelMap = { wolf_kill: '狼队落刀', inspect: '预言家查验', witch_target: '今夜刀口', use_potion: '女巫用药', shoot: '猎人抉择' };
-    const specTitle = labelMap[event.kind] ?? '夜间暗线';
-    const title = view.self?.spectator ? specTitle : '你的夜间记录';
+    const labelMap = { wolf_kill: 'Wolves’ kill', inspect: 'Seer’s check', witch_target: 'Tonight’s victim', use_potion: 'Witch’s potion', shoot: 'Hunter’s choice' };
+    const specTitle = labelMap[event.kind] ?? 'Night secret';
+    const title = view.self?.spectator ? specTitle : 'Your night record';
     const detailText = events.map(item => item.text).join('\n');
     return {
       title,
       detail: detailText,
       kind: 'private',
       day: event.day,
-      next: view.self?.spectator ? '下一条暗线' : '确认知悉',
+      next: view.self?.spectator ? 'Next secret' : 'Understood',
       privateId: event.id,
       banner: {
         tone: 'private',
         icon: event.kind === 'inspect' ? '✦' : event.kind === 'wolf_kill' ? '☽' : '❖',
-        kicker: `第 ${event.day} 夜 · ${view.self?.spectator ? '全知暗线' : '专属密报'}`,
+        kicker: `Night ${event.day} · ${view.self?.spectator ? 'All-seeing view' : 'For your eyes only'}`,
         headline: specTitle,
         subtitle: detailText,
       },
@@ -85,10 +85,10 @@ function cueFor(events, view, privateChannel = false) {
     const notes = [orderNote, ...deathLines].filter(Boolean);
     const peaceful = casualties.length === 0;
     const casualtyHeadline = peaceful
-      ? '昨夜平安无事'
-      : casualties.map(id => seatName(view, id)).join('、') + ' 昨夜出局';
+      ? 'A peaceful night'
+      : casualties.map(id => seatName(view, id)).join(', ') + ' died last night';
     return {
-      title: '第 ' + event.day + ' 天 · 天亮',
+      title: 'Day ' + event.day + ' · dawn',
       detail: notes.join('\n'),
       kind: 'dawn',
       day: event.day,
@@ -97,11 +97,11 @@ function cueFor(events, view, privateChannel = false) {
       order: event.order,
       direction: event.direction,
       anchor: event.anchor,
-      next: '进入白天发言',
+      next: 'On to the day’s speeches',
       banner: {
         tone: peaceful ? 'peace' : 'blood',
         icon: peaceful ? '☀' : '✕',
-        kicker: `第 ${event.day} 天 · 破晓天亮`,
+        kicker: `Day ${event.day} · daybreak`,
         headline: casualtyHeadline,
         subtitle: [shotEvents.map(s => s.text).join(' '), orderNote.replace('\n', ' · ')].filter(Boolean).join('\n'),
       },
@@ -110,38 +110,38 @@ function cueFor(events, view, privateChannel = false) {
   if (event.phase === 'day_pk') {
     const orderText = speakingOrderLabel(event) || event.text;
     return {
-      title: '平票 PK',
+      title: 'Run-off',
       detail: orderText,
       kind: 'vote',
       subkind: 'pk_start',
       day: event.day,
       candidates: event.candidates ?? [],
       order: event.order,
-      next: '开始 PK 自辩',
+      next: 'Start the run-off',
       banner: {
         tone: 'pk',
         icon: '⚔',
-        kicker: `第 ${event.day} 天 · 首轮平票`,
-        headline: `${(event.candidates ?? []).map(id => id + ' 号').join('、')} 进入对决自辩`,
+        kicker: `Day ${event.day} · tied first round`,
+        headline: `${(event.candidates ?? []).map(id => '#' + id).join(', ')} go to the run-off`,
         subtitle: orderText.replace('\n', ' · '),
       },
     };
   }
   if (event.phase === 'night') {
     const detail = event.day === 1
-      ? (view.self?.spectator ? '夜议启幕，各角色已领受身份牌，夜间暗中行动开始。' : '先确认左下方你的底牌身份。夜幕之中，每个人只看得到自己有权知晓的线索。')
-      : '白昼争辩暂告段落，圆桌烛火渐暗，夜间行动开始。';
+      ? (view.self?.spectator ? 'The Night Council begins. Everyone has received a role card, and the secret night actions start.' : 'First check your role card at the bottom left. In the dark, each player sees only the clues they are entitled to.')
+      : 'The day’s debate is over, the candles at the table burn low, and the night actions begin.';
     return {
-      title: '第 ' + event.day + ' 夜 · 入夜',
+      title: 'Night ' + event.day + ' · nightfall',
       detail,
       kind: 'night',
       day: event.day,
-      next: '继续',
+      next: 'Continue',
       banner: {
         tone: 'night',
         icon: '☾',
-        kicker: `第 ${event.day} 夜`,
-        headline: '天黑请闭眼',
+        kicker: `Night ${event.day}`,
+        headline: 'Night falls. Close your eyes.',
         subtitle: detail,
       },
     };
@@ -149,18 +149,18 @@ function cueFor(events, view, privateChannel = false) {
   if (event.phase === 'day_vote' || event.phase === 'day_revote') {
     const isRevote = event.phase === 'day_revote';
     return {
-      title: isRevote ? '平票加投' : '白天投票',
+      title: isRevote ? 'Revote' : 'Day vote',
       detail: event.text,
       kind: 'vote',
       subkind: 'vote_start',
       day: event.day,
       candidates: event.candidates,
-      next: '进入投票',
+      next: 'On to the vote',
       banner: {
         tone: 'vote',
         icon: '⚖',
-        kicker: `第 ${event.day} 天 · 表决时刻`,
-        headline: isRevote ? 'PK 发言完毕 · 台下加投' : '全员发言完毕 · 开始放逐投票',
+        kicker: `Day ${event.day} · time to vote`,
+        headline: isRevote ? 'Run-off speeches done · off-stage revote' : 'Everyone has spoken · banishment vote begins',
         subtitle: event.text,
       },
     };
@@ -168,7 +168,7 @@ function cueFor(events, view, privateChannel = false) {
   if (event.kind === 'votes') {
     const summary = voteSummary(event, view) || event.text;
     return {
-      title: event.revote ? '加投结果' : '首轮票型',
+      title: event.revote ? 'Revote result' : 'First-round votes',
       detail: summary,
       kind: 'vote',
       subkind: 'ballots',
@@ -176,12 +176,12 @@ function cueFor(events, view, privateChannel = false) {
       revote: Boolean(event.revote),
       ballots: event.votes ?? [],
       tallies: tallyMap(event),
-      next: '查看放逐结果',
+      next: 'See who is banished',
       banner: {
         tone: 'ballots',
         icon: '❖',
-        kicker: `第 ${event.day} 天 · 唱票揭晓`,
-        headline: event.revote ? '平票加投结果公开' : '首轮放逐票型公开',
+        kicker: `Day ${event.day} · the count`,
+        headline: event.revote ? 'Revote result revealed' : 'First-round banishment votes revealed',
         subtitle: summary,
       },
     };
@@ -189,17 +189,17 @@ function cueFor(events, view, privateChannel = false) {
   if (event.kind === 'result') {
     const wolfWin = event.winner === 'wolf';
     return {
-      title: '终局',
+      title: 'Game over',
       detail: event.text,
       kind: 'result',
       winner: event.winner,
-      next: '揭晓终局复盘',
+      next: 'Reveal the final replay',
       banner: {
         tone: wolfWin ? 'wolf-win' : 'village-win',
         icon: wolfWin ? '☾' : '☀',
-        kicker: '夜议落幕 · 胜负已分',
-        headline: wolfWin ? '狼人阵营获胜' : '好人阵营获胜',
-        subtitle: '全场真实身份与暗夜轨迹已完整揭晓',
+        kicker: 'The Night Council ends · the game is decided',
+        headline: wolfWin ? 'The wolves win' : 'The good side wins',
+        subtitle: 'Every true role and every night action is now revealed',
       },
     };
   }
@@ -208,24 +208,24 @@ function cueFor(events, view, privateChannel = false) {
   const spared = !isShot && casualties.length === 0;
   const detailText = events.map(item => item.text).join('\n');
   return {
-    title: isShot ? '猎枪结算' : '放逐结果',
+    title: isShot ? 'The hunter’s shot' : 'Banishment result',
     detail: detailText,
     kind: 'resolution',
     day: event.day,
     casualties,
     spared,
     isShot,
-    next: casualties.length && !isShot ? '听取放逐遗言' : '继续',
+    next: casualties.length && !isShot ? 'Hear the last words' : 'Continue',
     banner: {
       tone: spared ? 'peace' : 'blood',
       icon: isShot ? '⌖' : spared ? '—' : '✕',
-      kicker: `第 ${event.day} 天 · ${isShot ? '猎人技能发动' : '投票裁决'}`,
+      kicker: `Day ${event.day} · ${isShot ? 'The hunter fires' : 'The vote decides'}`,
       headline: spared
-        ? '再次平票 · 本轮无人放逐'
+        ? 'Tied again · no one is banished this round'
         : isShot
           ? detailText.split('\n')[0]
-          : `${casualties.map(id => seatName(view, id)).join('、')} 被投票放逐`,
-      subtitle: spared ? '所有候选人留在场上，即将入夜' : (isShot ? '' : '放逐者将留下最后一次公开遗言'),
+          : `${casualties.map(id => seatName(view, id)).join(', ')} is banished by vote`,
+      subtitle: spared ? 'All candidates stay at the table; night is about to fall' : (isShot ? '' : 'The banished player will now give their last public words'),
     },
   };
 }
@@ -377,7 +377,7 @@ export function readingTime(cue) {
       return 4200;
     case 'speech':
     default:
-      // 约 28ms/字 打字浮现 + 2200ms 停顿思考余韵
+      // about 28 ms per character of typing, plus a 2200 ms pause to let it land
       return Math.min(24000, Math.max(4200, 2300 + chars * 95));
   }
 }
