@@ -5,11 +5,11 @@
         id: "deepseek-official/deepseek-flash", api_model: "deepseek-flash",
         label: "deepseek-flash", provider: "deepseek-official", configured: true,
         reconstruction: true, context_window: 1048576, thinking_control: "deepseek",
-        format: "DeepSeek V4.1 Flash 官方参考编码", 
+        format: "DeepSeek V4.1 Flash official reference encoding", 
         format_source: "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/tree/main/encoding",
     };
     const base = new URL(".", document.currentScript.src);
-    const toolLibrary = import(new URL("agent-tools.mjs?v=2", base));
+    const toolLibrary = import(new URL("agent-tools.mjs?v=20261220a", base));
     window.slateTools = toolLibrary;
     const live = "https://api.deepseek.com";
     let key = "";
@@ -22,7 +22,7 @@
 
     function reference(action, payload) {
         if (!worker) {
-            worker = new Worker(new URL("slate-worker.mjs?v=3", base), { type: "module" });
+            worker = new Worker(new URL("slate-worker.mjs?v=20261220a", base), { type: "module" });
             worker.onmessage = ({ data }) => {
                 const job = pending.get(data.id);
                 if (!job) return;
@@ -30,7 +30,7 @@
                 if (data.error) job.reject(new Error(data.error)); else job.resolve(data.result);
             };
             worker.onerror = () => {
-                for (const job of pending.values()) job.reject(new Error("无法加载浏览器参考编码器。"));
+                for (const job of pending.values()) job.reject(new Error("Cannot load the browser reference encoder."));
                 pending.clear();
                 worker.terminate();
                 worker = null;
@@ -95,13 +95,13 @@
         const { messages, tools, thinking, effort, max_tokens } = body;
         if (!Array.isArray(messages) || !messages.length ||
             messages.some((item) => !item || !["system", "user", "assistant", "tool"].includes(item.role))) {
-            throw new Error("messages 必须包含有效的消息角色。");
+            throw new Error("messages must contain valid message roles.");
         }
         if (!Number.isInteger(max_tokens) || max_tokens < 1 || max_tokens > 8192) {
-            throw new Error("输出上限应为 1–8192 的整数。");
+            throw new Error("The output limit must be an integer from 1 to 8192.");
         }
         if (messages.some((item, index) => item.prefix && (index !== messages.length - 1 || item.role !== "assistant"))) {
-            throw new Error("prefix=true 只允许用于最后一条 assistant 消息。");
+            throw new Error("prefix=true is only allowed on the last assistant message.");
         }
         const request = {
             model: model.api_model,
@@ -118,7 +118,7 @@
     async function preview(body) {
         const request = draft(body);
         if (body.thinking && body.effort === "high" && !body.tools?.length &&
-            body.messages.length === 2 && body.messages[1].content === "17×23 等于多少？") {
+            body.messages.length === 2 && body.messages[1].content === "What is 17×23?") {
             sample ??= fetch(new URL("slate-sample.json", base)).then((response) =>
                 response.ok ? response.json() : null
             ).catch(() => null);
@@ -134,7 +134,7 @@
         if (key) return;
         const dialog = document.getElementById("connection-dialog");
         if (!dialog.open) dialog.showModal();
-        throw new Error("填入 DeepSeek API Key 后，重新点击生成。");
+        throw new Error("Enter a DeepSeek API key, then click Generate again.");
     }
 
     async function upstream(request, signal) {
@@ -195,7 +195,7 @@
         } finally {
             await reader.cancel().catch(() => {});
         }
-        if (!complete && !finish_reason) throw new Error("流式连接提前结束。");
+        if (!complete && !finish_reason) throw new Error("The stream ended early.");
         if (tools.size) message.tool_calls = [...tools.entries()].sort(([a], [b]) => a - b).map(([, call]) => call);
         return { ...metadata, choices: [{ index: 0, message, finish_reason }], usage };
     }
@@ -217,7 +217,7 @@
             endpoint_url: endpoint, api_request: request, input, response: result, generated,
             input_with_local_origins: body.messages, usage: result.usage, finish_reason: choice?.finish_reason,
             compaction_draft_id: body.compaction_draft_id, elapsed_ms: performance.now() - started,
-            evidence: stream ? "浏览器直连 DeepSeek；response 由流式返回聚合" : "浏览器直连 DeepSeek",
+            evidence: stream ? "Browser connects to DeepSeek directly; the response is assembled from the stream" : "Browser connects to DeepSeek directly",
         });
         if (body.compaction_draft_id) {
             const comparison = await records("get", body.compaction_draft_id);
@@ -259,11 +259,11 @@
                 emit({ type: "tools_selected", count: calls.length });
                 for (const call of calls) {
                     signal?.throwIfAborted();
-                    const name = call.function?.name || "未知工具";
+                    const name = call.function?.name || "unknown tool";
                     emit({ type: "tool_pending", name, mode });
                     const { content, success, execution } = await tools.resolveToolCall(call, mode, enabled, signal);
                     messages.push({ role: "tool", tool_call_id: call.id, content,
-                        _origin: execution === "manual" ? "人类回填的工具返回" : "浏览器自动执行的工具返回" });
+                        _origin: execution === "manual" ? "Tool result filled in by a human" : "Tool result run automatically in the browser" });
                     turn.observations.push({ call_id: call.id, content, success, execution });
                     await save(run);
                     emit({ type: "tool_result", name, success, execution, characters: content.length });
@@ -300,7 +300,7 @@
 
     async function comparison(body) {
         const before = await records("get", body.before_record_id);
-        if (before?.type !== "inference") throw new Error("请先选择一条推理记录。");
+        if (before?.type !== "inference") throw new Error("Choose an inference record first.");
         const after = await preview({ ...body, max_tokens: 1, messages: body.after });
         return save({
             id: crypto.randomUUID(), type: "compaction_draft", created_at: new Date().toISOString(),
@@ -334,7 +334,7 @@
             }
             if (route === "/api/agent/export") {
                 const run = (await exportableRuns()).find((item) => item.id === body?.id);
-                if (!run) throw new Error("没有可导出的 Agent 运行。");
+                if (!run) throw new Error("There is no agent run to export.");
                 return Response.json(slateAtif.build(run));
             }
             if (route === "/api/history") {
@@ -350,7 +350,7 @@
                 const record = memory.get(id) || await records("get", id);
                 if (record) return Response.json(record);
             }
-            return Response.json({ error: "此浏览器版本没有该接口。" }, { status: 404 });
+            return Response.json({ error: "This browser version does not support that API." }, { status: 404 });
         } catch (error) {
             return Response.json({ error: error.message }, { status: 400 });
         }
@@ -363,14 +363,14 @@
     document.getElementById("save-connection").onclick = () => {
         key = input.value.trim();
         input.value = "";
-        connection.textContent = key ? "已填 API Key" : "连接 DeepSeek";
+        connection.textContent = key ? "API key entered" : "Connect DeepSeek";
         connection.classList.toggle("online", Boolean(key));
         dialog.close();
     };
     document.getElementById("clear-connection").onclick = () => {
         key = "";
         input.value = "";
-        connection.textContent = "连接 DeepSeek";
+        connection.textContent = "Connect DeepSeek";
         connection.classList.remove("online");
         dialog.close();
     };

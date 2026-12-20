@@ -46,5 +46,5 @@ def dispatch(action, payload):
     elif action == "field":
         result = {"tokens": trajectory_import.tokenize_field(PUBLIC_MODEL, body["text"])}
     else:
-        raise ValueError("未知的浏览器参考操作")
+        raise ValueError("Unknown browser reference operation")
     return json.dumps(result, ensure_ascii=False)

@@ -13,24 +13,24 @@
 const $ = (id) => document.getElementById(id);
 
 const SYMBOLS = {
-  S: { label: "初始前缀", tag: "prefix", color: "var(--format)" },
-  U: { label: "用户侧输入", tag: "input", color: "var(--prompt)" },
-  R: { label: "推理", tag: "reason", color: "var(--cot)" },
-  M: { label: "assistant 正文", tag: "text", color: "var(--message)" },
-  T: { label: "工具调用", tag: "call", color: "var(--call)" },
-  O: { label: "工具返回", tag: "return", color: "var(--observation)" },
-  C: { label: "压缩操作", tag: "cut", color: "var(--warn)" },
-  "?": { label: "未识别的 source", tag: "unknown", color: "var(--danger)" },
+  S: { label: "Initial prefix", tag: "prefix", color: "var(--format)" },
+  U: { label: "User-side input", tag: "input", color: "var(--prompt)" },
+  R: { label: "Reasoning", tag: "reason", color: "var(--cot)" },
+  M: { label: "Assistant content", tag: "text", color: "var(--message)" },
+  T: { label: "Tool call", tag: "call", color: "var(--call)" },
+  O: { label: "Tool result", tag: "return", color: "var(--observation)" },
+  C: { label: "Compaction", tag: "cut", color: "var(--warn)" },
+  "?": { label: "Unrecognised source", tag: "unknown", color: "var(--danger)" },
 };
 
 const STATES = {
-  rendered: { label: "渲染文本", note: "模型上下文的可读分段；此视图不判定训练损失掩码", cls: "neutral" },
-  condition: { label: "条件", note: "只作为条件，不计损失", cls: "neutral" },
-  target: { label: "监督目标", note: "ATIF 声明该步可训练", cls: "target" },
-  ignored: { label: "不进入训练", note: "ATIF 声明 trainable=false、失败或未完成", cls: "bad" },
-  summary: { label: "摘要", note: "压缩摘要正文，不是训练目标", cls: "summary" },
-  unknown: { label: "未声明", note: "ATIF 未提供 call_kind/trainable", cls: "neutral" },
-  control: { label: "控制", note: "压缩边界，不是提示词块", cls: "control" },
+  rendered: { label: "Rendered text", note: "Readable segments of the model context; this view does not decide the training loss mask", cls: "neutral" },
+  condition: { label: "Condition", note: "Condition only, no loss", cls: "neutral" },
+  target: { label: "Supervised target", note: "ATIF declares this step trainable", cls: "target" },
+  ignored: { label: "Not trained", note: "ATIF declares trainable=false, failed or incomplete", cls: "bad" },
+  summary: { label: "Summary", note: "Compaction summary text, not a training target", cls: "summary" },
+  unknown: { label: "Undeclared", note: "ATIF provides no call_kind/trainable", cls: "neutral" },
+  control: { label: "Control", note: "Compaction boundary, not a prompt block", cls: "control" },
 };
 
 const SUBSCRIPT = "₀₁₂₃₄₅₆₇₈₉";
@@ -87,7 +87,7 @@ function keyChip(key, options = {}) {
     return chip;
   }
   const chip = el("button", "key" + (options.dropped ? " dropped" : ""), notation(block.symbol, block.index));
-  chip.title = block.title + " · " + block.chars + " 字符";
+  chip.title = block.title + " · " + block.chars + " chars";
   chip.onclick = (event) => {
     if (event && event.stopPropagation) event.stopPropagation();
     openBlock(key);
@@ -100,7 +100,7 @@ function appendChecked(list, checks) {
     const ok = check.ok;
     const row = el("li", ok === true ? "ok" : ok === false ? "bad" : "neutral");
     row.append(el("b", "", ok === true ? "✓" : ok === false ? "✗" : "·"));
-    const detail = check.detail ? "（" + check.detail + "）" : "";
+    const detail = check.detail ? " (" + check.detail + ")" : "";
     row.append(el("span", "", check.label + detail));
     list.append(row);
   }
@@ -110,7 +110,7 @@ function textBlock(text, options = {}) {
   const pre = el("pre", "blk-text" + (options.dim ? " dim" : ""));
   if (state.query && text) appendHighlighted(pre, text, state.query);
   else pre.textContent = text || "";
-  pre.title = "点击展开 / 收起";
+  pre.title = "Click to expand / collapse";
   pre.onclick = () => pre.classList.toggle("open");
   return pre;
 }
@@ -141,12 +141,12 @@ async function openSource(load, label) {
     const payload = await load();
     if (version === inputVersion) show(payload);
   } catch (error) {
-    if (version === inputVersion) notice("载入失败：" + error.message, "error");
+    if (version === inputVersion) notice("Load failed: " + error.message, "error");
   }
 }
 
 function openFile(file, files = []) {
-  if (file) openSource(() => trajectorySource.open(file, files), "正在读取本机文件 " + file.name + " …");
+  if (file) openSource(() => trajectorySource.open(file, files), "Reading the local file " + file.name + " …");
 }
 
 function loadFolder(files) {
@@ -154,7 +154,7 @@ function loadFolder(files) {
   const select = $("library-select");
   const choices = files.filter((file) => /\.json$/i.test(file.name)
     && !file.webkitRelativePath.split("/").includes("captures"));
-  const placeholder = el("option", "", "选择目录中的 ATIF …");
+  const placeholder = el("option", "", "Choose an ATIF in the folder…");
   placeholder.value = "";
   select.replaceChildren(placeholder);
   for (const file of choices) {
@@ -167,13 +167,13 @@ function loadFolder(files) {
     select.value = String(files.indexOf(choices[0]));
     openFile(choices[0], files);
   } else {
-    notice(choices.length ? "选择目录中的 ATIF JSON，捕获文件会在打开对应轮次时读取。"
-      : "目录中没有可选择的 ATIF JSON。");
+    notice(choices.length ? "Choose an ATIF JSON in the folder; capture files are read when the matching round is opened."
+      : "The folder has no ATIF JSON to choose.");
   }
 }
 
 function loadSample() {
-  openSource(() => trajectorySource.sample(), "正在读取合成示例…");
+  openSource(() => trajectorySource.sample(), "Loading the synthetic sample…");
 }
 
 /* -------------------------------------------------------------------- render */
@@ -211,7 +211,7 @@ function show(payload) {
   state.requests = new Map();
   state.prefixRequest += 1;
   $("filter").value = "";
-  $("source-kind").textContent = (payload.source_kind === "sample" ? "合成示例：" : "本机文件：") + (payload.meta.source || "");
+  $("source-kind").textContent = (payload.source_kind === "sample" ? "Synthetic sample: " : "Local file: ") + (payload.meta.source || "");
   $("raw-link").hidden = false;
   state.rawHref = payload.raw_url;
   state.filename = payload.filename;
@@ -219,32 +219,32 @@ function show(payload) {
   $("raw-link").download = state.filename;
 
   $("requests").replaceChildren();
-  $("request-body").replaceChildren(el("p", "empty", "选择左侧一次请求。"));
+  $("request-body").replaceChildren(el("p", "empty", "Choose a request on the left."));
 
   const meta = payload.meta;
   const captures = meta.captures || {};
   const parts = [];
-  parts.push((meta.agent && meta.agent.model_name) || "未知模型");
-  parts.push(meta.steps + " 步");
-  parts.push(payload.blocks.length + " 块");
-  if (meta.tool_definitions !== null && meta.tool_definitions !== undefined) parts.push(meta.tool_definitions + " 个函数定义");
-  if ((meta.provider_tool_declarations || []).length) parts.push(meta.provider_tool_declarations.length + " 个供应商声明");
-  if (captures.requests) parts.push(captures.requests + " 次请求捕获");
-  if (meta.compactions) parts.push(meta.compactions + " 次压缩");
+  parts.push((meta.agent && meta.agent.model_name) || "unknown model");
+  parts.push(meta.steps + " steps");
+  parts.push(payload.blocks.length + " blocks");
+  if (meta.tool_definitions !== null && meta.tool_definitions !== undefined) parts.push(meta.tool_definitions + " function definitions");
+  if ((meta.provider_tool_declarations || []).length) parts.push(meta.provider_tool_declarations.length + " provider declarations");
+  if (captures.requests) parts.push(captures.requests + " request captures");
+  if (meta.compactions) parts.push(meta.compactions + " compactions");
   $("meta-line").textContent = parts.join(" · ");
   const details = [];
   if (meta.final_metrics && meta.final_metrics.total_prompt_tokens) {
-    details.push("累计输入 " + count(meta.final_metrics.total_prompt_tokens) + " tokens（ATIF 汇总）");
+    details.push("Total input " + count(meta.final_metrics.total_prompt_tokens) + " tokens (ATIF total)");
   }
-  if (meta.warnings && meta.warnings.length) details.push(meta.warnings.length + " 条告警");
-  $("meta-line").title = details.join("；");
-  $("schema-chip").textContent = (meta.schema || "ATIF") + (payload.source_kind === "sample" ? " · 合成示例" : " · 本机");
+  if (meta.warnings && meta.warnings.length) details.push(meta.warnings.length + " warnings");
+  $("meta-line").title = details.join("; ");
+  $("schema-chip").textContent = (meta.schema || "ATIF") + (payload.source_kind === "sample" ? " · synthetic sample" : " · local");
   if (!captures.available) {
-    notice("已载入 " + (meta.source || "ATIF") + "：没有捕获目录，请求视图只显示 ATIF 元数据。");
+    notice("Loaded " + (meta.source || "ATIF") + ": no capture folder, so the request view shows only ATIF metadata.");
   } else if (!captures.requests) {
-    notice("已载入 " + (meta.source || "ATIF") + "：有捕获目录，但这条轨迹没有请求快照。", "");
+    notice("Loaded " + (meta.source || "ATIF") + ": there is a capture folder, but this trajectory has no request snapshots.", "");
   } else {
-    notice("已载入 " + (meta.source || "ATIF") + "：" + captures.requests + " 次请求快照，读取时逐个核对 SHA256。", "good");
+    notice("Loaded " + (meta.source || "ATIF") + ": " + captures.requests + " request snapshots; each SHA256 is checked when read.", "good");
   }
   switchMode("archive", true);
 }
@@ -262,7 +262,7 @@ function renderLegend() {
     button.append(document.createTextNode(symbol));
     const sup = el("sup", "", String(value));
     button.append(sup);
-    button.title = SYMBOLS[symbol].label + "：" + value + " 块；点击只看这一类";
+    button.title = SYMBOLS[symbol].label + ": " + value + " blocks; click to show only this kind";
     button.setAttribute("aria-pressed", state.symbols.has(symbol) ? "true" : "false");
     button.onclick = () => {
       if (state.symbols.has(symbol)) state.symbols.delete(symbol);
@@ -288,16 +288,16 @@ function renderToolDefinitions() {
   list.replaceChildren();
   if (panel.hidden) return;
   list.append(el("p", "hintline", provenance.evidence_label ||
-    "文件声明的工具定义；不代表已核对历史服务端渲染文本。"));
+    "Tool definitions declared in the file; they do not mean the historical server-rendered text has been verified."));
   for (const tool of definitions.concat(provider)) {
     const definition = tool.function || tool;
     const name = definition.name || tool.type || "tool";
     const details = el("details", "item");
     const calls = usage[name] || (name === "web_search" ? usage.web_search_call : 0) || 0;
-    const summary = el("summary", "item-name", name + " · " + calls + " 次调用");
-    details.append(el("p", "hintline", tool.type === "function" ? "字段：agent.tool_definitions" : "扩展字段：agent.extra.provider_tool_declarations"));
+    const summary = el("summary", "item-name", name + " · " + calls + " calls");
+    details.append(el("p", "hintline", tool.type === "function" ? "Field: agent.tool_definitions" : "Extension field: agent.extra.provider_tool_declarations"));
     details.append(summary);
-    if (tool.type === "web_search") details.append(el("p", "hintline", "服务端搜索启用声明；不包含服务端内部工具参数定义。"));
+    if (tool.type === "web_search") details.append(el("p", "hintline", "Declares that server-side search is enabled; does not include the server’s internal tool parameter definitions."));
     if (definition.description) details.append(el("p", "hintline", definition.description));
     const pre = textBlock(JSON.stringify(tool, null, 2));
     pre.classList.add("open");
@@ -306,11 +306,11 @@ function renderToolDefinitions() {
   }
   for (const item of rejected) {
     list.append(el("p", "hintline", item.name + " · " + item.calls +
-      " 次尝试，返回 unsupported call；保留调用记录，不伪造工具定义。"));
+      " attempt(s) returned an unsupported call; the call record is kept and no tool definition is invented."));
   }
   if (provenance.source_tools_sha256) {
     const details = el("details", "item");
-    details.append(el("summary", "item-name", "定义来源与筛选依据"));
+    details.append(el("summary", "item-name", "Definition source and filter basis"));
     details.append(textBlock(JSON.stringify(provenance, null, 2)));
     list.append(details);
   }
@@ -325,25 +325,25 @@ function renderBoundary() {
     if (notes[key]) list.append(el("li", "", notes[key]));
   }
   if (view.meta.warnings && view.meta.warnings.length) {
-    list.append(el("li", "", view.meta.warnings.length + " 条告警；见「证据边界」。"));
+    list.append(el("li", "", view.meta.warnings.length + " warnings; see “Evidence boundary”."));
   }
   const detail = $("boundary-detail");
   detail.replaceChildren();
-  const intro = el("p", "", "本页提供原始 ATIF 字段、官方模板重建与捕获请求三种证据层次。序列 H 与模型上下文使用同一份渲染文本；重建规则和未核验内容明确标注，不声称历史服务端实收 token 已被还原。");
+  const intro = el("p", "", "This page offers three layers of evidence: the raw ATIF fields, the official-template rebuild, and the captured requests. Sequence H and the model context use the same rendered text; rebuild rules and unverified content are labelled clearly, and the page does not claim to have restored the tokens the server historically received.");
   detail.append(intro);
   const ul = el("ul");
   for (const key of ["archive", "request", "tokens", "narrative", "compaction"]) {
     if (notes[key]) ul.append(el("li", "", notes[key]));
   }
-  ul.append(el("li", "", "块 token 数一律不显示：逐块分词相加不等于一次请求的输入长度，ATIF metrics 只属于请求。"));
-  ul.append(el("li", "", "压缩的保留范围、注入消息和摘要正文都来自 sidecar 文件；没有 sidecar 时明确显示「无法核对」。"));
-  ul.append(el("li", "", "本地重建的 token ID 序列会核对首尾标记与长度，但计数相同不证明逐 token 相同。"));
+  ul.append(el("li", "", "Per-block token counts are never shown: adding up per-block tokenisations does not equal one request’s input length, and ATIF metrics belong only to requests."));
+  ul.append(el("li", "", "The kept range, injected messages and summary text of a compaction all come from sidecar files; without a sidecar the page says plainly “cannot verify”."));
+  ul.append(el("li", "", "The locally rebuilt token ID sequence is checked for its start and end markers and its length, but equal counts do not prove the tokens are identical."));
   if (view.meta.warnings && view.meta.warnings.length) {
-    ul.append(el("li", "", "本次载入告警：" + view.meta.warnings.join("；")));
+    ul.append(el("li", "", "Warnings for this load: " + view.meta.warnings.join("; ")));
   }
   detail.append(ul);
   if (view.meta.captures && view.meta.captures.directory) {
-    detail.append(el("p", "", "捕获目录：" + view.meta.captures.directory));
+    detail.append(el("p", "", "Capture folder: " + view.meta.captures.directory));
   }
 }
 
@@ -372,7 +372,7 @@ function renderRibbon() {
     const button = el("button");
     button.style.setProperty("--sym", color(block.symbol));
     button.style.flexGrow = String(Math.max(1, Math.sqrt(Math.max(block.chars, 40))));
-    button.title = notation(block.symbol, block.index) + " · " + block.title + " · " + block.chars + " 字符";
+    button.title = notation(block.symbol, block.index) + " · " + block.title + " · " + block.chars + " chars";
     button.setAttribute("aria-label", button.title);
     button.dataset.key = block.key;
     button.onclick = () => openBlock(block.key);
@@ -410,7 +410,7 @@ function renderStream(start = 0) {
   // Small archives render in one pass; long ones append in batches.
   state.batch = blocks.length <= 80 ? Math.max(blocks.length, 1) : 24;
   if (!blocks.length) {
-    $("stream").append(el("li", "empty-state", "没有匹配的块。清空查找或点击已选中的记号取消筛选。"));
+    $("stream").append(el("li", "empty-state", "No matching blocks. Clear the search or click the selected symbol to remove the filter."));
     $("stream-more").hidden = true;
     return;
   }
@@ -433,7 +433,7 @@ function appendBlocks() {
   more.hidden = limit >= blocks.length && !state.firstBlock;
   $("prev-batch").hidden = !state.firstBlock;
   $("more").hidden = limit >= blocks.length;
-  $("more-count").textContent = "第 " + (state.firstBlock + 1) + "–" + limit + " 块，共 " + blocks.length + " 块";
+  $("more-count").textContent = "Turn " + (state.firstBlock + 1) + "–" + limit + " of " + blocks.length + " blocks";
 }
 
 function blockRow(block) {
@@ -458,7 +458,7 @@ function blockRow(block) {
   head.append(stateChip);
   if (block.request) {
     const chip = el("button", "chip", block.request);
-    chip.title = "打开这次请求的捕获快照";
+    chip.title = "Open this request’s capture snapshot";
     chip.onclick = (event) => {
       event.stopPropagation();
       switchMode("v", true);
@@ -467,20 +467,20 @@ function blockRow(block) {
     head.append(chip);
   }
   for (const flag of block.flags || []) {
-    const chip = el("span", "chip warn", flag.includes("model_visible") ? "有未进入训练的返回" : "标记");
+    const chip = el("span", "chip warn", flag.includes("model_visible") ? "has untrained returns" : "marked");
     chip.title = flag;
     head.append(chip);
   }
   if (block.compaction) {
     const chip = el("span", "chip summary", "→ " + block.compaction);
-    chip.title = "这块正文是压缩操作 " + block.compaction + " 的摘要来源";
+    chip.title = "This text is the summary source of compaction " + block.compaction + "";
     head.append(chip);
   }
   const meta = el("span", "blk-meta");
   const bits = [];
   if (block.step_id !== null && block.step_id !== undefined) bits.push("steps[" + block.step_id + "]");
-  bits.push(count(block.chars) + " 字符");
-  if (block.call && block.call.prompt_tokens) bits.push("请求 " + count(block.call.prompt_tokens) + " tok");
+  bits.push(count(block.chars) + " chars");
+  if (block.call && block.call.prompt_tokens) bits.push("request " + count(block.call.prompt_tokens) + " tok");
   meta.textContent = bits.join(" · ");
   head.append(meta);
   body.append(head);
@@ -494,7 +494,7 @@ function blockRow(block) {
 
   if (block.text) {
     const actions = el("div", "blk-actions");
-    const full = el("button", "mini", "展开 / 收起文本");
+    const full = el("button", "mini", "Expand / collapse text");
     full.onclick = (event) => {
       event.stopPropagation();
       const pre = body.querySelector(".blk-text");
@@ -502,7 +502,7 @@ function blockRow(block) {
     };
     actions.append(full);
     if (block.truncated) {
-      const need = el("button", "mini", "载入完整文本（" + count(block.chars) + " 字符）");
+      const need = el("button", "mini", "Load full text (" + count(block.chars) + " chars)");
       need.onclick = (event) => {
         event.stopPropagation();
         loadFullText(block.key);
@@ -525,10 +525,10 @@ function itemsList(block) {
     const name = el("span", "item-name", item.name || item.title || (block.symbol === "O" ? "return" : "args"));
     summary.append(name);
     if (item.call_id) summary.append(el("span", "item-ref", item.call_id));
-    if (item.model_visible === false) summary.append(el("span", "chip warn", "未进入训练"));
-    if (item.harness_truncated) summary.append(el("span", "chip warn", "已截断"));
-    const meta = el("span", "item-meta", count(item.chars) + " 字符"
-      + (item.raw_chars ? " · 原文 " + count(item.raw_chars) : ""));
+    if (item.model_visible === false) summary.append(el("span", "chip warn", "not trained"));
+    if (item.harness_truncated) summary.append(el("span", "chip warn", "truncated"));
+    const meta = el("span", "item-meta", count(item.chars) + " chars"
+      + (item.raw_chars ? " · raw " + count(item.raw_chars) : ""));
     summary.append(meta);
     details.append(summary);
     if (item.text) details.append(textBlock(item.text));
@@ -550,7 +550,7 @@ async function loadFullText(key) {
     const data = await api(path);
     if (state.token !== token || state.view !== view) return;
     const full = data.blocks && data.blocks[0];
-    if (!full) throw new Error("服务端没有返回完整文本");
+    if (!full) throw new Error("The server did not return the full text");
     const block = state.view.blocks.find((item) => item.key === key);
     if (!block) return;
     block.text = full.text;
@@ -564,9 +564,9 @@ async function loadFullText(key) {
       fresh.querySelector(".blk-text")?.classList.add("open");
     }
     if (state.selected === key) renderInspector();
-    notice("已载入 " + key + " 的完整文本（" + count(full.chars) + " 字符）。", "good");
+    notice("Loaded " + key + "’s full text (" + count(full.chars) + " chars).", "good");
   } catch (error) {
-    if (state.token === token) notice("载入完整文本失败：" + error.message, "error");
+    if (state.token === token) notice("Failed to load the full text: " + error.message, "error");
   } finally {
     PREVIEW_LOADING.delete(loadKey);
   }
@@ -581,39 +581,39 @@ function compactionRow(block) {
   const head = el("div", "cut-head");
   head.append(el("span", "cut-badge", notation(block.symbol, block.index)));
   head.append(el("span", "cut-title", block.title));
-  head.append(el("span", "chip control", "控制边界"));
+  head.append(el("span", "chip control", "control boundary"));
   const meta = el("span", "blk-meta");
   meta.textContent = block.step_id !== null && block.step_id !== undefined ? "steps[" + block.step_id + "]" : "";
   head.append(meta);
   card.append(head);
 
   const notes = [];
-  if (block.control_note) notes.push("ATIF 记录的控制说明（不是模型输入）：" + block.control_note);
+  if (block.control_note) notes.push("Control note from the ATIF record (not model input): " + block.control_note);
   if (!block.before || block.before.messages === null) {
     notes.push(state.archiveView.meta.captures.available && block.references
-      ? (block.captureChecked ? "压缩所需的捕获文件缺失或核对失败。" : "打开此块读取并校验相关捕获文件。")
-      : "当前只有 ATIF 声明的压缩边界。核对保留范围需要捕获文件。");
+      ? (block.captureChecked ? "The capture files needed for the compaction are missing or failed the check." : "Open this block to read and check the related capture files.")
+      : "Only the ATIF-declared compaction boundary is available. Checking the kept range needs capture files.");
   }
   for (const note of notes) card.append(el("p", "blk-note", note));
 
   if (block.before && block.before.messages !== null) {
     const flow = el("div", "cut-flow");
-    flow.append(box("压缩前", block.before.messages + " 条"));
+    flow.append(box("Before compaction", block.before.messages + " messages"));
     flow.append(el("span", "arrow", "→"));
-    flow.append(box("保留", String((block.kept || []).length) + " 条"));
-    flow.append(box("丢弃", String((block.dropped || []).length) + " 条"));
-    flow.append(box("注入", String((block.injected || []).length) + " 条"));
+    flow.append(box("Kept", String((block.kept || []).length) + " messages"));
+    flow.append(box("Dropped", String((block.dropped || []).length) + " messages"));
+    flow.append(box("Injected", String((block.injected || []).length) + " messages"));
     if (block.after) flow.append(el("span", "arrow", "→"));
-    if (block.after) flow.append(box("压缩后", block.after.messages + " 条"));
+    if (block.after) flow.append(box("After compaction", block.after.messages + " messages"));
     card.append(flow);
 
     const grid = el("div", "cut-grid");
-    grid.append(section("保留原文（按实际顺序）", (block.before.blocks || []).filter((key) => (block.after.blocks || []).includes(key))));
-    grid.append(section("不再作为原文", block.dropped_blocks || [], true));
+    grid.append(section("Kept originals (in actual order)", (block.before.blocks || []).filter((key) => (block.after.blocks || []).includes(key))));
+    grid.append(section("No longer kept as originals", block.dropped_blocks || [], true));
     const injected = block.injected || [];
-    grid.append(section("注入的消息", null, false, injected.length
-      ? injected.map((entry) => (entry.role || "?") + " · " + count(entry.chars) + " 字符，来自 harness 包装的摘要").join("；")
-      : "无"));
+    grid.append(section("Injected messages", null, false, injected.length
+      ? injected.map((entry) => (entry.role || "?") + " · " + count(entry.chars) + " chars, from the harness-wrapped summary").join("; ")
+      : "none"));
     grid.append(summarySection(block));
     card.append(grid);
 
@@ -643,7 +643,7 @@ function section(title, keys, dropped, text) {
     for (const key of keys) row.append(keyChip(key, { dropped }));
     node.append(row);
   } else if (keys) {
-    node.append(el("p", "", "无"));
+    node.append(el("p", "", "none"));
   }
   if (text) node.append(el("p", "", text));
   return node;
@@ -651,24 +651,24 @@ function section(title, keys, dropped, text) {
 
 function summarySection(block) {
   const node = el("section");
-  node.append(el("h3", "", "摘要 Σ"));
+  node.append(el("h3", "", "Summary Σ"));
   const row = el("div", "keys");
   if (block.summary_block) row.append(keyChip(block.summary_block));
-  if (block.summary_chars) row.append(el("span", "item-meta", count(block.summary_chars) + " 字符"));
+  if (block.summary_chars) row.append(el("span", "item-meta", count(block.summary_chars) + " chars"));
   node.append(row);
-  if (block.summary_matches === false) node.append(el("p", "", "✗ 摘要正文与 summary.txt 不一致（见下方核对）"));
+  if (block.summary_matches === false) node.append(el("p", "", "✗ The summary text does not match summary.txt (see the check below)"));
   else if (block.summary_matches === null || block.summary_matches === undefined) {
-    node.append(el("p", "", "未读取 summary.txt，无法核对"));
+    node.append(el("p", "", "summary.txt not read, cannot verify"));
   }
   return node;
 }
 
 function referenceRow(block) {
   const row = el("div", "blk-actions");
-  const kinds = { prior_messages: "压缩前消息", effective_messages: "压缩后消息", summary: "summary.txt", native_compaction_event: "原生事件" };
+  const kinds = { prior_messages: "Pre-compaction messages", effective_messages: "Post-compaction messages", summary: "summary.txt", native_compaction_event: "Native event" };
   for (const [kind, label] of Object.entries(kinds)) {
     if (!(block.references || {})[kind]) continue;
-    row.append(download("下载 " + label, block.key + "." + kind));
+    row.append(download("Download " + label, block.key + "." + kind));
   }
   return row;
 }
@@ -676,15 +676,15 @@ function referenceRow(block) {
 /* ------------------------------------------------------------------ analysis */
 
 const ANALYSIS_PART = {
-  S: { label: "系统前缀", color: "var(--format)" },
-  U: { label: "用户侧输入", color: "var(--prompt)" },
-  R: { label: "推理", color: "var(--cot)" },
-  M: { label: "assistant 正文", color: "var(--message)" },
-  T: { label: "工具调用", color: "var(--call)" },
-  O: { label: "工具返回", color: "var(--observation)" },
-  C: { label: "压缩操作", color: "var(--warn)" },
-  D: { label: "工具定义", color: "var(--accent)" },
-  "?": { label: "未识别", color: "var(--danger)" },
+  S: { label: "System prefix", color: "var(--format)" },
+  U: { label: "User-side input", color: "var(--prompt)" },
+  R: { label: "Reasoning", color: "var(--cot)" },
+  M: { label: "Assistant content", color: "var(--message)" },
+  T: { label: "Tool call", color: "var(--call)" },
+  O: { label: "Tool result", color: "var(--observation)" },
+  C: { label: "Compaction", color: "var(--warn)" },
+  D: { label: "Tool definitions", color: "var(--accent)" },
+  "?": { label: "Unrecognised", color: "var(--danger)" },
 };
 
 function share(part) {
@@ -708,13 +708,13 @@ function renderAnalysisKpi(data) {
   const box = $("an-kpi");
   box.replaceChildren();
   const kpi = data.kpi || {};
-  box.append(metricCard("生成点", count(kpi.calls || 0), "/ " + (kpi.steps || 0) + " 步"));
-  box.append(metricCard("累计输入", count(kpi.prompt_total), "tokens · 各次求和"));
-  box.append(metricCard("峰值上下文", count(kpi.prompt_peak), "tokens · 单次"));
-  box.append(metricCard("累计输出", count(kpi.completion_total), "tokens"));
-  box.append(metricCard("缓存命中", kpi.cache_rate === null || kpi.cache_rate === undefined ? "—" : share(kpi.cache_rate),
-    kpi.cached_total ? count(kpi.cached_total) + " cached" : "ATIF 未报告"));
-  box.append(metricCard("推理输出", count(kpi.reasoning_total), "tokens · 占输出"));
+  box.append(metricCard("Generations", count(kpi.calls || 0), "/ " + (kpi.steps || 0) + " steps"));
+  box.append(metricCard("Total input", count(kpi.prompt_total), "tokens · summed over calls"));
+  box.append(metricCard("Peak context", count(kpi.prompt_peak), "tokens · single call"));
+  box.append(metricCard("Total output", count(kpi.completion_total), "tokens"));
+  box.append(metricCard("Cache hits", kpi.cache_rate === null || kpi.cache_rate === undefined ? "—" : share(kpi.cache_rate),
+    kpi.cached_total ? count(kpi.cached_total) + " cached" : "not reported by ATIF"));
+  box.append(metricCard("Reasoning output", count(kpi.reasoning_total), "tokens · share of output"));
 }
 
 function renderAnalysisComposition(data) {
@@ -723,9 +723,9 @@ function renderAnalysisComposition(data) {
   box.replaceChildren();
   const composition = data.composition || {};
   const parts = composition.parts || [];
-  if (note) note.textContent = parts.length ? count(composition.total_chars) + " 字符 · 按块统计，不是 token 分解" : "";
+  if (note) note.textContent = parts.length ? count(composition.total_chars) + " chars · counted per block, not a token breakdown" : "";
   if (!parts.length) {
-    box.append(emptyNote("这条轨迹没有可统计的块。"));
+    box.append(emptyNote("This trajectory has no blocks to count."));
     return;
   }
   const bar = el("div", "an-stack");
@@ -734,7 +734,7 @@ function renderAnalysisComposition(data) {
     const segment = el("span");
     segment.style.flex = String(part.chars) + " 1 0";
     segment.style.background = meta.color;
-    segment.title = meta.label + "：" + count(part.chars) + " 字符 · " + share(part.share) + " · " + (part.blocks || 0) + " 块";
+    segment.title = meta.label + ": " + count(part.chars) + " chars · " + share(part.share) + " · " + (part.blocks || 0) + " blocks";
     bar.append(segment);
   }
   box.append(bar);
@@ -746,9 +746,9 @@ function renderAnalysisComposition(data) {
     dot.style.background = meta.color;
     row.append(dot);
     row.append(el("b", "", meta.label));
-    row.append(el("span", "an-num", count(part.chars) + " 字符"));
+    row.append(el("span", "an-num", count(part.chars) + " chars"));
     row.append(el("span", "an-share", share(part.share)));
-    row.append(el("span", "an-faint", (part.blocks || 0) + " 块"));
+    row.append(el("span", "an-faint", (part.blocks || 0) + " blocks"));
     legend.append(row);
   }
   box.append(legend);
@@ -761,16 +761,16 @@ function renderAnalysisTrend(data) {
   const trend = data.trend || {};
   const points = trend.points || [];
   if (!points.length) {
-    if (note) note.textContent = "这份 ATIF 没有 metrics.prompt_tokens：不补零，也不按归档文本估算。";
-    box.append(emptyNote("没有可供绘制的服务端计数。"));
+    if (note) note.textContent = "This ATIF has no metrics.prompt_tokens: nothing is zero-filled or estimated from the archive text.";
+    box.append(emptyNote("There are no server counts to plot."));
     return;
   }
   const max = points.reduce((largest, point) => Math.max(largest, point.prompt), 1);
   const cuts = points.reduce((sum, point) => sum + (point.cuts || []).length, 0);
   if (note) {
-    note.textContent = points.length + " 次生成 · 峰值 " + count(trend.peak) + " tokens · 最低 " + count(trend.floor)
-      + " · 每根柱是该步 ATIF 报告的 prompt_tokens"
-      + (cuts ? " · " + cuts + " 个压缩边界" : "");
+    note.textContent = points.length + " generations · peak " + count(trend.peak) + " tokens · lowest " + count(trend.floor)
+      + " · each bar is the prompt_tokens ATIF reports for that step"
+      + (cuts ? " · " + cuts + " compaction boundaries" : "");
   }
   const track = el("div", "an-trend-track");
   points.forEach((point) => {
@@ -790,7 +790,7 @@ function renderAnalysisTrend(data) {
     track.append(column);
     if ((point.cuts || []).length) {
       const mark = el("button", "an-cut", "✂");
-      mark.title = "压缩边界 " + point.cuts.join("、") + "（在这一次生成前）";
+      mark.title = "Compaction boundary " + point.cuts.join(", ") + " (before this generation)";
       mark.onclick = () => openBlock(point.cuts[0]);
       track.append(mark);
     } else {
@@ -808,10 +808,10 @@ function renderAnalysisFiles(data) {
   if (note) {
     const added = files.reduce((sum, file) => sum + file.added, 0);
     const removed = files.reduce((sum, file) => sum + file.removed, 0);
-    note.textContent = files.length ? files.length + " 个文件 · +" + count(added) + " / −" + count(removed) + " 行（从补丁头读出）" : "";
+    note.textContent = files.length ? files.length + " files · +" + count(added) + " / −" + count(removed) + " lines (read from patch headers)" : "";
   }
   if (!files.length) {
-    box.append(emptyNote("没有可从调用参数读出的文件写入。读取/搜索类命令不计入这里。"));
+    box.append(emptyNote("No file writes can be read from the call arguments. Read and search commands are not counted here."));
     return;
   }
   const list = el("div", "an-rows");
@@ -820,11 +820,11 @@ function renderAnalysisFiles(data) {
     const name = file.path.split("/").pop() || file.path;
     const head = el("div", "an-row-head");
     const button = el("button", "an-path", name);
-    button.title = file.path + (file.workdir ? "\nworkdir：" + file.workdir : "");
+    button.title = file.path + (file.workdir ? "\nworkdir: " + file.workdir : "");
     head.append(button);
     for (const [op, value] of Object.entries(file.ops || {})) {
       head.append(el("span", "chip", ({
-        add: "新增", update: "修改", delete: "删除", touch: "直接路径", move: "移动",
+        add: "add", update: "update", delete: "delete", touch: "direct path", move: "move",
       }[op] || op) + " " + value));
     }
     head.append(el("span", "an-num good", "+" + count(file.added)));
@@ -857,12 +857,12 @@ function renderAnalysisCommands(data) {
   const runs = commands.runs || [];
   if (note) {
     note.textContent = runs.length
-      ? commands.total + " 次调用 · " + (commands.failed || 0) + " 次非零退出"
-        + (commands.wall_total !== null && commands.wall_total !== undefined ? " · 累计 " + commands.wall_total + " 秒（返回头报告）" : "")
+      ? commands.total + " calls · " + (commands.failed || 0) + " non-zero exits"
+        + (commands.wall_total !== null && commands.wall_total !== undefined ? " · total " + commands.wall_total + " s (reported in the result header)" : "")
       : "";
   }
   if (!runs.length) {
-    box.append(emptyNote("这条轨迹没有 shell 调用。"));
+    box.append(emptyNote("This trajectory has no shell calls."));
     return;
   }
   const programs = el("div", "an-programs");
@@ -887,7 +887,7 @@ function renderAnalysisCommands(data) {
     const badge = el("span", "chip " + (exit === null ? "" : exit === 0 ? "ok" : "bad"),
       exit === null ? "exit ?" : "exit " + exit);
     row.append(el("span", "an-faint", "step " + run.step_id));
-    row.append(el("b", "an-prog", run.program || "（空）"));
+    row.append(el("b", "an-prog", run.program || "(empty)"));
     row.append(badge);
     if (run.wall !== null && run.wall !== undefined) row.append(el("span", "an-faint", run.wall + " s"));
     row.append(el("span", "an-cmd", run.cmd));
@@ -895,7 +895,7 @@ function renderAnalysisCommands(data) {
     list.append(row);
   }
   box.append(list);
-  if (runs.length > 80) box.append(el("p", "an-faint", "只列出前 80 次调用；服务端保留 " + runs.length + " 条。"));
+  if (runs.length > 80) box.append(el("p", "an-faint", "Only the first 80 calls are listed; the server kept " + runs.length + "."));
 }
 
 function renderAnalysisNetwork(data) {
@@ -905,15 +905,15 @@ function renderAnalysisNetwork(data) {
   const network = data.network || {};
   const searches = network.searches || [];
   const fetches = network.fetches || [];
-  if (note) note.textContent = (network.search_total || 0) + " 次检索 · " + (network.fetch_total || 0) + " 次抓取";
+  if (note) note.textContent = (network.search_total || 0) + " searches · " + (network.fetch_total || 0) + " fetches";
   if (!searches.length && !fetches.length) {
-    box.append(emptyNote("这条轨迹没有 web_search / web_fetch 调用。"));
+    box.append(emptyNote("This trajectory has no web_search / web_fetch calls."));
     return;
   }
   const grid = el("div", "an-two");
   const left = el("div");
-  left.append(el("p", "sub", "检索词"));
-  if (!searches.length) left.append(emptyNote("无"));
+  left.append(el("p", "sub", "Search terms"));
+  if (!searches.length) left.append(emptyNote("none"));
   for (const item of searches) {
     const row = el("div", "an-query");
     row.append(el("span", "", item.query));
@@ -921,8 +921,8 @@ function renderAnalysisNetwork(data) {
     left.append(row);
   }
   const right = el("div");
-  right.append(el("p", "sub", "抓取来源"));
-  if (!fetches.length) right.append(emptyNote("无"));
+  right.append(el("p", "sub", "Fetched sources"));
+  if (!fetches.length) right.append(emptyNote("none"));
   for (const item of fetches) {
     const row = el("div", "an-query");
     row.append(el("span", "", item.host));
@@ -944,7 +944,7 @@ function renderAnalysisEvents(data) {
   for (const kind of events.kinds || []) {
     const button = el("button", "", kind.label + (kind.count ? " " + kind.count : ""));
     button.setAttribute("aria-pressed", state.analysisKinds.has(kind.key) ? "true" : "false");
-    button.title = "只看「" + kind.label + "」事件";
+    button.title = "Show only “" + kind.label + "” events";
     button.onclick = () => {
       if (state.analysisKinds.has(kind.key)) state.analysisKinds.delete(kind.key);
       else state.analysisKinds.add(kind.key);
@@ -954,7 +954,7 @@ function renderAnalysisEvents(data) {
   }
   const shown = state.analysisKinds.size ? items.filter((item) => state.analysisKinds.has(item.kind)) : items;
   if (!shown.length) {
-    box.append(emptyNote(items.length ? "当前筛选没有匹配的事件。" : "这条轨迹没有 ATIF 声明的事件。"));
+    box.append(emptyNote(items.length ? "No events match the current filter." : "This trajectory has no ATIF-declared events."));
     return;
   }
   const list = el("div", "an-rows");
@@ -976,7 +976,7 @@ function renderAnalysis() {
   if (!data) {
     $("an-kpi").replaceChildren();
     for (const id of ["an-composition", "an-trend", "an-files", "an-commands", "an-network", "an-events"]) $(id).replaceChildren();
-    $("an-events").append(emptyNote("还没有载入轨迹。"));
+    $("an-events").append(emptyNote("No trajectory loaded yet."));
     return;
   }
   renderAnalysisKpi(data);
@@ -1022,7 +1022,7 @@ async function loadCompaction(block) {
       renderInspector();
     }
   } catch (error) {
-    if (state.token === token) notice("压缩捕获读取失败：" + error.message, "error");
+    if (state.token === token) notice("Failed to read the compaction capture: " + error.message, "error");
   } finally {
     block.captureLoading = false;
   }
@@ -1059,15 +1059,15 @@ function openBlock(key) {
 function renderInspector() {
   const panel = $("inspector");
   panel.replaceChildren();
-  panel.append(el("h2", "", "选中块"));
+  panel.append(el("h2", "", "Selected block"));
   panel.append(el("p", "sub", "PROVENANCE"));
   if (!state.view) {
-    panel.append(el("p", "empty", "还没有载入轨迹。"));
+    panel.append(el("p", "empty", "No trajectory loaded yet."));
     return;
   }
   const block = state.view.blocks.find((item) => item.key === state.selected);
   if (!block) {
-    panel.append(el("p", "empty", "点击序列中的任意块：这里显示它的字段来源、ATIF 声明与关联请求。用 j / k 移动，Enter 展开或收起。"));
+    panel.append(el("p", "empty", "Click any block in the sequence: its field source, ATIF declaration and related requests appear here. Use j / k to move and Enter to expand or collapse."));
     return;
   }
   const dl = el("dl");
@@ -1078,42 +1078,42 @@ function renderInspector() {
     else dd.textContent = value === null || value === undefined || value === "" ? "—" : String(value);
     dl.append(dd);
   };
-  row("记号", notation(block.symbol, block.index) + " · " + SYMBOLS[block.symbol].label);
-  row("标题", block.title);
+  row("Symbol", notation(block.symbol, block.index) + " · " + SYMBOLS[block.symbol].label);
+  row("Title", block.title);
   const st = STATES[block.state] || STATES.unknown;
-  row("状态", st.label + "（" + (block.state_note || st.note) + "）");
-  if (block.role) row(block.rendered_context ? "语义角色" : "原始角色", block.role);
+  row("State", st.label + " (" + (block.state_note || st.note) + ")");
+  if (block.role) row(block.rendered_context ? "Semantic role" : "Raw role", block.role);
   if (block.step_id !== null && block.step_id !== undefined) row("step_id", String(block.step_id));
-  if (block.order !== null && block.order !== undefined) row("位置 E", "#" + block.order + "（初始前缀之后第 " + (block.order + 1) + " 个文本块）");
-  if (block.symbol !== "C") row("长度", count(block.chars) + " 字符" + (block.truncated ? "（当前为预览）" : ""));
+  if (block.order !== null && block.order !== undefined) row("Position E", "#" + block.order + " (text block " + (block.order + 1) + " after the initial prefix)");
+  if (block.symbol !== "C") row("Length", count(block.chars) + " chars" + (block.truncated ? " (preview)" : ""));
   if (block.call) {
     const bits = [];
     if (block.call.request) bits.push(block.call.request);
-    if (block.call.prompt_tokens) bits.push("输入 " + count(block.call.prompt_tokens) + " tok（服务端报告）");
-    if (block.call.completion_tokens) bits.push("输出 " + count(block.call.completion_tokens) + " tok");
-    row("该次调用", bits.join(" · "));
+    if (block.call.prompt_tokens) bits.push("input " + count(block.call.prompt_tokens) + " tok (server-reported)");
+    if (block.call.completion_tokens) bits.push("output " + count(block.call.completion_tokens) + " tok");
+    row("This call", bits.join(" · "));
   }
-  if (block.provenance && block.provenance.length) row("字段来源", block.provenance.join(" · "));
-  if (block.flags && block.flags.length) row("标记", block.flags.join(" · "));
+  if (block.provenance && block.provenance.length) row("Field source", block.provenance.join(" · "));
+  if (block.flags && block.flags.length) row("marked", block.flags.join(" · "));
   if (block.symbol === "C") {
-    row("边界", block.boundary);
-    row("压缩前 / 后", (block.before && block.before.messages !== null ? block.before.messages : "?") + " / "
-      + (block.after && block.after.messages !== null ? block.after.messages : "?") + " 条消息");
+    row("Boundary", block.boundary);
+    row("Before / after compaction", (block.before && block.before.messages !== null ? block.before.messages : "?") + " / "
+      + (block.after && block.after.messages !== null ? block.after.messages : "?") + " messages");
     if (block.checks && block.checks.length) {
       const list = el("ul", "checks");
       appendChecked(list, block.checks);
-      row("核对", list);
+      row("Check", list);
     }
   }
   panel.append(dl);
   const actions = el("div", "blk-actions");
   if (block.symbol !== "C" && block.truncated) {
-    const load = el("button", "mini", "载入完整文本");
+    const load = el("button", "mini", "Load full text");
     load.onclick = () => loadFullText(block.key);
     actions.append(load);
   }
   if (block.request) {
-    const open = el("button", "mini", "在请求视图查看 " + block.request);
+    const open = el("button", "mini", "View in the request view: " + block.request);
     open.onclick = () => {
       switchMode("v", true);
       openRequest(block.request);
@@ -1121,7 +1121,7 @@ function renderInspector() {
     actions.append(open);
   }
   if (state.rawHref) {
-    const raw = el("a", "mini", "原始 ATIF");
+    const raw = el("a", "mini", "Raw ATIF");
     raw.href = state.rawHref;
     raw.download = state.filename;
     actions.append(raw);
@@ -1145,33 +1145,33 @@ async function showReferenceTokens(start = 0) {
   const token = state.token;
   const context = state.contextId;
   panel.hidden = false;
-  panel.replaceChildren(el("p", "hintline", "正在为当前窗口载入 tokenizer 并分词…"));
+  panel.replaceChildren(el("p", "hintline", "Loading the tokenizer for the current window and tokenising…"));
   try {
     const page = await api("/api/atif/context/tokens?token=" + encodeURIComponent(token) +
       "&context=" + encodeURIComponent(context) + "&start=" + start);
     if (request !== state.referenceRequest) return;
-    panel.replaceChildren(el("h2", "", "当前窗口的参考分词"),
-      el("p", "hintline", "DeepSeek V4.1 Flash tokenizer 对同一份重建文本分词。共 " + count(page.total) + " 个参考 token。"));
+    panel.replaceChildren(el("h2", "", "Reference tokenisation of the current window"),
+      el("p", "hintline", "The DeepSeek V4.1 Flash tokenizer applied to the same rebuilt text. " + count(page.total) + " reference tokens in total."));
     const grid = el("div", "token-grid");
-    const detail = el("p", "hintline", "点一个 token 查看索引、ID 和字符范围。");
+    const detail = el("p", "hintline", "Click a token to see its index, ID and character range.");
     for (const [i, item] of page.tokens.entries()) {
       const chip = el("button", "token format", item.piece.replaceAll("\n", "↵"));
-      const label = "#" + (page.start + i) + " · ID " + item.id + " · 字符 " + item.offset.join("–");
+      const label = "#" + (page.start + i) + " · ID " + item.id + " · chars " + item.offset.join("–");
       chip.title = label;
       chip.onclick = () => { detail.textContent = label; };
       grid.append(chip);
     }
     const buttons = el("div", "source-bar");
-    const previous = el("button", "btn secondary", "上一批");
+    const previous = el("button", "btn secondary", "Previous batch");
     previous.disabled = page.start === 0;
     previous.onclick = () => showReferenceTokens(page.start - 200);
-    const next = el("button", "btn secondary", "下一批");
+    const next = el("button", "btn secondary", "Next batch");
     next.disabled = page.end >= page.total;
     next.onclick = () => showReferenceTokens(page.end);
     buttons.append(previous, el("span", "hint", page.start + "–" + page.end + " / " + count(page.total)), next);
     panel.append(grid, detail, buttons);
   } catch (error) {
-    if (request === state.referenceRequest) panel.replaceChildren(el("p", "empty", "参考分词失败：" + error.message));
+    if (request === state.referenceRequest) panel.replaceChildren(el("p", "empty", "Reference tokenisation failed: " + error.message));
   }
 }
 
@@ -1185,7 +1185,7 @@ async function loadTemplatePrefix(start = 0) {
   const request = ++state.prefixRequest;
   hideReferenceTokens();
   const body = $("prefix-body");
-  body.replaceChildren(el("p", "hintline", "正在渲染模型上下文…"));
+  body.replaceChildren(el("p", "hintline", "Rendering the model context…"));
   try {
     const data = await api("/api/atif/context?token=" + encodeURIComponent(token) +
       "&thinking=" + thinking + "&effort=" + encodeURIComponent(effort) +
@@ -1196,31 +1196,31 @@ async function loadTemplatePrefix(start = 0) {
     state.contextKey = key; state.contextStart = data.start;
     contextChoices(data.choices, data.selection);
     $("reference-tokens").hidden = false;
-    body.replaceChildren(el("p", "hintline", "按所选规则重建，历史输入未逐条核验。合并初始 System；Schema 顺序 name → description → parameters → strict。"));
-    if (data.selection === "all") body.append(el("p", "hintline", "完整窗口包含模型已生成的输出，并非同一次推理请求的输入。可选择某个「生成前」位置。"));
+    body.replaceChildren(el("p", "hintline", "Rebuilt with the selected rules; the historical inputs have not been verified one by one. Initial System messages are merged; schema order name → description → parameters → strict."));
+    if (data.selection === "all") body.append(el("p", "hintline", "The full window includes output the model already generated, so it is not the input of a single inference request. You can choose a “before generation” position."));
     if ((data.unrendered_provider_tools || []).length) {
-      body.append(el("p", "hintline", "上下文不完整：保留了未解析的供应商声明，尚未补入其服务端工具说明。"));
-      const unresolved = el("details", "item"); unresolved.append(el("summary", "item-name", "未解析的供应商声明"));
+      body.append(el("p", "hintline", "The context is incomplete: unresolved provider declarations were kept, and their server-side tool descriptions have not been added."));
+      const unresolved = el("details", "item"); unresolved.append(el("summary", "item-name", "Unresolved provider declarations"));
       unresolved.append(textBlock(JSON.stringify(data.unrendered_provider_tools, null, 2))); body.append(unresolved);
     }
     const pre = textBlock(data.text); pre.classList.add("open"); body.append(pre);
-    const evidence = el("details", "item"); evidence.append(el("summary", "item-name", "文本校验与渲染依据"));
+    const evidence = el("details", "item"); evidence.append(el("summary", "item-name", "Text checks and rendering basis"));
     evidence.append(textBlock(JSON.stringify({ sha256: data.id, h_text_sha256: data.h_text_sha256,
       trace_text_invariance: data.trace_text_invariance, profile: data.profile, template: data.template,
       settings: data.settings, excluded_model_invisible_fields: data.excluded_model_invisible_fields }, null, 2))); body.append(evidence);
-    $("context-pages").textContent = "第 " + (Math.floor(data.start / data.page_size) + 1) + " / " + data.pages + " 页 · 字符 " + data.start + "–" + data.end + " / " + data.total_characters;
+    $("context-pages").textContent = "Turn " + (Math.floor(data.start / data.page_size) + 1) + " / " + data.pages + " pages · chars " + data.start + "–" + data.end + " / " + data.total_characters;
     $("context-prev").disabled = data.start === 0; $("context-next").disabled = data.end >= data.total_characters;
     $("context-prev").onclick = () => loadTemplatePrefix(Math.max(0, data.start - data.page_size));
     $("context-next").onclick = () => loadTemplatePrefix(data.end);
     if (state.mode === "h" && state.modelView) {
       state.view = state.modelView;
       renderLegend(); renderBoundary(); renderToolDefinitions(); renderRibbon(); renderStream(); renderInspector();
-      notice("序列 H：与模型上下文全文逐字一致的可读分段。历史输入未逐条核验；未解析托管声明仍单独标注。");
+      notice("Sequence H: readable segments that match the full model context character for character. The historical inputs have not been verified one by one; unresolved hosted declarations are still labelled separately.");
     }
   } catch (error) {
     if (state.token === token && request === state.prefixRequest) {
-      body.replaceChildren(el("p", "empty", "无法构造模型上下文：" + error.message));
-      if (state.mode === "h") $("stream").replaceChildren(el("li", "empty-state", "模型上下文不可用：" + error.message + "。请切换 ATIF 记录查看原始字段。"));
+      body.replaceChildren(el("p", "empty", "Cannot build the model context: " + error.message));
+      if (state.mode === "h") $("stream").replaceChildren(el("li", "empty-state", "Model context unavailable: " + error.message + ". Switch to the ATIF record to see the raw fields."));
     }
   }
 }
@@ -1246,17 +1246,17 @@ function switchMode(mode, silent) {
   if (mode === "analysis") {
     state.view = state.archiveView;
     renderAnalysis();
-    notice("分析：组成、趋势、事件与活动都直接读自这份 ATIF；趋势只画 metrics 报告的服务端计数。");
+    notice("Analysis: composition, trend, events and activity are all read directly from this ATIF; the trend plots only the server counts reported in metrics.");
   }
   if (mode === "archive" || mode === "v") {
     state.view = state.archiveView;
     if (state.view && mode === "archive") { renderLegend(); renderBoundary(); renderToolDefinitions(); renderRibbon(); renderStream(); renderInspector(); }
     if (mode === "v") renderRequestList();
-    if (mode === "archive") notice("ATIF 记录：原始字段映射，不冒充模型渲染上下文。");
+    if (mode === "archive") notice("ATIF record: the raw field mapping, not presented as the model’s rendered context.");
   }
   if (mode === "h") {
     if (state.modelView) { state.view = state.modelView; renderLegend(); renderBoundary(); renderRibbon(); renderStream(); renderInspector(); }
-    else $("stream").replaceChildren(el("li", "empty-state", "正在构造模型上下文…"));
+    else $("stream").replaceChildren(el("li", "empty-state", "Building the model context…"));
   }
   if (["h", "prefix"].includes(mode) && !silent) loadTemplatePrefix(state.contextStart || 0);
 }
@@ -1266,8 +1266,8 @@ function renderRequestList() {
   list.replaceChildren();
   if (!state.view) return;
   if (!state.view.requests.length) {
-    list.append(el("li", "empty-state", "这条轨迹没有捕获请求。ATIF 事件仍可在「ATIF 记录」中阅读，但不能声称任何一次请求实际看到的前缀。"));
-    $("request-body").replaceChildren(el("p", "empty", "没有可展开的请求快照。"));
+    list.append(el("li", "empty-state", "This trajectory has no captured requests. The ATIF events can still be read in “ATIF record”, but nothing can be claimed about the prefix any request actually saw."));
+    $("request-body").replaceChildren(el("p", "empty", "No request snapshots to expand."));
     return;
   }
   const start = state.requestPage * 40;
@@ -1280,7 +1280,7 @@ function renderRequestList() {
     const row = el("span", "row");
     const stage = el("span", "chip " + (request.stage === "summary" || request.stage === "compaction" ? "warn" : ""), STAGE[request.stage] || request.stage || "policy");
     row.append(stage);
-    if (request.tokens_match === false) row.append(el("span", "chip bad", "计数不一致"));
+    if (request.tokens_match === false) row.append(el("span", "chip bad", "count mismatch"));
     else if (request.server_prompt_tokens) row.append(el("span", "chip ok", count(request.server_prompt_tokens) + " tok"));
     button.append(row);
     button.onclick = () => openRequest(request.id);
@@ -1289,10 +1289,10 @@ function renderRequestList() {
   }
   if (state.view.requests.length > 40) {
     const controls = el("li", "source-bar");
-    const previous = el("button", "btn secondary", "前一批");
+    const previous = el("button", "btn secondary", "Previous batch");
     previous.disabled = !state.requestPage;
     previous.onclick = () => { state.requestPage--; renderRequestList(); };
-    const next = el("button", "btn secondary", "后一批");
+    const next = el("button", "btn secondary", "Next batch");
     next.disabled = start + 40 >= state.view.requests.length;
     next.onclick = () => { state.requestPage++; renderRequestList(); };
     controls.append(previous, next);
@@ -1313,7 +1313,7 @@ async function openRequest(id) {
   renderRequestList();
   const panel = $("request-body");
   const cached = state.requests.get(id);
-  panel.replaceChildren(el("p", "empty", "正在读取 " + id + " 的捕获快照…"));
+  panel.replaceChildren(el("p", "empty", "Reading the capture snapshot of " + id + "…"));
   if (cached) {
     renderRequestPanel(cached);
     return;
@@ -1325,7 +1325,7 @@ async function openRequest(id) {
     if (state.requests.size > 3) state.requests.delete(state.requests.keys().next().value);
     if (state.activeRequest === id) renderRequestPanel(snapshot);
   } catch (error) {
-    if (token === state.token && state.activeRequest === id) panel.replaceChildren(el("p", "empty", "读取失败：" + error.message));
+    if (token === state.token && state.activeRequest === id) panel.replaceChildren(el("p", "empty", "Read failed: " + error.message));
   }
 }
 
@@ -1338,47 +1338,47 @@ function renderRequestPanel(snapshot) {
   panel.append(el("p", "rid", "stage " + (request.stage || "policy") + (request.step_id !== null ? " · steps[" + request.step_id + "]" : "")));
 
   if (!snapshot.captures.available) {
-    panel.append(el("p", "blk-note", snapshot.note || "该轨迹没有可读取的捕获目录。"));
+    panel.append(el("p", "blk-note", snapshot.note || "This trajectory has no readable capture folder."));
     const stats = el("div", "stat-row");
-    stats.append(stat("消息", request.messages, ""));
-    stats.append(stat("工具定义", request.tools, ""));
-    stats.append(stat("服务端输入", request.server_prompt_tokens, "tok"));
+    stats.append(stat("Message", request.messages, ""));
+    stats.append(stat("Tool definitions", request.tools, ""));
+    stats.append(stat("Server input", request.server_prompt_tokens, "tok"));
     panel.append(stats);
-    panel.append(el("p", "blk-note", "不能仅凭 ATIF 声明恢复这次请求的消息或渲染输入。"));
+    panel.append(el("p", "blk-note", "The messages or rendered input of this request cannot be recovered from the ATIF declarations alone."));
     return;
   }
 
   const stats = el("div", "stat-row");
-  stats.append(stat("消息", snapshot.messages.length, "条"));
-  stats.append(stat("工具定义", request.tools, "个"));
-  stats.append(stat("服务端输入", request.server_prompt_tokens, "tok"));
-  stats.append(stat("本地重建", request.local_prompt_tokens, "tok", request.tokens_match === false));
-  if (request.tokens_match === false) stats.append(stat("差值", (request.tokens_delta > 0 ? "+" : "") + request.tokens_delta, "tok", true));
+  stats.append(stat("Message", snapshot.messages.length, "messages"));
+  stats.append(stat("Tool definitions", request.tools, "tools"));
+  stats.append(stat("Server input", request.server_prompt_tokens, "tok"));
+  stats.append(stat("Local rebuild", request.local_prompt_tokens, "tok", request.tokens_match === false));
+  if (request.tokens_match === false) stats.append(stat("Difference", (request.tokens_delta > 0 ? "+" : "") + request.tokens_delta, "tok", true));
   panel.append(stats);
 
   if (snapshot.note && !snapshot.messages.length) panel.append(el("p", "blk-note", snapshot.note));
   if (request.tokens_match === false) {
-    const warn = el("p", "blk-note", "本地重建 " + count(request.local_prompt_tokens) + " ≠ 服务端 " + count(request.server_prompt_tokens)
-      + "（" + (request.tokens_delta > 0 ? "+" : "") + count(request.tokens_delta) + "）。计数不同时，本地序列不能当作服务端实收。");
+    const warn = el("p", "blk-note", "Local rebuild " + count(request.local_prompt_tokens) + " ≠ server " + count(request.server_prompt_tokens)
+      + " (" + (request.tokens_delta > 0 ? "+" : "") + count(request.tokens_delta) + "). When the counts differ, the local sequence cannot be treated as what the server received.");
     warn.style.setProperty("color", "var(--warn)");
     panel.append(warn);
   }
 
   const visible = el("div", "visible");
-  visible.append(el("h3", "", "可见上下文 V(" + request.position + ")"));
+  visible.append(el("h3", "", "Visible context V(" + request.position + ")"));
   const row = el("div", "row");
   for (const entry of snapshot.visible) {
     if (entry.key) row.append(keyChip(entry.key));
     else {
-      const chip = el("span", "key injected", (entry.injected_by || "C") + " 注入");
-      chip.title = entry.title || "由压缩操作注入的消息";
+      const chip = el("span", "key injected", (entry.injected_by || "C") + " injected");
+      chip.title = entry.title || "Messages injected by a compaction";
       row.append(chip);
     }
   }
   visible.append(row);
   if (snapshot.unmatched.length) {
-    visible.append(el("p", "note", snapshot.unmatched.length + " 条消息在归档序列中没有对应块"
-      + (snapshot.unmatched.some((item) => item.injected_by) ? "；其中带 C 记号的由压缩操作注入" : "；它们可能是本次请求新增的指令") + "。"));
+    visible.append(el("p", "note", snapshot.unmatched.length + " message(s) have no matching block in the archive sequence"
+      + (snapshot.unmatched.some((item) => item.injected_by) ? "; those marked C were injected by a compaction" : "; they may be instructions added by this request") + "."));
   }
   panel.append(visible);
 
@@ -1389,10 +1389,10 @@ function renderRequestPanel(snapshot) {
   }
 
   const tabs = el("div", "inline-tabs");
-  const options = [["messages", "消息"], ["prompt", "渲染输入 P̂"]];
-  if (snapshot.chat_request) options.push(["chat", "Chat 请求"]);
-  if (snapshot.response) options.push(["response", "响应"]);
-  options.push(["files", "捕获文件"]);
+  const options = [["messages", "Message"], ["prompt", "Rendered input P̂"]];
+  if (snapshot.chat_request) options.push(["chat", "Chat request"]);
+  if (snapshot.response) options.push(["response", "Response"]);
+  options.push(["files", "Capture files"]);
   if (!options.some(([key]) => key === state.requestTab)) state.requestTab = "messages";
   for (const [key, label] of options) {
     const button = el("button", "", label);
@@ -1404,13 +1404,13 @@ function renderRequestPanel(snapshot) {
     tabs.append(button);
   }
   tabs.append(el("span", "grow"));
-  if (snapshot.prompt) tabs.append(download("下载渲染输入", request.id + ".rendered_prompt"));
-  if (snapshot.chat_request) tabs.append(download("下载 Chat 请求", request.id + ".chat_request"));
+  if (snapshot.prompt) tabs.append(download("Download rendered input", request.id + ".rendered_prompt"));
+  if (snapshot.chat_request) tabs.append(download("Download Chat request", request.id + ".chat_request"));
   panel.append(tabs);
 
   if (state.requestTab === "messages") panel.append(messagesView(snapshot, request));
   if (state.requestTab === "prompt") panel.append(promptView(snapshot));
-  if (state.requestTab === "chat") panel.append(preView(snapshot.chat_request.text, "捕获的 Chat 请求 JSON"));
+  if (state.requestTab === "chat") panel.append(preView(snapshot.chat_request.text, "Captured Chat request JSON"));
   if (state.requestTab === "response") panel.append(responseView(snapshot));
   if (state.requestTab === "files") panel.append(filesView(snapshot));
 }
@@ -1430,16 +1430,16 @@ function download(label, ref) {
     event.stopPropagation();
     const path = "/api/atif/file?token=" + encodeURIComponent(state.token) + "&ref=" + encodeURIComponent(ref);
     try { await trajectorySource.download(path); }
-    catch (error) { notice("捕获文件读取失败：" + error.message, "error"); }
+    catch (error) { notice("Failed to read the capture file: " + error.message, "error"); }
   };
   return link;
 }
 
 function messagesView(snapshot, request) {
   const box = el("div");
-  box.append(el("h3", "", "Chat 消息（按捕获原文）"));
+  box.append(el("h3", "", "Chat messages (as captured)"));
   if (!snapshot.messages.length) {
-    box.append(el("p", "blk-note", snapshot.note || "这次请求没有可解码的消息。"));
+    box.append(el("p", "blk-note", snapshot.note || "This request has no decodable messages."));
     return box;
   }
   const list = el("ul", "msg-list");
@@ -1452,40 +1452,40 @@ function messagesView(snapshot, request) {
     head.append(el("span", "role " + role, role));
     for (const part of message.parts) head.append(keyChip(part.block));
     if (message.injected_by) {
-      const chip = el("span", "chip warn", "由 " + message.injected_by + " 注入");
-      chip.title = "这条消息由压缩操作包装摘要后写入，不是归档中的 U 步";
+      const chip = el("span", "chip warn", "" + message.injected_by + " injected");
+      chip.title = "This message was written by a compaction that wrapped the summary; it is not a U step in the archive";
       head.append(chip);
     }
-    const meta = el("span", "meta", "#" + message.index + " · " + count(message.chars) + " 字符");
+    const meta = el("span", "meta", "#" + message.index + " · " + count(message.chars) + " chars");
     head.append(meta);
     row.append(head);
     const pre = el("pre");
     const body = message.content || "";
-    pre.textContent = body.length > 1600 ? body.slice(0, 1600) + "\n…（点击展开全部）" : (body || "（空 content）");
+    pre.textContent = body.length > 1600 ? body.slice(0, 1600) + "\n… (click to expand all)" : (body || "(empty content)");
     pre.onclick = () => {
       pre.classList.toggle("open");
-      pre.textContent = pre.classList.contains("open") ? (body || "（空 content）") : (body.length > 1600 ? body.slice(0, 1600) + "\n…（点击展开全部）" : (body || "（空 content）"));
+      pre.textContent = pre.classList.contains("open") ? (body || "(empty content)") : (body.length > 1600 ? body.slice(0, 1600) + "\n… (click to expand all)" : (body || "(empty content)"));
     };
     row.append(pre);
     if (message.reasoning) {
       const details = el("details", "item");
       const summary = el("summary");
       summary.append(el("span", "item-name", "reasoning_content"));
-      summary.append(el("span", "item-meta", count(message.reasoning.length) + " 字符"));
+      summary.append(el("span", "item-meta", count(message.reasoning.length) + " chars"));
       details.append(summary);
       details.append(textBlock(message.reasoning, { dim: true }));
       row.append(details);
     }
     if (!message.matched) {
       row.append(el("p", "why", message.injected_by
-        ? "归档里没有对应的 U 步：该消息由 " + message.injected_by + " 的摘要包装后注入。"
-        : "归档里没有对应块：可能是本次请求新增的指令，ATIF 不为它记录步骤。"));
+        ? "No matching U step in the archive: this message was injected after " + message.injected_by + " wrapped the summary."
+        : "No matching block in the archive: it may be an instruction added by this request, and ATIF records no step for it."));
     }
     list.append(row);
   }
   box.append(list);
   if (request.messages !== snapshot.messages.length) {
-    box.append(el("p", "blk-note", "ATIF 声明 " + request.messages + " 条消息，捕获请求为 " + snapshot.messages.length + " 条。"));
+    box.append(el("p", "blk-note", "ATIF declares " + request.messages + " messages; the captured request has " + snapshot.messages.length + "."));
   }
   return box;
 }
@@ -1493,14 +1493,14 @@ function messagesView(snapshot, request) {
 function promptView(snapshot) {
   const box = el("div");
   if (!snapshot.prompt) {
-    box.append(el("p", "empty", "这次请求没有 captured 渲染输入。"));
+    box.append(el("p", "empty", "This request has no captured rendered input."));
     return box;
   }
-  box.append(el("h3", "", "本地重建的渲染输入 P̂"));
-  box.append(el("p", "blk-note", snapshot.prompt.note + " 末尾：" + (snapshot.prompt.tail || "").slice(-40)));
+  box.append(el("h3", "", "Locally rebuilt rendered input P̂"));
+  box.append(el("p", "blk-note", snapshot.prompt.note + " end: " + (snapshot.prompt.tail || "").slice(-40)));
   if (snapshot.token_ids) {
-    box.append(el("p", "blk-note", "本地重建 " + count(snapshot.token_ids.count) + " tokens；开头 ID " + JSON.stringify(snapshot.token_ids.head)
-      + "，结尾 ID " + JSON.stringify(snapshot.token_ids.tail) + "。"));
+    box.append(el("p", "blk-note", "Local rebuild " + count(snapshot.token_ids.count) + " tokens; first IDs " + JSON.stringify(snapshot.token_ids.head)
+      + ", last IDs " + JSON.stringify(snapshot.token_ids.tail) + "."));
     if (snapshot.token_ids.note) box.append(el("p", "blk-note", snapshot.token_ids.note));
   }
   box.append(preView(snapshot.prompt.text, null, 60));
@@ -1509,8 +1509,8 @@ function promptView(snapshot) {
 
 function responseView(snapshot) {
   const box = el("div");
-  box.append(el("h3", "", "捕获的模型返回"));
-  box.append(el("p", "blk-note", "API 返回字段，不含服务端原始输出 token ID；界面不补造特殊标记。"));
+  box.append(el("h3", "", "Captured model response"));
+  box.append(el("p", "blk-note", "API response fields, without the server’s raw output token IDs; the interface adds no special tokens of its own."));
   box.append(preView(snapshot.response.text, null, 40));
   return box;
 }
@@ -1527,27 +1527,27 @@ function preView(text, label, rows) {
 
 function filesView(snapshot) {
   const box = el("div");
-  box.append(el("h3", "", "该请求的捕获文件"));
+  box.append(el("h3", "", "Capture files of this request"));
   const table = el("table", "file-table");
   const head = el("tr");
-  for (const label of ["文件", "SHA256 核对", "大小", ""]) head.append(el("th", "", label));
+  for (const label of ["File", "SHA256 check", "Size", ""]) head.append(el("th", "", label));
   table.append(head);
   for (const file of snapshot.files) {
     const row = el("tr");
     row.append(el("td", "path", file.kind + " · " + file.path));
     const ok = el("td");
-    ok.append(el("span", "chip " + (file.verified ? "ok" : "bad"), file.verified ? "✓ 已核对" : "✗ " + (file.error || "失败")));
+    ok.append(el("span", "chip " + (file.verified ? "ok" : "bad"), file.verified ? "✓ verified" : "✗ " + (file.error || "failed")));
     row.append(ok);
     row.append(el("td", "", bytes(file.bytes)));
     const action = el("td");
     if (file.verified) {
-      action.append(download("下载", snapshot.request.id + "." + file.kind));
+      action.append(download("Download", snapshot.request.id + "." + file.kind));
     }
     row.append(action);
     table.append(row);
   }
   box.append(table);
-  box.append(el("p", "blk-note", "每个文件都按 ATIF 记录的 SHA256 校验；缺失或不匹配时页面直接报错，不做替代重建。"));
+  box.append(el("p", "blk-note", "Each file is checked against the SHA256 recorded in ATIF; if one is missing or does not match, the page reports an error and does not substitute a rebuild."));
   return box;
 }
 
@@ -1571,7 +1571,7 @@ function searchBlocks() {
       state.searchResults = new Set(hits);
       renderStream();
     } catch (error) {
-      if (state.query === query && state.view === view) notice("查找完整文本失败：" + error.message, "error");
+      if (state.query === query && state.view === view) notice("Failed to find the full text: " + error.message, "error");
     }
   }, 180);
 }

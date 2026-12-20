@@ -38,15 +38,15 @@ SPECIAL_IDS = {
 def api_messages(messages: list[dict]) -> list[dict]:
     """Remove only local provenance fields before forwarding to the provider."""
     if not isinstance(messages, list) or not messages:
-        raise ValueError("messages 必须是非空数组")
+        raise ValueError("messages must be a non-empty array")
     clean = []
     for index, item in enumerate(messages):
         if not isinstance(item, dict) or item.get("role") not in {"system", "user", "assistant", "tool"}:
-            raise ValueError(f"messages[{index}] 的角色无效")
+            raise ValueError(f"messages[{index}] has an invalid role")
         if item["role"] in {"system", "user", "tool"} and not isinstance(item.get("content"), str):
-            raise ValueError(f"messages[{index}].content 目前仅支持文本")
+            raise ValueError(f"messages[{index}].content currently supports text only")
         if item["role"] == "assistant" and item.get("content") is not None and not isinstance(item["content"], str):
-            raise ValueError(f"messages[{index}].content 目前仅支持文本")
+            raise ValueError(f"messages[{index}].content currently supports text only")
         clean.append({k: copy.deepcopy(v) for k, v in item.items() if not k.startswith("_")})
     return clean
 
@@ -61,9 +61,9 @@ def analyze(messages: list[dict], tools: list[dict] | None = None,
     if tools is None:
         tools = []
     if not isinstance(tools, list):
-        raise ValueError("tools 必须是数组")
+        raise ValueError("tools must be an array")
     if effort not in {"low", "high", "max"}:
-        raise ValueError("reasoning_effort 仅支持 low / high / max")
+        raise ValueError("reasoning_effort supports only low / high / max")
     render_input = copy.deepcopy(clean)
     # Sidecar provenance survives the reference encoder's user/tool merging and
     # tool-result sorting. It never leaves the local reconstruction path.
@@ -80,9 +80,9 @@ def analyze(messages: list[dict], tools: list[dict] | None = None,
             }
     if clean[-1].get("prefix"):
         if clean[-1]["role"] != "assistant":
-            raise ValueError("prefix=true 只允许用于最后一条 assistant 消息")
+            raise ValueError("prefix=true is only allowed on the last assistant message")
         render_input[-1]["wo_eos"] = True
-    origins = [str(m.get("_origin", "用户编辑")) for m in messages]
+    origins = [str(m.get("_origin", "user edit")) for m in messages]
     if tools:
         if render_input[0]["role"] != "system":
             render_input.insert(0, {"role": "system", "content": ""})
@@ -98,13 +98,13 @@ def analyze(messages: list[dict], tools: list[dict] | None = None,
             # silently changing provenance if a future revision renames it.
             drop = getattr(protocol, "_drop_thinking_messages", None)
             if drop is None:
-                raise ValueError("当前 vendor 编码器缺少 _drop_thinking_messages；请核对资产版本")
+                raise ValueError("The current vendor encoder lacks _drop_thinking_messages; check the asset version")
             merged = drop(merged)
         chunks = [protocol.render_message(i, merged, mode, drop_thinking, effort) for i in range(len(merged))]
     except (AssertionError, KeyError, TypeError, ValueError, NotImplementedError) as exc:
-        raise ValueError(f"官方编码器无法重建这组消息：{exc}") from exc
+        raise ValueError(f"The official encoder cannot rebuild these messages: {exc}") from exc
     if protocol.bos_token + "".join(chunks) != prompt:
-        raise ValueError("官方编码器的分段与完整序列不一致；已拒绝归属推测")
+        raise ValueError("The official encoder’s segments do not match the full sequence; attribution guesses were refused")
 
     # Each character gets one kind and one traceable owner. Tokenizer offsets
     # are then mapped onto these exact ranges; a cross-boundary token retains
@@ -142,7 +142,7 @@ def analyze(messages: list[dict], tools: list[dict] | None = None,
                     end = chunk.find("\n<｜", at)
                     if end < 0:
                         end = len(chunk)
-                    mark(base + at, base + end, "prompt", "request.tools → 官方工具定义模板")
+                    mark(base + at, base + end, "prompt", "request.tools → official tool-definition template")
         elif role == "user":
             blocks = msg.get("content_blocks") or [{"type": "text", "text": msg.get("content", "")}]
             cursor = 0
@@ -155,7 +155,7 @@ def analyze(messages: list[dict], tools: list[dict] | None = None,
                     label = "observation"
                     call_id = block.get("tool_use_id")
                     matching = block.get("_source_index")
-                    source = _source(matching, f"content (tool_call_id={call_id})", origins[matching] if matching is not None else "外部结果")
+                    source = _source(matching, f"content (tool_call_id={call_id})", origins[matching] if matching is not None else "external result")
                 else:
                     value = block.get("text") or ""
                     field = "content"
@@ -210,7 +210,7 @@ def analyze(messages: list[dict], tools: list[dict] | None = None,
             "prompt": prompt, "tokens": tokens, "counts": dict(counts),
             "count": len(tokens), "context_window": CONTEXT_WINDOW,
             "next_position": len(tokens), "next_char": len(prompt),
-            "warning": "DeepSeek API 没有返回实际序列化 prompt/token IDs；以上为官方参考编码器在本机重建，不能冒充服务端实收序列。"}
+            "warning": "The DeepSeek API returns no actual serialised prompt or token IDs; the above is rebuilt locally with the official reference encoder and must not be presented as the sequence the server received."}
 
 
 def generated_tokens(message: dict) -> dict:
@@ -230,4 +230,4 @@ def generated_tokens(message: dict) -> dict:
                            "text": content[start:end], "kind": category,
                            "sources": [source], "contributors": [category]})
     return {"evidence": "response_fields_retokenized", "tokens": result, "count": len(result),
-            "warning": "响应只提供字段文本；这些 ID 是本机重新分词，字段边界与服务端生成时的 token 边界、隐藏控制 token 均未获证实。"}
+            "warning": "The response provides only field text; these IDs come from local re-tokenisation, and neither the field boundaries versus the server’s token boundaries at generation time nor any hidden control tokens are confirmed."}

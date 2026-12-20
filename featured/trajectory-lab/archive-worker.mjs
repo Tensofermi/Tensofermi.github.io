@@ -48,7 +48,7 @@ async function withCaptures(engine, action, args) {
             if (!/^[0-9a-f]{64}$/.test(reference?.sha256 || "")) continue;
             const file = findFile(reference.path);
             if (!file || file.size > 32 * 1024 * 1024 || staged.has(reference.path)) continue;
-            if (total + file.size > 96 * 1024 * 1024) throw new Error("这一轮的捕获文件合计超过 96 MiB。可逐个下载并核对。");
+            if (total + file.size > 96 * 1024 * 1024) throw new Error("This round’s capture files total more than 96 MiB. Download and check them one by one.");
             const target = captures + reference.path;
             engine.fs.mkdirTree(target.slice(0, target.lastIndexOf("/")));
             engine.fs.writeFile(target, new Uint8Array(await file.arrayBuffer()));
@@ -76,7 +76,7 @@ async function referenceTokens(engine, args) {
     }
     if (tokenWindow?.id !== args.context) {
         const text = engine.run("context/tokens", args);
-        if (text.length > 1500000) throw new Error("参考分词窗口过长。可选择较早的生成位置查看。");
+        if (text.length > 1500000) throw new Error("The reference tokenisation window is too long. Choose an earlier generation point to view.");
         const encoded = (await tokenizer).encode(text);
         tokenWindow = { id: args.context, encoded };
     }
@@ -93,7 +93,7 @@ async function run(action, args) {
     const engine = await runtime;
     if (action === "load") {
         const { file, files, token, source } = args;
-        if (file.size > 64 * 1024 * 1024) throw new Error("请选择 64 MiB 以内的 ATIF JSON 文件。");
+        if (file.size > 64 * 1024 * 1024) throw new Error("Choose an ATIF JSON file under 64 MiB.");
         const path = args.path || "";
         const prefix = path.slice(0, path.lastIndexOf("/") + 1);
         const indexed = new Map(files.filter(({ path }) => relative(path)).map(({ path, file }) => [path, file]));
@@ -102,7 +102,7 @@ async function run(action, args) {
         tokenWindow = null;
         return payload;
     }
-    if (args.token !== current?.token) throw new Error("当前轨迹已切换，请再次选择这一步。");
+    if (args.token !== current?.token) throw new Error("The current trajectory has changed. Choose this step again.");
     if (["request", "compaction", "file"].includes(action)) return withCaptures(engine, action, args);
     if (action === "context/tokens") return referenceTokens(engine, args);
     return engine.run(action, args);

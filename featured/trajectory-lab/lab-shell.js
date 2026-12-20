@@ -18,7 +18,7 @@
     const button = document.getElementById('theme');
     if (button) {
       button.textContent = dark ? '☀' : '☾';
-      button.title = dark ? '切换到浅色' : '切换到深色';
+      button.title = dark ? 'Switch to light' : 'Switch to dark';
     }
     const color = document.querySelector('meta[name="theme-color"]');
     if (color) color.content = dark ? '#111722' : '#f5f7fb';
@@ -59,11 +59,18 @@
     const header = document.getElementById('lab-masthead');
     if (!header) return;
     const current = header.dataset.view;
+    const bar = document.createElement('header');
+    bar.className = 'lab-bar';
+    bar.innerHTML = '<a class="lab-brand" href="/index.html"><img src="/images/main_full.jpg" alt=""><span>Tensofermi</span></a>'
+      + '<nav class="lab-crumbs" aria-label="Breadcrumb"><a href="/featured.html#ai">Featured</a><span aria-hidden="true">/</span>'
+      + '<span aria-current="page">Trajectory Lab</span></nav>';
+    header.before(bar);
+    document.body.classList.add('has-lab-bar');
     const views = [
-      ['mulit', '/featured/tools/mulit/', 'Mulit', '多 Agent 编排'],
-      ['chat', '/featured/tools/chat/', 'Chat', '对话路径'],
-      ['slate', '/featured/trajectory-lab/', '石板', '模型上下文'],
-      ['trajectory', '/featured/trajectory-lab/trajectory.html', '轨迹', '归档分析'],
+      ['mulit', '/featured/tools/mulit/', 'Mulit', 'Multi-agent orchestration'],
+      ['chat', '/featured/tools/chat/', 'Chat', 'Conversation paths'],
+      ['slate', '/featured/trajectory-lab/', 'Slate', 'Model context'],
+      ['trajectory', '/featured/trajectory-lab/trajectory.html', 'Trajectory', 'Archive analysis'],
     ];
     if (location.pathname === '/chat/' || location.pathname.startsWith('/mulit/')) {
       views[0][1] = '/mulit/';
@@ -71,10 +78,10 @@
     }
     const frame = document.createElement('div');
     frame.className = 'lab-masthead-inner';
-    frame.innerHTML = '<a class="lab-brand" href="/featured/trajectory-lab/"><span class="lab-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Trajectory Lab</span></a>';
+    frame.innerHTML = '<a class="lab-app-brand" href="/featured/trajectory-lab/"><span class="lab-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Trajectory Lab</span></a>';
     const nav = document.createElement('nav');
     nav.className = 'lab-view-nav';
-    nav.setAttribute('aria-label', '轨迹视图');
+    nav.setAttribute('aria-label', 'Trajectory views');
     for (const [id, href, label, scope] of views) {
       const link = document.createElement('a');
       link.href = href;
@@ -88,7 +95,7 @@
     }
     const actions = document.createElement('div');
     actions.className = 'lab-global-actions';
-    actions.innerHTML = '<a href="/featured.html">Featured <span aria-hidden="true">↗</span></a><button type="button" id="theme" class="lab-theme-toggle" aria-label="切换外观"></button>';
+    actions.innerHTML = '<button type="button" id="theme" class="lab-theme-toggle" aria-label="Toggle appearance"></button>';
     frame.append(nav, actions);
     header.replaceChildren(frame);
     const button = document.getElementById('theme');

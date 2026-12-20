@@ -29,11 +29,11 @@ export function createTokenizer(config) {
             const bytes = added.has(encoded.ids[index]) ? utf8.encode(piece) : Array.from(piece, (glyph) => glyphBytes.get(glyph));
             const start = offset;
             for (const byte of bytes) {
-                if (byte !== original[offset++]) throw new Error("分词结果无法对齐到原文，已停止标注来源。");
+                if (byte !== original[offset++]) throw new Error("The tokenisation cannot be aligned with the source text; source labelling has stopped.");
             }
             return [byteToChar[start], byteToChar[offset - 1] + 1];
         });
-        if (offset !== original.length) throw new Error("分词后字节长度与原文不一致。");
+        if (offset !== original.length) throw new Error("The byte length after tokenisation does not match the source text.");
         return { ids: encoded.ids, tokens: encoded.tokens, offsets };
     }
 

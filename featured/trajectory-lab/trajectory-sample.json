@@ -34,17 +34,17 @@
     {
       "step_id": 1,
       "source": "system",
-      "message": "用简短的实验解释概率。给出估计值时也报告抽样误差。"
+      "message": "Explain probability with short experiments. When you give an estimate, also report the sampling error."
     },
     {
       "step_id": 2,
       "source": "user",
-      "message": "在单位正方形里随机撒点，怎么估算 π？"
+      "message": "If you scatter random points in a unit square, how do you estimate π?"
     },
     {
       "step_id": 3,
       "source": "agent",
-      "reasoning_content": "到原点的距离不超过 1 的点落在四分之一圆内。圆内点的比例近似 π/4。",
+      "reasoning_content": "Points within distance 1 of the origin fall inside the quarter circle. The fraction of points inside the circle approximates π/4.",
       "tool_calls": [
         {
           "tool_call_id": "pi-1000",
@@ -59,7 +59,7 @@
         "results": [
           {
             "source_call_id": "pi-1000",
-            "content": "1000 个点中，785 个落在四分之一圆内。"
+            "content": "Of 1000 points, 785 fall inside the quarter circle."
           }
         ]
       },
@@ -71,7 +71,7 @@
     {
       "step_id": 4,
       "source": "agent",
-      "message": "用 4 × 785 / 1000 得到 π ≈ 3.14。这次结果碰巧接近 π，重复抽样时估计会波动。",
+      "message": "4 × 785 / 1000 gives π ≈ 3.14. This result happens to land close to π; with repeated sampling the estimate will fluctuate.",
       "metrics": {
         "prompt_tokens": 216
       }
@@ -79,17 +79,17 @@
     {
       "step_id": 5,
       "source": "user",
-      "message": "如果点数增加到 10 万，抽样误差大概会缩小多少？"
+      "message": "If the number of points goes up to 100,000, roughly how much does the sampling error shrink?"
     },
     {
       "step_id": 6,
       "source": "agent",
-      "reasoning_content": "独立采样的标准误差与 1/√n 成正比。样本量增加 100 倍，标准误差缩小至 1/10。",
-      "message": "标准误差约为原来的十分之一。对这个实验，估计值的标准误差从约 0.052 降到约 0.0052。",
+      "reasoning_content": "For independent samples the standard error is proportional to 1/√n. A sample 100 times larger shrinks the standard error to 1/10.",
+      "message": "The standard error is about a tenth of what it was. For this experiment, the standard error of the estimate drops from about 0.052 to about 0.0052.",
       "metrics": {
         "prompt_tokens": 308
       }
     }
   ],
-  "notes": "合成 ATIF 示例，工具返回和 token 用量为演示数据。"
+  "notes": "Synthetic ATIF sample; the tool results and token usage are demo data."
 }

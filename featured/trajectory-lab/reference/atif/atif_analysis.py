@@ -50,11 +50,11 @@ CMD_HEAD = 160
 PART_ORDER = ("S", "U", "R", "M", "T", "O", "C", "?")
 
 EVENT_KINDS = OrderedDict((
-    ("compact", "压缩"),
-    ("model", "模型切换"),
-    ("status", "训练状态"),
-    ("trunc", "截断返回"),
-    ("goal", "目标更新"),
+    ("compact", "Compaction"),
+    ("model", "Model switch"),
+    ("status", "Training status"),
+    ("trunc", "Truncated result"),
+    ("goal", "Goal update"),
 ))
 
 
@@ -370,7 +370,7 @@ def _collect_files(steps, calls, results, warnings):
                      "workdir": entry["workdir"]})
     rows.sort(key=lambda row: (-(row["added"] + row["removed"]), row["path"]))
     if len(rows) > MAX_FILES:
-        warnings.append(f"文件活动超过 {MAX_FILES} 个文件，只保留写入行数最多的 {MAX_FILES} 个")
+        warnings.append(f"File activity exceeds {MAX_FILES} files; only the {MAX_FILES} with the most written lines are kept")
         rows = rows[:MAX_FILES]
     return rows
 
@@ -394,13 +394,13 @@ def _collect_commands(steps, calls, results, warnings):
             call_id = call.get("tool_call_id") or call.get("id")
             linked = calls.get(call_id) or {}
             code, wall = _envelope(results.get(call_id))
-            programs[program or "（空命令）"] += 1
+            programs[program or "(empty command)"] += 1
             if len(runs) < MAX_RUNS:
                 runs.append({"step_id": step.get("step_id"), "program": program,
                              "cmd": _head(cmd), "exit": code, "wall": wall,
                              "block": linked.get("block"), "workdir": _text(arguments.get("workdir")) or None})
     if len(runs) >= MAX_RUNS:
-        warnings.append(f"命令执行超过 {MAX_RUNS} 条，只保留前 {MAX_RUNS} 条")
+        warnings.append(f"Command runs exceed {MAX_RUNS}; only the first {MAX_RUNS} are kept")
     failed = sum(1 for run in runs if run["exit"] not in (None, 0))
     timed = [run["wall"] for run in runs if run["wall"] is not None]
     return {"runs": runs, "total": sum(programs.values()),
@@ -470,7 +470,7 @@ def _collect_events(steps, blocks, points):
         if block.get("symbol") != "C":
             continue
         events.append({"kind": "compact", "step_id": block.get("step_id"), "block": block["key"],
-                       "title": block.get("title") or "压缩",
+                       "title": block.get("title") or "Compaction",
                        "detail": block.get("control_note") or block.get("boundary") or ""})
     previous_model = None
     for position, step in enumerate(steps):
@@ -479,7 +479,7 @@ def _collect_events(steps, blocks, points):
         model = step.get("model_name")
         if isinstance(model, str) and model and previous_model and model != previous_model:
             events.append({"kind": "model", "step_id": step.get("step_id"), "block": None,
-                           "title": "模型切换", "detail": f"{previous_model} → {model}"})
+                           "title": "Model switch", "detail": f"{previous_model} → {model}"})
         if isinstance(model, str) and model:
             previous_model = model
         extra = step.get("extra") if isinstance(step.get("extra"), dict) else {}
@@ -490,7 +490,7 @@ def _collect_events(steps, blocks, points):
             reasons.append("incomplete")
         if reasons:
             events.append({"kind": "status", "step_id": step.get("step_id"), "block": None,
-                           "title": "不计入训练", "detail": "、".join(reasons)})
+                           "title": "Not trained", "detail": ", ".join(reasons)})
     for block in blocks:
         if block.get("symbol") != "O":
             continue
@@ -498,15 +498,15 @@ def _collect_events(steps, blocks, points):
             if item.get("harness_truncated") or item.get("model_visible") is False:
                 detail = []
                 if item.get("harness_truncated"):
-                    detail.append("harness 截断")
+                    detail.append("harness truncation")
                 if item.get("raw_chars") is not None:
-                    detail.append(f"原始 {item['raw_chars']} 字符")
+                    detail.append(f"raw {item['raw_chars']} chars")
                 if item.get("visible_chars") is not None:
-                    detail.append(f"可见 {item['visible_chars']} 字符")
+                    detail.append(f"visible {item['visible_chars']} chars")
                 if item.get("model_visible") is False:
-                    detail.append("未进入训练")
+                    detail.append("not trained")
                 events.append({"kind": "trunc", "step_id": block.get("step_id"), "block": block["key"],
-                               "title": item.get("name") or "工具返回",
+                               "title": item.get("name") or "Tool result",
                                "detail": " · ".join(detail)})
     for step in steps:
         if not isinstance(step, dict):
@@ -525,7 +525,7 @@ def _collect_events(steps, blocks, points):
                 events.append({"kind": "goal", "step_id": step.get("step_id"), "block": None,
                                "title": name, "detail": status})
     if len(events) > MAX_EVENTS:
-        warnings.append(f"事件超过 {MAX_EVENTS} 条，只保留前 {MAX_EVENTS} 条")
+        warnings.append(f"Events exceed {MAX_EVENTS}; only the first {MAX_EVENTS} are kept")
         events = events[:MAX_EVENTS]
     counts = Counter(event["kind"] for event in events)
     return {"items": events, "counts": dict(counts),
@@ -561,9 +561,9 @@ def build(data, blocks):
         "events": events,
         "warnings": warnings,
         "notes": {
-            "composition": "组成按块字符统计，不是 token 分解；工具定义取 ATIF 声明序列化后的字符数。",
-            "trend": "趋势只画 ATIF metrics 报告的服务端 prompt_tokens；没有指标就没有点，不补零。",
-            "activity": "文件与命令从调用参数和返回文本读出，保留 step 与块坐标，不做推测补全。",
-            "events": "事件只列 ATIF 自己声明的变化：压缩、模型名、训练状态、截断返回、目标更新。",
+            "composition": "Composition counts characters per block, not a token breakdown; tool definitions use the character count of the serialised ATIF declarations.",
+            "trend": "The trend plots only the server prompt_tokens reported in ATIF metrics; no metric means no point, and nothing is zero-filled.",
+            "activity": "Files and commands are read from call arguments and returned text, keeping step and block coordinates, with no speculative completion.",
+            "events": "Events list only the changes ATIF itself declares: compaction, model name, training status, truncated results and goal updates.",
         },
     }

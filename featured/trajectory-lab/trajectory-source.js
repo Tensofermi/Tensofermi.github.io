@@ -13,7 +13,7 @@
 
   function call(action, args) {
     if (!worker) {
-      worker = new Worker(new URL("archive-worker.mjs?v=5", base), { type: "module" });
+      worker = new Worker(new URL("archive-worker.mjs?v=20261220a", base), { type: "module" });
       worker.onmessage = ({ data }) => {
         const job = jobs.get(data.id);
         if (!job) return;
@@ -21,7 +21,7 @@
         if (data.error) job.reject(new Error(data.error)); else job.resolve(data.result);
       };
       worker.onerror = () => {
-        for (const job of jobs.values()) job.reject(new Error("浏览器轨迹解析器加载失败。"));
+        for (const job of jobs.values()) job.reject(new Error("Failed to load the browser trajectory parser."));
         jobs.clear();
         worker.terminate();
         worker = null;
@@ -44,7 +44,7 @@
 
   async function get(name) {
     const response = await fetch(new URL(name, base));
-    if (!response.ok) throw new Error("示例加载失败（HTTP " + response.status + "）");
+    if (!response.ok) throw new Error("Failed to load the sample (HTTP " + response.status + ")");
     return response;
   }
 
@@ -56,8 +56,8 @@
         get("trajectory-sample.json").then((response) => response.blob()),
       ]);
       const file = new File([blob], "monte-carlo.atif.json", { type: "application/json" });
-      if (version !== sourceVersion) throw new Error("轨迹来源已切换。");
-      return activate({ token: "sample", file, files: [], path: "", source: "用蒙特卡洛估算 π", source_kind: "sample" }, payload);
+      if (version !== sourceVersion) throw new Error("The trajectory source has changed.");
+      return activate({ token: "sample", file, files: [], path: "", source: "Estimating π with Monte Carlo", source_kind: "sample" }, payload);
     },
 
     async open(file, files) {
@@ -70,7 +70,7 @@
       };
       const payload = await call("load", entry);
       workerToken = entry.token;
-      if (version !== sourceVersion) throw new Error("轨迹来源已切换。");
+      if (version !== sourceVersion) throw new Error("The trajectory source has changed.");
       return activate(entry, payload);
     },
 
@@ -79,7 +79,7 @@
       const action = url.pathname.split("/api/atif/")[1];
       const args = Object.fromEntries(url.searchParams);
       const entry = active;
-      if (!entry || entry.token !== args.token) throw new Error("请重新选择当前轨迹的步骤。");
+      if (!entry || entry.token !== args.token) throw new Error("Choose the step of the current trajectory again.");
       if (workerToken !== entry.token) {
         if (workerLoad?.token !== entry.token) {
           const promise = call("load", entry).then(() => { workerToken = entry.token; });

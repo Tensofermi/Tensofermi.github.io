@@ -24,7 +24,7 @@ def _model_key(name):
 
 def convert(data, source):
     if not isinstance(data, dict):
-        raise ValueError("trajectory.json 顶层必须是对象")
+        raise ValueError("The top level of trajectory.json must be an object")
     model_name = (data.get("agent") or {}).get("model_name") or data.get("model")
     model_key = _model_key(model_name)
     segments = []
@@ -40,7 +40,7 @@ def convert(data, source):
             return
         for part, start in enumerate(range(0, len(value), MAX_SEGMENT), 1):
             segments.append({"kind": kind, "text": value[start:start + MAX_SEGMENT],
-                             "origin": origin, "title": title + (f" · 片段 {part}" if len(value) > MAX_SEGMENT else ""),
+                             "origin": origin, "title": title + (f" · part {part}" if len(value) > MAX_SEGMENT else ""),
                              "step": step, "call_id": call_id,
                              "char_start": start, "char_end": min(start + MAX_SEGMENT, len(value))})
 
@@ -57,7 +57,7 @@ def convert(data, source):
                     reference_messages.append({"role": step["source"], "content": step["message"],
                                                "_origin": f"steps[{index}].message"})
         if data.get("tool_definitions"):
-            add("prompt", data["tool_definitions"], "tool_definitions", "文件级工具定义")
+            add("prompt", data["tool_definitions"], "tool_definitions", "file-level tool definitions")
         for local_index, step in enumerate(data["steps"]):
             index = offset + local_index
             if not isinstance(step, dict):
@@ -98,18 +98,18 @@ def convert(data, source):
             add("cot", message.get("reasoning_content"), f"messages[{index}].reasoning_content", f"#{index + 1} · CoT", index + 1)
         evidence = "messages_only"
     else:
-        raise ValueError("未找到可展示的 steps 或 messages")
+        raise ValueError("No steps or messages to display were found")
 
     if not segments:
-        raise ValueError("轨迹中没有可展示的文本片段")
+        raise ValueError("The trajectory has no text spans to display")
     total_steps = data.get("total_steps", len(data.get("steps") or data.get("messages") or []))
     next_step = offset + len(data.get("steps") or data.get("messages") or [])
     return {"source": source, "schema": data.get("schema_version") or "messages",
             "trajectory_id": data.get("trajectory_id") or data.get("session_id"),
-            "model_name": model_name or "未知", "model_key": model_key,
+            "model_name": model_name or "unknown", "model_key": model_key,
             "tokenizer_available": bool(model_key and CATALOG[model_key]["adapter"]),
             "evidence": evidence, "prompt_token_ids_available": False,
-            "note": "此文件未提供可核对的逐次完整请求 token ID；下面是轨迹中的可见字段。分词只针对各字段原文，不代表模型实际输入。",
+            "note": "This file provides no verifiable full per-call token IDs; below are the visible fields of the trajectory. Tokenisation applies only to each field’s raw text and does not represent the model’s actual input.",
             "segments": segments, "segment_count": len(segments),
             "loaded_steps": next_step, "total_steps": total_steps,
             "next_step": next_step if next_step < total_steps else None,
@@ -118,10 +118,10 @@ def convert(data, source):
 
 def tokenize_field(model_key, text):
     if not isinstance(text, str) or len(text) > MAX_SEGMENT:
-        raise ValueError(f"单次分词文本不得超过 {MAX_SEGMENT} 字符")
+        raise ValueError(f"A single tokenisation text may not exceed {MAX_SEGMENT} chars")
     model = CATALOG.get(model_key)
     if not model or not model["adapter"]:
-        raise ValueError("此模型没有可核实的本地 tokenizer")
+        raise ValueError("This model has no verifiable local tokenizer")
     adapter = model["adapter"]
     if adapter == "dsv41":
         from engine import TOKENIZER as tokenizer
@@ -129,7 +129,7 @@ def tokenize_field(model_key, text):
         from reconstruct_dsv4 import tokenizer as get_tokenizer
         tokenizer = get_tokenizer()
     else:
-        raise ValueError("未实现此模型的字段分词")
+        raise ValueError("Field tokenisation is not implemented for this model")
     encoded = tokenizer.encode(text, add_special_tokens=False)
     return [{"id": item, "piece": piece, "text": text[start:end], "start": start, "end": end}
             for item, piece, (start, end) in zip(encoded.ids, encoded.tokens, encoded.offsets)]

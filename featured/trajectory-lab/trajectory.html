@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Trajectory Lab · 轨迹上下文</title>
-  <meta name="description" content="按 S/U/R/M/T/O 记号阅读 ATIF 归档序列，并用每次调用的捕获快照核对可见上下文。">
-  <link rel="stylesheet" href="slate.css?v=4"><link rel="stylesheet" href="trajectory.css?v=4"><link rel="stylesheet" href="lab-shell.css?v=2">
-  <script src="lab-shell.js?v=2" defer></script>
-  <script src="trajectory-source.js?v=5" defer></script>
-  <script src="trajectory.js?v=7" defer></script>
+  <title>Trajectory Lab · Trajectory Context</title>
+  <meta name="description" content="Read ATIF archive sequences in S/U/R/M/T/O notation, and check the visible context against each call’s capture snapshot.">
+  <link rel="stylesheet" href="slate.css?v=20261220a"><link rel="stylesheet" href="trajectory.css?v=20261220a"><link rel="stylesheet" href="/css/lab-bar.css?v=20261220a"><link rel="stylesheet" href="lab-shell.css?v=20261220a">
+  <script src="lab-shell.js?v=20261220a" defer></script>
+  <script src="trajectory-source.js?v=20261220a" defer></script>
+  <script src="trajectory.js?v=20261220a" defer></script>
 </head>
 <body class="lab-page trajectory-page">
   <header id="lab-masthead" class="lab-masthead" data-view="trajectory"></header>
@@ -15,127 +15,127 @@
   <main class="atf-app">
     <div class="atf-head">
       <div>
-        <h1>轨迹归档</h1>
-        <p>归档序列按 <code>S</code> 前缀、<code>U</code> 用户侧输入、<code>R</code> 推理、<code>M</code> 正文、<code>T</code> 调用、<code>O</code> 返回、<code>C</code> 压缩排列。序列 H 与模型上下文来自同一渲染文本；ATIF 原始字段和真实请求快照可单独查看。</p>
+        <h1>Trajectory Archive</h1>
+        <p>The archive sequence is laid out as <code>S</code> prefix, <code>U</code> user-side input, <code>R</code> reasoning, <code>M</code> content, <code>T</code> calls, <code>O</code> returns and <code>C</code> compaction. Sequence H and the model context come from the same rendered text; the raw ATIF fields and real request snapshots can be viewed separately.</p>
       </div>
-      <div class="head-actions"><span id="connection" class="connection">只读</span><button id="boundary-open" class="btn secondary">证据边界</button></div>
+      <div class="head-actions"><span id="connection" class="connection">Read-only</span><button id="boundary-open" class="btn secondary">Evidence boundary</button></div>
     </div>
 
-    <div id="notice" class="notice" role="status">正在读取示例…</div>
+    <div id="notice" class="notice" role="status">Loading the sample…</div>
 
-    <section class="card source-bar" aria-label="轨迹来源">
-      <label class="btn secondary file-pick">本机 ATIF<input id="file" type="file" accept=".json,application/json" aria-label="打开本机 ATIF JSON"></label>
-      <label class="btn secondary file-pick">捕获目录<input id="folder" type="file" webkitdirectory multiple aria-label="打开包含 ATIF 和捕获文件的目录"></label>
-      <label id="library-label" hidden>目录文件<select id="library-select" aria-label="选择目录中的 ATIF 文件"></select></label>
-      <button id="sample" class="btn secondary" type="button">载入示例</button>
+    <section class="card source-bar" aria-label="Trajectory source">
+      <label class="btn secondary file-pick">Local ATIF<input id="file" type="file" accept=".json,application/json" aria-label="Open a local ATIF JSON"></label>
+      <label class="btn secondary file-pick">Capture folder<input id="folder" type="file" webkitdirectory multiple aria-label="Open a folder with ATIF and capture files"></label>
+      <label id="library-label" hidden>Folder files<select id="library-select" aria-label="Choose an ATIF file in the folder"></select></label>
+      <button id="sample" class="btn secondary" type="button">Load sample</button>
       <span class="grow"></span>
       <span id="source-kind" class="hint"></span>
-      <a id="raw-link" class="btn secondary" hidden>原始 JSON</a>
+      <a id="raw-link" class="btn secondary" hidden>Raw JSON</a>
     </section>
 
     <div class="strip">
-      <div class="tabs" role="tablist" aria-label="视图">
-        <button id="tab-h" role="tab" aria-selected="false">序列 H</button>
-        <button id="tab-v" role="tab" aria-selected="false">请求 V(k)</button>
-        <button id="tab-analysis" role="tab" aria-selected="false">分析</button>
-        <button id="tab-prefix" role="tab" aria-selected="false">模型上下文</button>
-        <button id="tab-archive" role="tab" aria-selected="true">ATIF 记录</button>
+      <div class="tabs" role="tablist" aria-label="View">
+        <button id="tab-h" role="tab" aria-selected="false">Sequence H</button>
+        <button id="tab-v" role="tab" aria-selected="false">Request V(k)</button>
+        <button id="tab-analysis" role="tab" aria-selected="false">Analysis</button>
+        <button id="tab-prefix" role="tab" aria-selected="false">Model context</button>
+        <button id="tab-archive" role="tab" aria-selected="true">ATIF record</button>
       </div>
       <span id="schema-chip" class="chip"></span>
       <span id="meta-line" class="meta"></span>
       <span class="grow"></span>
-      <div id="counts" class="sym-filter" aria-label="按记号筛选"></div>
-      <input id="filter" class="field search" type="search" placeholder="在块文本中查找…" aria-label="在块文本中查找">
+      <div id="counts" class="sym-filter" aria-label="Filter by symbol"></div>
+      <input id="filter" class="field search" type="search" placeholder="Find in block text…" aria-label="Find in block text">
     </div>
 
-    <div id="ribbon" class="ribbon" role="group" aria-label="上下文序列地图"></div>
+    <div id="ribbon" class="ribbon" role="group" aria-label="Context sequence map"></div>
 
     <div class="atf-main">
       <div class="atf-column">
-        <section id="view-h" aria-label="上下文序列或 ATIF 记录">
+        <section id="view-h" aria-label="Context sequence or ATIF record">
           <ol id="stream" class="stream"></ol>
-          <div id="stream-more" class="load-more" hidden><button id="prev-batch" class="btn secondary" hidden>前一批</button><button id="more" class="btn secondary">显示更多块</button><span id="more-count" class="hintline"></span></div>
-          <div id="stream-empty" class="empty-state" hidden><strong>还没有载入轨迹</strong>打开本机 ATIF JSON，或选择包含快照文件的捕获目录。</div>
+          <div id="stream-more" class="load-more" hidden><button id="prev-batch" class="btn secondary" hidden>Previous batch</button><button id="more" class="btn secondary">Show more blocks</button><span id="more-count" class="hintline"></span></div>
+          <div id="stream-empty" class="empty-state" hidden><strong>No trajectory loaded yet</strong>Open a local ATIF JSON, or choose a capture folder that contains snapshot files.</div>
         </section>
 
-        <section id="view-v" aria-label="请求快照" hidden>
-          <p class="hintline">Qₖ 表示第 k 次 API 请求，编号与 U/R/M/T/O 的类别下标独立；这里只列出捕获到的请求。</p>
+        <section id="view-v" aria-label="Request snapshots" hidden>
+          <p class="hintline">Qₖ is the k-th API request; its number is independent of the U/R/M/T/O category indices. Only captured requests are listed here.</p>
           <div class="request-layout">
             <ol id="requests" class="request-list"></ol>
-            <div id="request-body" class="request-panel"><p class="empty">选择左侧一次请求。</p></div>
+            <div id="request-body" class="request-panel"><p class="empty">Choose a request on the left.</p></div>
           </div>
         </section>
-        <section id="view-analysis" aria-label="上下文分析" hidden>
-          <p class="hintline">全部由这份 ATIF 的字段直接读出：组成按块字符统计，趋势只画 ATIF 报告的 <code>metrics.prompt_tokens</code>，文件、命令与检索来自调用参数和返回文本。不做分词，不做估算，缺字段就留空。</p>
-          <section id="an-kpi" class="metrics an-kpi" aria-label="关键指标"></section>
-          <section class="card an-card" aria-label="归档组成">
-            <div class="an-card-head"><h2>归档组成</h2><span id="an-composition-note" class="an-note"></span></div>
+        <section id="view-analysis" aria-label="Context analysis" hidden>
+          <p class="hintline">Everything is read directly from this ATIF’s fields: composition counts block characters, the trend plots only the ATIF-reported <code>metrics.prompt_tokens</code>, and files, commands and searches come from call arguments and returned text. No tokenisation, no estimates; missing fields stay empty.</p>
+          <section id="an-kpi" class="metrics an-kpi" aria-label="Key metrics"></section>
+          <section class="card an-card" aria-label="Archive composition">
+            <div class="an-card-head"><h2>Archive composition</h2><span id="an-composition-note" class="an-note"></span></div>
             <div id="an-composition" class="an-composition"></div>
           </section>
-          <section class="card an-card" aria-label="上下文趋势">
-            <div class="an-card-head"><h2>上下文趋势</h2>
+          <section class="card an-card" aria-label="Context trend">
+            <div class="an-card-head"><h2>Context trend</h2>
               
             </div>
             <p id="an-trend-note" class="an-note"></p>
             <div id="an-trend" class="an-trend"></div>
           </section>
-          <section class="card an-card" aria-label="文件活动">
-            <div class="an-card-head"><h2>文件活动</h2><span id="an-files-note" class="an-note"></span></div>
+          <section class="card an-card" aria-label="File activity">
+            <div class="an-card-head"><h2>File activity</h2><span id="an-files-note" class="an-note"></span></div>
             <div id="an-files"></div>
           </section>
-          <section class="card an-card" aria-label="命令执行">
-            <div class="an-card-head"><h2>命令执行</h2><span id="an-commands-note" class="an-note"></span></div>
+          <section class="card an-card" aria-label="Command runs">
+            <div class="an-card-head"><h2>Command runs</h2><span id="an-commands-note" class="an-note"></span></div>
             <div id="an-commands"></div>
           </section>
-          <section class="card an-card" aria-label="检索与抓取">
-            <div class="an-card-head"><h2>检索与抓取</h2><span id="an-network-note" class="an-note"></span></div>
+          <section class="card an-card" aria-label="Search and fetch">
+            <div class="an-card-head"><h2>Search and fetch</h2><span id="an-network-note" class="an-note"></span></div>
             <div id="an-network"></div>
           </section>
-          <section class="card an-card" aria-label="上下文事件">
-            <div class="an-card-head"><h2>上下文事件</h2><div id="an-event-kinds" class="an-toggle" role="group" aria-label="按事件类型筛选"></div></div>
+          <section class="card an-card" aria-label="Context events">
+            <div class="an-card-head"><h2>Context events</h2><div id="an-event-kinds" class="an-toggle" role="group" aria-label="Filter by event type"></div></div>
             <div id="an-events"></div>
           </section>
         </section>
-        <section id="view-prefix" aria-label="模型上下文" hidden>
-          <p class="hintline">与序列 H 使用同一份完整渲染文本，支持查看完整窗口或某次生成前的上下文。按官方模板及所选请求适配规则重建；历史输入尚未逐条核验。</p>
+        <section id="view-prefix" aria-label="Model context" hidden>
+          <p class="hintline">Uses the same full rendered text as Sequence H, showing the full window or the context before a given generation. Rebuilt with the official template and the adaptation rules of the selected request; the historical inputs have not been verified one by one.</p>
           <div class="source-bar">
             <label><input id="prefix-thinking" type="checkbox" checked> Thinking</label>
-            <label>位置<select id="context-selection"><option value="all">完整窗口（含生成输出）</option></select></label>
-            <label>参考强度<select id="prefix-effort"><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="max" selected>max</option></select></label>
-            <button id="prefix-reload" class="btn secondary">重新渲染</button>
-            <button id="reference-tokens" class="btn secondary" type="button" hidden>查看参考分词</button>
+            <label>Position<select id="context-selection"><option value="all">Full window (including generated output)</option></select></label>
+            <label>Reference effort<select id="prefix-effort"><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="max" selected>max</option></select></label>
+            <button id="prefix-reload" class="btn secondary">Re-render</button>
+            <button id="reference-tokens" class="btn secondary" type="button" hidden>View the reference tokenisation</button>
           </div>
-          <section id="reference-token-panel" class="card" aria-label="参考分词" hidden></section>
-          <div id="prefix-body" class="card"><p class="empty">载入文件后进行本地重建。</p></div>
-          <div class="source-bar"><button id="context-prev" class="btn secondary">上一页</button><span id="context-pages"></span><button id="context-next" class="btn secondary">下一页</button></div>
+          <section id="reference-token-panel" class="card" aria-label="Reference tokenisation" hidden></section>
+          <div id="prefix-body" class="card"><p class="empty">Loaded files are rebuilt locally.</p></div>
+          <div class="source-bar"><button id="context-prev" class="btn secondary">Previous page</button><span id="context-pages"></span><button id="context-next" class="btn secondary">Next page</button></div>
         </section>
       </div>
 
       <aside class="atf-side">
-        <section id="tools-panel" class="card boundary" aria-label="ATIF 工具配置字段" hidden>
-          <h2>ATIF 工具配置字段</h2>
+        <section id="tools-panel" class="card boundary" aria-label="ATIF tool configuration fields" hidden>
+          <h2>ATIF tool configuration fields</h2>
           <div id="tools-list"></div>
         </section>
-        <section id="inspector" class="card block-inspector" aria-label="选中块">
-          <h2>选中块</h2>
+        <section id="inspector" class="card block-inspector" aria-label="Selected block">
+          <h2>Selected block</h2>
           <p class="sub">PROVENANCE</p>
-          <p class="empty">点击序列中的任意块：这里显示它的字段来源、ATIF 声明与关联请求。用 <kbd>j</kbd>/<kbd>k</kbd> 移动，<kbd>Enter</kbd> 展开或收起。</p>
+          <p class="empty">Click any block in the sequence: its field source, ATIF declaration and related requests appear here. Use <kbd>j</kbd>/<kbd>k</kbd> to move and<kbd>Enter</kbd> to expand or collapse.</p>
         </section>
-        <section class="card boundary" aria-label="证据边界">
+        <section class="card boundary" aria-label="Evidence boundary">
           <p class="sub">EVIDENCE</p>
           <ul id="boundary-list">
-            <li>序列 H 与模型上下文使用同一份重建文本，历史实收仍待核验。</li>
-            <li>请求视图只依赖该次调用的捕获快照，并逐个核对 SHA256。</li>
-            <li>块文本不做分词：逐块 token 相加不等于请求输入长度。</li>
-            <li>压缩边界是控制元数据，不是追加进提示词的文本。</li>
+            <li>Sequence H and the model context use the same rebuilt text; what was historically received is still unverified.</li>
+            <li>The request view relies only on that call’s capture snapshot and checks each SHA256.</li>
+            <li>Block text is not tokenised: adding up per-block tokens does not equal the request’s input length.</li>
+            <li>The compaction boundary is control metadata, not text appended to the prompt.</li>
           </ul>
         </section>
       </aside>
     </div>
   </main>
 
-  <dialog id="boundary-dialog" class="atf-dialog"><form method="dialog"><button class="dialog-close" aria-label="关闭">×</button></form>
-    <h2>证据边界</h2>
+  <dialog id="boundary-dialog" class="atf-dialog"><form method="dialog"><button class="dialog-close" aria-label="Off">×</button></form>
+    <h2>Evidence boundary</h2>
     <div id="boundary-detail" class="boundary"></div>
   </dialog>
 </body>

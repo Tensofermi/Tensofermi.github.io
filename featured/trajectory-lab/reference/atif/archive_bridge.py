@@ -31,7 +31,7 @@ def context_by_id(args):
     for item in contexts.values():
         if item["id"] == args.get("context"):
             return item
-    raise ValueError("该上下文已从缓存移出，请重新选择生成位置。")
+    raise ValueError("This context has been evicted from the cache; choose the generation position again.")
 
 
 def capture_reference(args):
@@ -41,14 +41,14 @@ def capture_reference(args):
 def compaction_block(key):
     result = next((item for item in archive["compactions"] if item["key"] == key), None)
     if result is None:
-        raise ValueError("找不到这次压缩。")
+        raise ValueError("Compaction not found.")
     return result
 
 
 def request_entry(request_id):
     result = next((item for item in archive["requests"] if item["id"] == request_id), None)
     if result is None:
-        raise ValueError("找不到这次请求。")
+        raise ValueError("Request not found.")
     return result
 
 
@@ -80,9 +80,9 @@ def load(raw, source, captured):
     view = atif_view.prepare(parsed, source=source)
     summary = atif_view.public(view, text_cap=PREVIEW, budget=90_000)
     summary["analysis"] = atif_analysis.build(parsed, view["blocks"])
-    summary["context_choices"] = [{"value": "all", "label": "完整窗口（含生成输出）"}]
+    summary["context_choices"] = [{"value": "all", "label": "Full window (including generated output)"}]
     summary["context_choices"].extend(
-        {"value": f"before:{step['step_id']}", "label": f"生成前 · step {step['step_id']}"}
+        {"value": f"before:{step['step_id']}", "label": f"Before generation · step {step['step_id']}"}
         for step in parsed["steps"] if isinstance(step, dict) and step.get("source") == "agent" and "step_id" in step
     )
     if captured:
@@ -96,7 +96,7 @@ def load(raw, source, captured):
 def dispatch(action, payload):
     args = json.loads(payload)
     if archive is None:
-        raise ValueError("请先打开 ATIF 文件。")
+        raise ValueError("Open an ATIF file first.")
     if action == "text":
         result = {"blocks": [atif_view.block_text(archive, key) for key in args["keys"].split(",")[:40]]}
     elif action == "context":
@@ -145,5 +145,5 @@ def dispatch(action, payload):
         else:
             result = [capture_reference(args)]
     else:
-        raise ValueError("未知的 ATIF 操作。")
+        raise ValueError("Unknown ATIF operation.")
     return json.dumps(result, ensure_ascii=False, allow_nan=False)

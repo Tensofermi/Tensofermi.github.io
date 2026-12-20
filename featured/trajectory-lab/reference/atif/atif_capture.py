@@ -39,32 +39,32 @@ class CaptureStore:
 
     def _require(self):
         if not self.available:
-            raise CaptureError("该轨迹没有可读取的捕获目录（上传模式不附带 sidecar）")
+            raise CaptureError("This trajectory has no readable capture folder (uploads carry no sidecar)")
 
     def path(self, reference):
         """Resolve a reference to a confined path without reading it."""
         self._require()
         if not isinstance(reference, dict):
-            raise CaptureError("捕获引用必须是对象")
+            raise CaptureError("A capture reference must be an object")
         name = reference.get("path")
         expected = str(reference.get("sha256") or "")
         if not isinstance(name, str) or not name:
-            raise CaptureError("捕获引用缺少 path")
+            raise CaptureError("The capture reference lacks a path")
         if not SHA256.fullmatch(expected):
-            raise CaptureError("捕获引用缺少合法的 SHA256")
+            raise CaptureError("The capture reference lacks a valid SHA256")
         relative = Path(name)
         if relative.is_absolute() or ".." in relative.parts:
-            raise CaptureError("捕获文件路径超出轨迹目录")
+            raise CaptureError("The capture file path leaves the trajectory folder")
         path = self.directory
         for part in relative.parts:
             path = path / part
             if path.is_symlink():
-                raise CaptureError("捕获文件不能经过符号链接")
+                raise CaptureError("Capture files may not go through symbolic links")
         path = path.resolve()
         if not path.is_relative_to(self.directory):
-            raise CaptureError("捕获文件路径超出轨迹目录")
+            raise CaptureError("The capture file path leaves the trajectory folder")
         if not path.is_file():
-            raise CaptureError(f"捕获文件不存在：{name}")
+            raise CaptureError(f"Capture file not found: {name}")
         return path, expected
 
     def verify(self, reference):
@@ -72,11 +72,11 @@ class CaptureStore:
         path, expected = self.path(reference)
         size = path.stat().st_size
         if size > MAX_BYTES:
-            raise CaptureError(f"捕获文件超过 {MAX_BYTES // (1024 * 1024)} MiB，未加载")
+            raise CaptureError(f"The capture file exceeds {MAX_BYTES // (1024 * 1024)} MiB and was not loaded")
         raw = path.read_bytes()
         actual = hashlib.sha256(raw).hexdigest()
         if actual != expected:
-            raise CaptureError(f"捕获文件 SHA256 不匹配：{reference.get('path')}")
+            raise CaptureError(f"Capture file SHA256 mismatch: {reference.get('path')}")
         return {"path": reference.get("path"), "sha256": actual, "bytes": len(raw), "raw": raw}
 
     def bytes(self, reference):
@@ -87,11 +87,11 @@ class CaptureStore:
         try:
             return raw.decode("utf-8")
         except UnicodeDecodeError as exc:
-            raise CaptureError(f"捕获文件不是 UTF-8 原文：{reference.get('path')}") from exc
+            raise CaptureError(f"The capture file is not raw UTF-8: {reference.get('path')}") from exc
 
     def json(self, reference):
         text = self.text(reference)
         try:
             return json.loads(text)
         except ValueError as exc:
-            raise CaptureError(f"捕获文件不是合法 JSON：{reference.get('path')}") from exc
+            raise CaptureError(f"The capture file is not valid JSON: {reference.get('path')}") from exc

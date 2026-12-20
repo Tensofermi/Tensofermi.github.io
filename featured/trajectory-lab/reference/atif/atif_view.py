@@ -37,41 +37,41 @@ MAX_ITEMS = 64
 REQUEST_ID = re.compile(r"request-(\d+)")
 
 SYMBOLS = {
-    "S": {"label": "初始前缀"},
-    "U": {"label": "用户侧输入"},
-    "R": {"label": "推理"},
-    "M": {"label": "assistant 正文"},
-    "T": {"label": "工具调用"},
-    "O": {"label": "工具返回"},
-    "C": {"label": "压缩操作"},
-    "?": {"label": "未识别的 source"},
+    "S": {"label": "Initial prefix"},
+    "U": {"label": "User-side input"},
+    "R": {"label": "Reasoning"},
+    "M": {"label": "Assistant content"},
+    "T": {"label": "Tool call"},
+    "O": {"label": "Tool result"},
+    "C": {"label": "Compaction"},
+    "?": {"label": "Unrecognised source"},
 }
 
 # Top-level tag -> reading title. Splitting is presentation only: the underlying
 # protocol still carries one message, so sub-blocks are marked "narrative".
 SUB_TITLES = {
-    "skills_instructions": "Skills 目录与规则",
-    "permissions": "权限与沙箱",
-    "environment_context": "路径与环境",
-    "codex_internal_context": "Goal 上下文",
-    "user_instructions": "用户指令",
-    "developer_instructions": "开发者指令",
-    "instructions": "指令",
-    "INSTRUCTIONS": "AGENTS.md 指令",
-    "personality": "人格设定",
-    "collaboration_mode": "协作模式",
-    "tool_definitions": "工具定义",
+    "skills_instructions": "Skills catalogue and rules",
+    "permissions": "Permissions and sandbox",
+    "environment_context": "Paths and environment",
+    "codex_internal_context": "Goal context",
+    "user_instructions": "User instructions",
+    "developer_instructions": "Developer instructions",
+    "instructions": "Instructions",
+    "INSTRUCTIONS": "AGENTS.md instructions",
+    "personality": "Personality",
+    "collaboration_mode": "Collaboration mode",
+    "tool_definitions": "Tool definitions",
 }
 
 OPEN_RE = re.compile(r"<([A-Za-z_][\w\-]*)((?:\s[^<>]*)?)>")
 CLOSE_RE = re.compile(r"</([A-Za-z_][\w\-]*)[^<>]*>")
 
 NOTES = {
-    "archive": "序列 H 按 ATIF 事件顺序排列；它本身不是任一次请求实际看到的前缀。",
-    "request": "请求视图只使用该次调用的捕获快照；没有快照就不重建。",
-    "tokens": "块文本不做分词：逐块 token 相加不等于请求输入长度。请求 token 只取自 ATIF metrics 或捕获元数据。",
-    "narrative": "S/U 的子块按顶层标签切分，仅供阅读；底层仍是同一条消息。",
-    "compaction": "压缩边界是控制元数据，不是追加进提示词的文本。保留与丢弃范围按捕获的消息数组逐条核对。",
+    "archive": "Sequence H follows the order of ATIF events; it is not itself the prefix any single request actually saw.",
+    "request": "The request view uses only that call’s capture snapshot; without a snapshot nothing is rebuilt.",
+    "tokens": "Block text is not tokenised: adding up per-block tokens does not equal the request’s input length. Request tokens come only from ATIF metrics or capture metadata.",
+    "narrative": "The sub-blocks of S/U are split by top-level tags for reading only; underneath they are still the same message.",
+    "compaction": "The compaction boundary is control metadata, not text appended to the prompt. Kept and dropped ranges are checked message by message against the captured message array.",
 }
 
 
@@ -104,20 +104,20 @@ def library():
         directories.append(entry)
     files.sort(key=lambda item: item["modified"], reverse=True)
     return {"directories": directories, "files": files, "env": "TRAJ_ATIF_DIR",
-            "note": "目录中的 *.json 视为 ATIF 文件；只读取，不改动。"}
+            "note": "Every *.json in the folder is treated as an ATIF file; files are only read, never changed."}
 
 
 def resolve_name(name):
     """Locate a library file by plain file name, refusing any path traversal."""
     if not isinstance(name, str) or not name or Path(name).name != name or not name.endswith(".json"):
-        raise TrajectoryError("文件名为空、含路径或以非 .json 结尾")
+        raise TrajectoryError("The file name is empty, contains a path, or does not end in .json")
     for directory in library_dirs():
         if not directory.is_dir():
             continue
         path = (directory / name).resolve()
         if path.is_file() and path.parent == directory.resolve():
             return path, directory
-    raise TrajectoryError(f"目录中找不到文件：{name}")
+    raise TrajectoryError(f"File not found in the folder: {name}")
 
 
 def load_named(name):
@@ -125,7 +125,7 @@ def load_named(name):
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except ValueError as exc:
-        raise TrajectoryError(f"不是合法 JSON：{exc}") from exc
+        raise TrajectoryError(f"Not valid JSON: {exc}") from exc
     return data, path, directory, name
 
 
@@ -183,7 +183,7 @@ def _first_line(text, limit=42):
         line = line.strip().lstrip("#").strip()
         if line:
             return line[:limit] + ("…" if len(line) > limit else "")
-    return "空文本"
+    return "empty text"
 
 
 def _split_subblocks(text, limit=MAX_ITEMS):
@@ -228,7 +228,7 @@ def _split_subblocks(text, limit=MAX_ITEMS):
         if not body.strip():
             continue
         tag = block.get("tag")
-        title = SUB_TITLES.get(tag, tag) if tag else "附加文本"
+        title = SUB_TITLES.get(tag, tag) if tag else "extra text"
         attrs = block.get("attrs") or ""
         if tag and "=" in attrs:
             title = f"{title} · {attrs}"
@@ -247,23 +247,23 @@ def _training_state(step, symbol):
     extra = _extra(step)
     kind = extra.get("call_kind")
     if kind == "failed_attempt" or extra.get("failed_attempt") or step.get("failed_attempt"):
-        return "ignored", "failed_attempt：整步不进入训练"
+        return "ignored", "failed_attempt: the whole step is not trained"
     if step.get("incomplete") or extra.get("incomplete"):
-        return "ignored", "incomplete：这次生成未完成"
+        return "ignored", "incomplete: this generation did not finish"
     if kind == "summary":
         if symbol == "M":
-            return "summary", "call_kind=summary：摘要正文 Σ，不是训练目标"
-        return "ignored", "call_kind=summary：摘要调用的推理，不进入后续输入"
+            return "summary", "call_kind=summary: summary text Σ, not a training target"
+        return "ignored", "call_kind=summary: reasoning of the summary call, not part of later inputs"
     trainable = extra.get("trainable")
     if trainable is True:
-        return "target", "ATIF 声明 trainable=true"
+        return "target", "ATIF declares trainable=true"
     if trainable is False:
-        return "ignored", "ATIF 声明 trainable=false"
+        return "ignored", "ATIF declares trainable=false"
     if kind == "policy":
         return "target", "call_kind=policy"
     if isinstance(kind, str) and kind:
         return "ignored", f"call_kind={kind}"
-    return "unknown", "ATIF 未声明 call_kind/trainable"
+    return "unknown", "ATIF does not declare call_kind/trainable"
 
 
 def _request_id_for(step):
@@ -298,10 +298,10 @@ def _read_messages(store, reference, warnings, label):
     try:
         value = store.json(reference)
     except CaptureError as exc:
-        warnings.append(f"{label}：{exc}")
+        warnings.append(f"{label}: {exc}")
         return None
     if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
-        warnings.append(f"{label}：期望消息数组")
+        warnings.append(f"{label}: expected a message array")
         return None
     return value
 
@@ -353,7 +353,7 @@ def _match_messages(messages, lookups):
             found = lookups["observations"].get(message.get("tool_call_id"))
             if found:
                 parts.append({"block": found["block"], "item": found["item"]})
-                checks.append({"label": "工具返回原文与归档一致", "ok": found["content"] == content})
+                checks.append({"label": "Tool result text matches the archive", "ok": found["content"] == content})
         parts.sort(key=lambda part: lookups["order"].get(part["block"], 0))
         rows.append({"index": index, "role": role, "chars": len(content), "parts": parts,
                      "matched": bool(parts), "content": content, "reasoning": reasoning,
@@ -376,8 +376,8 @@ def _unique_keys(rows):
 def _compaction(step, extra, index, position, blocks, summaries, store, warnings):
     capture = extra.get("capture") if isinstance(extra.get("capture"), dict) else {}
     boundary = (extra.get("context_management") or {}).get("boundary") or "replace"
-    prior = _read_messages(store, capture.get("prior_messages"), warnings, "压缩前消息")
-    after = _read_messages(store, capture.get("effective_messages"), warnings, "压缩后消息")
+    prior = _read_messages(store, capture.get("prior_messages"), warnings, "Pre-compaction messages")
+    after = _read_messages(store, capture.get("effective_messages"), warnings, "Post-compaction messages")
 
     rows, kept, dropped, injected = [], [], [], []
     if prior is not None and after is not None:
@@ -407,12 +407,12 @@ def _compaction(step, extra, index, position, blocks, summaries, store, warnings
         try:
             native = store.json(capture["native_compaction_event"])
         except CaptureError as exc:
-            warnings.append(f"原生压缩事件：{exc}")
+            warnings.append(f"Native compaction event: {exc}")
         else:
             payload = native.get("payload") if isinstance(native, dict) else None
             native_message = payload.get("message") if isinstance(payload, dict) else None
             if isinstance(native_message, str) and injected:
-                checks.append({"label": "原生 compacted 事件的 payload.message 与捕获的新消息一致",
+                checks.append({"label": "The payload.message of the native compacted event matches the captured new message",
                                "ok": native_message == _flatten_content(
                                    after[injected[0]["after"]].get("content") if after else None)})
 
@@ -421,31 +421,31 @@ def _compaction(step, extra, index, position, blocks, summaries, store, warnings
         try:
             body = store.json(capture["after_request"])
         except CaptureError as exc:
-            warnings.append(f"压缩后请求：{exc}")
+            warnings.append(f"Post-compaction request: {exc}")
         else:
             messages = body.get("messages") if isinstance(body, dict) else None
             after_verified = isinstance(messages, list) and len(messages) == len(after) and all(
                 _signature(a) == _signature(b) for a, b in zip(messages, after))
-            checks.append({"label": "压缩后首次请求的 messages 与捕获的压缩后数组逐条一致",
+            checks.append({"label": "The messages of the first post-compaction request match the captured post-compaction array one by one",
                            "ok": after_verified})
 
     summary_block = summaries[-1] if summaries else None
     summary_matches = None
     if summary_block is not None:
         summary_block["compaction"] = f"C{index}"
-        summary_block["title"] = f"压缩摘要 Σ{index}"
+        summary_block["title"] = f"Compaction summary Σ{index}"
         if store and capture.get("summary"):
             try:
                 summary_text = store.text(capture["summary"])
             except CaptureError as exc:
-                warnings.append(f"压缩摘要：{exc}")
+                warnings.append(f"Compaction summary: {exc}")
             else:
                 summary_matches = summary_block["text"] == summary_text
-                checks.append({"label": "摘要调用正文与压缩包的 summary.txt 逐字一致", "ok": summary_matches})
+                checks.append({"label": "The summary call’s text matches the compaction bundle’s summary.txt character for character", "ok": summary_matches})
 
     return {
         "key": f"C{index}", "symbol": "C", "index": index, "notation": _notation("C", index),
-        "label": SYMBOLS["C"]["label"], "title": f"自动压缩 · {boundary}", "boundary": boundary,
+        "label": SYMBOLS["C"]["label"], "title": f"Auto-compaction · {boundary}", "boundary": boundary,
         "step_id": step.get("step_id"), "position": len([b for b in blocks if b["symbol"] != "C"]),
         "order": None, "role": None, "state": "control", "state_note": NOTES["compaction"],
         "text": "", "chars": 0, "items": [], "evidence": "atif",
@@ -473,10 +473,10 @@ def _compaction(step, extra, index, position, blocks, summaries, store, warnings
 def prepare(data, directory=None, source=None):
     """Parse an ATIF object into full-text blocks, requests and compaction links."""
     if not isinstance(data, dict):
-        raise TrajectoryError("ATIF 顶层必须是对象")
+        raise TrajectoryError("The top level of ATIF must be an object")
     steps = data.get("steps")
     if not isinstance(steps, list) or not steps:
-        raise TrajectoryError("ATIF 需要非空的 steps 数组（messages-only 文件请用石板视图）")
+        raise TrajectoryError("ATIF needs a non-empty steps array (use the Slate view for messages-only files)")
 
     store = CaptureStore(directory) if directory else None
     blocks, warnings, summaries, compactions = [], [], [], []
@@ -490,7 +490,7 @@ def prepare(data, directory=None, source=None):
 
     for position, step in enumerate(steps):
         if not isinstance(step, dict):
-            warnings.append(f"steps[{position}] 不是对象，已跳过")
+            warnings.append(f"steps[{position}] is not an object; skipped")
             continue
         extra = _extra(step)
         step_id = step.get("step_id", position + 1)
@@ -503,7 +503,7 @@ def prepare(data, directory=None, source=None):
         if len(call) == 1 and not call["request"]:
             call = None
         if extra.get("call_kind") == "summary" and extra.get("trainable") is True:
-            warnings.append(f"steps[{position}] 同时声明 call_kind=summary 与 trainable=true；仍按摘要展示，不当作训练目标")
+            warnings.append(f"steps[{position}] declares both call_kind=summary and trainable=true; still shown as a summary, not a training target")
         context = extra.get("context_management")
         if isinstance(context, dict) and context.get("type") == "compaction":
             compactions.append(_compaction(step, extra, len(compactions), position, blocks, summaries,
@@ -523,8 +523,8 @@ def prepare(data, directory=None, source=None):
 
         if role == "system":
             index = next_index("S")
-            block = _block(f"S{index}", "S", index, title="系统前缀", role="system",
-                           state="condition", state_note="前缀只作为条件，不计损失",
+            block = _block(f"S{index}", "S", index, title="System prefix", role="system",
+                           state="condition", state_note="The prefix is a condition only, with no loss",
                            step_id=step_id, text=message,
                            provenance=[f"steps[{position}].message"], call=call)
             block["items"] = _scoped(_split_subblocks(message), block["key"])
@@ -534,29 +534,29 @@ def prepare(data, directory=None, source=None):
             subs = _split_subblocks(message)
             tagged = _tags(message)
             if message.startswith("# AGENTS.md"):
-                title = "AGENTS.md 与指令"
+                title = "AGENTS.md and instructions"
             elif "codex_internal_context" in tagged:
-                title = "Goal 上下文"
+                title = "Goal context"
             elif "environment_context" in tagged:
-                title = "环境与工作区"
+                title = "Environment and workspace"
             else:
                 title = _first_line(message)
             block = _block(f"U{index}", "U", index, title=title, role="user", state="condition",
-                           state_note="用户侧输入只作为条件，不计损失", step_id=step_id,
+                           state_note="User-side input is a condition only, with no loss", step_id=step_id,
                            text=message, provenance=[f"steps[{position}].message"], call=call)
             block["items"] = _scoped(subs, block["key"])
             new_blocks.append(block)
         elif role == "agent":
             if reasoning:
                 index = next_index("R")
-                new_blocks.append(_block(f"R{index}", "R", index, title="推理", role="assistant",
+                new_blocks.append(_block(f"R{index}", "R", index, title="Reasoning", role="assistant",
                                          state=state, state_note=state_note, step_id=step_id,
                                          text=reasoning, provenance=[f"steps[{position}].reasoning_content"],
                                          call=call))
             if message:
                 index = next_index("M")
                 message_state, message_note = _training_state(step, "M")
-                title = "压缩摘要" if message_state == "summary" else ("调用前说明" if tool_calls else "assistant 正文")
+                title = "Compaction summary" if message_state == "summary" else ("Note before the call" if tool_calls else "Assistant content")
                 new_blocks.append(_block(f"M{index}", "M", index, title=title, role="assistant",
                                          state=message_state, state_note=message_note, step_id=step_id,
                                          text=message, provenance=[f"steps[{position}].message"], call=call))
@@ -577,7 +577,7 @@ def prepare(data, directory=None, source=None):
                         calls[call_id] = {"block": f"T{index}", "item": item_index, "result": None,
                                           "name": name}
                 names = list(dict.fromkeys(item["name"] for item in items))
-                new_blocks.append(_block(f"T{index}", "T", index, title="工具调用 · " + ", ".join(names[:3]),
+                new_blocks.append(_block(f"T{index}", "T", index, title="Tool calls · " + ", ".join(names[:3]),
                                          role="assistant", state=state, state_note=state_note,
                                          step_id=step_id, items=items,
                                          provenance=[f"steps[{position}].tool_calls"], call=call))
@@ -599,22 +599,22 @@ def prepare(data, directory=None, source=None):
                     if linked:
                         linked["result"] = {"block": f"O{index}", "item": item_index}
                     else:
-                        warnings.append(f"steps[{position}] 的返回没有可核对的调用引用：{call_id or '缺失'}")
+                        warnings.append(f"steps[{position}] returns with no call reference that can be checked: {call_id or 'missing'}")
                     if not visible:
                         flags.append(f"O{index}[{item_index}] model_visible=false")
-                new_blocks.append(_block(f"O{index}", "O", index, title=f"工具返回 · {len(items)} 项",
+                new_blocks.append(_block(f"O{index}", "O", index, title=f"Tool results · {len(items)} items",
                                          role="tool", state="condition",
-                                         state_note="工具返回只作为条件；model_visible=false 的条目未进入训练",
+                                         state_note="Tool results are conditions only; entries with model_visible=false are not trained",
                                          step_id=step_id, items=items,
                                          provenance=[f"steps[{position}].observation.results"], flags=flags,
                                          call=None))
         else:
             index = next_index("?")
-            block = _block(f"?{index}", "?", index, title=f"未识别的 source：{role}", role=str(role),
-                           state="unknown", state_note="ATIF 的 source 不在已知取值内",
+            block = _block(f"?{index}", "?", index, title=f"Unrecognised source: {role}", role=str(role),
+                           state="unknown", state_note="ATIF’s source is not one of the known values",
                            step_id=step_id, text=message, evidence="atif",
                            provenance=[f"steps[{position}].message"])
-            warnings.append(f"steps[{position}] 的 source={role!r} 未识别")
+            warnings.append(f"steps[{position}] has source={role!r}, which is not recognised")
             new_blocks.append(block)
 
         for block in new_blocks:
@@ -627,7 +627,7 @@ def prepare(data, directory=None, source=None):
 
     for call_id, info in calls.items():
         if info["result"] is None:
-            warnings.append(f"调用 {call_id} 没有匹配的返回")
+            warnings.append(f"Call {call_id} has no matching result")
 
     requests = _requests(data, steps, produced)
     agent = data.get("agent") or {}
@@ -819,25 +819,25 @@ def block_text(view, key):
         if block["key"] == key:
             return {"key": key, "symbol": block["symbol"], "chars": len(block["text"]),
                     "text": block["text"], "items": block.get("items") or []}
-    raise TrajectoryError(f"没有这个块：{key}")
+    raise TrajectoryError(f"No such block: {key}")
 
 
 def request_snapshot(view, request_id):
     """Decode one request's captured messages and pair them with archive blocks."""
     entry = next((item for item in view["requests"] if item["id"] == request_id), None)
     if entry is None:
-        raise TrajectoryError(f"没有这次请求：{request_id}")
+        raise TrajectoryError(f"No such request: {request_id}")
     store = view.get("store")
     result = {"request": entry, "captures": {"available": bool(store and store.available)},
               "files": [], "messages": [], "visible": [], "unmatched": [], "checks": [],
               "prompt": None, "chat_request": None, "response": None}
     if not store or not store.available:
-        result["note"] = "该轨迹没有可读取的捕获目录，请求视图只能显示 ATIF 中记录的元数据。"
+        result["note"] = "This trajectory has no readable capture folder, so the request view can show only the metadata recorded in ATIF."
         return result
 
     reference = entry["files"].get("chat_request")
     if not reference:
-        result["note"] = "该请求在 ATIF 中没有 chat_request 捕获引用。"
+        result["note"] = "This request has no chat_request capture reference in ATIF."
         return result
 
     try:
@@ -846,7 +846,7 @@ def request_snapshot(view, request_id):
         result["note"] = str(exc)
         return result
     if not isinstance(body, dict) or not isinstance(body.get("messages"), list):
-        result["note"] = "捕获的 chat 请求缺少 messages 数组"
+        result["note"] = "The captured chat request lacks a messages array"
         return result
 
     for kind, reference in entry["files"].items():
@@ -879,17 +879,17 @@ def request_snapshot(view, request_id):
                 result["visible"].append({"key": part["block"]})
         if not row["matched"] and row.get("injected_by"):
             result["visible"].append({"key": None, "injected_by": row["injected_by"],
-                                      "title": f"压缩注入的消息（{row['chars']} 字符）"})
+                                      "title": f"Messages injected by compaction ({row['chars']} chars)"})
 
     if isinstance(entry["messages"], int):
-        result["checks"].append({"label": "ATIF 声明的消息数与捕获请求一致",
+        result["checks"].append({"label": "The ATIF-declared message count matches the captured request",
                                  "ok": entry["messages"] == len(body["messages"]),
-                                 "detail": f"ATIF {entry['messages']} / 捕获 {len(body['messages'])}"})
+                                 "detail": f"ATIF {entry['messages']} / captured {len(body['messages'])}"})
     if isinstance(entry["tools"], int):
         tools = body.get("tools") if isinstance(body.get("tools"), list) else []
-        result["checks"].append({"label": "ATIF 声明的工具定义数与捕获请求一致",
+        result["checks"].append({"label": "The ATIF-declared tool-definition count matches the captured request",
                                  "ok": entry["tools"] == len(tools),
-                                 "detail": f"ATIF {entry['tools']} / 捕获 {len(tools)}"})
+                                 "detail": f"ATIF {entry['tools']} / captured {len(tools)}"})
 
     rendered = json.dumps(body, ensure_ascii=False, indent=2)
     result["chat_request"] = {"text": rendered, "chars": len(rendered)}
@@ -899,11 +899,11 @@ def request_snapshot(view, request_id):
         try:
             text = store.text(reference)
         except CaptureError as exc:
-            result["checks"].append({"label": "本地重建的渲染输入", "ok": False, "detail": str(exc)})
+            result["checks"].append({"label": "Locally rebuilt rendered input", "ok": False, "detail": str(exc)})
         else:
             result["prompt"] = {"text": text, "chars": len(text),
                                 "evidence": "local_reconstruction",
-                                "note": "固定模板在本地重建的输入，不是服务端实收字符串。",
+                                "note": "Input rebuilt locally from the pinned template; not the string the server received.",
                                 "tail": text[-160:]}
 
     reference = entry["files"].get("token_ids")
@@ -911,32 +911,32 @@ def request_snapshot(view, request_id):
         try:
             ids = store.json(reference)
         except CaptureError as exc:
-            result["checks"].append({"label": "本地重建 token ID", "ok": False, "detail": str(exc)})
+            result["checks"].append({"label": "Locally rebuilt token IDs", "ok": False, "detail": str(exc)})
         else:
             if isinstance(ids, list) and all(isinstance(item, int) for item in ids):
                 result["token_ids"] = {"count": len(ids), "head": ids[:4], "tail": ids[-4:]}
                 if isinstance(entry["local_prompt_tokens"], int):
-                    result["checks"].append({"label": "本地重建 token 数与 ATIF 记录一致",
+                    result["checks"].append({"label": "The locally rebuilt token count matches the ATIF record",
                                              "ok": len(ids) == entry["local_prompt_tokens"],
-                                             "detail": "ID 序列 %d / ATIF %d" % (len(ids), entry["local_prompt_tokens"])})
+                                             "detail": "ID sequence %d / ATIF %d" % (len(ids), entry["local_prompt_tokens"])})
                 model = ((view["meta"].get("agent") or {}).get("model_name") or "").lower()
                 if "v4.1" in model:
                     # Pinned reference format: docs/deepseek-v41-format.md
-                    result["checks"].append({"label": "开头 ID = [BOS 0, system 起始 128799]",
+                    result["checks"].append({"label": "First IDs = [BOS 0, system start 128799]",
                                              "ok": ids[:2] == [0, 128799], "detail": str(ids[:2])})
-                    result["checks"].append({"label": "结尾 ID = [assistant 结束 128804, thinking 起始 128821]",
+                    result["checks"].append({"label": "Last IDs = [assistant end 128804, thinking start 128821]",
                                              "ok": ids[-2:] == [128804, 128821], "detail": str(ids[-2:])})
                 else:
-                    result["token_ids"]["note"] = "该模型没有钉定的参考格式；首尾 ID 只是观察值，不做通过/失败判定"
+                    result["token_ids"]["note"] = "This model has no pinned reference format; the first and last IDs are observations only, with no pass/fail judgement"
             else:
-                result["checks"].append({"label": "本地重建 token ID", "ok": False, "detail": "期望整数数组"})
+                result["checks"].append({"label": "Locally rebuilt token IDs", "ok": False, "detail": "expected an integer array"})
 
     reference = entry["files"].get("chat_response")
     if reference:
         try:
             response = store.text(reference)
         except CaptureError as exc:
-            result["checks"].append({"label": "捕获的模型返回", "ok": False, "detail": str(exc)})
+            result["checks"].append({"label": "Captured model response", "ok": False, "detail": str(exc)})
         else:
             result["response"] = {"text": response, "chars": len(response)}
 
@@ -946,14 +946,14 @@ def request_snapshot(view, request_id):
         reference = compaction.get("references", {}).get("after_request")
         if reference and reference.get("path") == (entry["files"].get("chat_request") or {}).get("path"):
             if compaction.get("after_request_verified") is True:
-                result["checks"].append({"label": "该请求与压缩后数组逐条一致", "ok": True})
+                result["checks"].append({"label": "This request matches the post-compaction array one by one", "ok": True})
     return result
 
 
 def file_reference(view, ref_id):
     """Resolve a UI-facing reference id to a hash-checked sidecar reference."""
     if not isinstance(ref_id, str) or "." not in ref_id:
-        raise TrajectoryError("引用格式应为 request-001.rendered 或 C0.summary")
+        raise TrajectoryError("The reference must look like request-001.rendered or C0.summary")
     owner, kind = ref_id.split(".", 1)
     entry = next((item for item in view["requests"] if item["id"] == owner), None)
     if entry is not None and kind in entry["files"]:
@@ -964,4 +964,4 @@ def file_reference(view, ref_id):
         reference = compaction["references"][kind]
         if isinstance(reference, dict) and reference.get("path") and reference.get("sha256"):
             return {"reference": reference, "label": f"{owner} · {kind}"}
-    raise TrajectoryError(f"没有这个捕获文件：{ref_id}")
+    raise TrajectoryError(f"No such capture file: {ref_id}")
