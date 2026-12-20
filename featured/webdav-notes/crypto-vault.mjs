@@ -10,7 +10,7 @@ export const MIN_PASSPHRASE_LENGTH = 8;
 function getSubtle() {
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) {
-    throw new Error('当前环境不支持 Web Crypto API（请使用 HTTPS 或现代浏览器）。');
+    throw new Error('Web Crypto is not available (use HTTPS and a modern browser).');
   }
   return subtle;
 }
@@ -60,7 +60,7 @@ async function deriveAesKey(passphrase, saltBytes, iterations = PBKDF2_ITERATION
 
 export async function encryptSecret(plaintext, passphrase) {
   if (!passphrase || String(passphrase).length < MIN_PASSPHRASE_LENGTH) {
-    throw new Error(`请设置至少 ${MIN_PASSPHRASE_LENGTH} 位的本地解锁口令。`);
+    throw new Error(`Choose a local passphrase of at least ${MIN_PASSPHRASE_LENGTH} characters.`);
   }
   const subtle = getSubtle();
   const salt = globalThis.crypto.getRandomValues(new Uint8Array(16));
@@ -82,7 +82,7 @@ export async function encryptSecret(plaintext, passphrase) {
 
 export async function decryptSecret(vault, passphrase) {
   if (!vault || !vault.salt || !vault.iv || !vault.ct) {
-    throw new Error('本地加密凭据格式无效。');
+    throw new Error('The saved encrypted credentials are invalid.');
   }
   const subtle = getSubtle();
   const salt = base64ToBytes(vault.salt);
@@ -97,6 +97,6 @@ export async function decryptSecret(vault, passphrase) {
     const plainBuf = await subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
     return new TextDecoder().decode(plainBuf);
   } catch {
-    throw new Error('本地解锁口令不正确，请重试。');
+    throw new Error('Wrong passphrase. Try again.');
   }
 }

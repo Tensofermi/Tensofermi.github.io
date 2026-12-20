@@ -1,57 +1,220 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="用 26 万参数的 TinyStories Transformer 在浏览器本地续写英文小故事。">
-    <title>小语言模型 · TinyStories | Tensofermi</title>
-    <link rel="icon" href="../../images/main.png">
-    <link rel="stylesheet" href="../../css/styles.css">
-    <link rel="stylesheet" href="lab.css">
-    <script type="module" src="lab.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TinyStories in the Browser · Tensofermi</title>
+  <meta name="description" content="A 260,000-parameter Transformer writes children's stories on your device. Every token is sampled in front of you: see the candidates the model weighed, how surprised it was, and which earlier words each attention head looked at.">
+  <link rel="icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/lab.css?v=20261219d">
+  <style>
+.lab-viewport.ts-stage { display: block; place-items: normal; padding: 0; }
+    .ts-story { height: min(62vh, 560px); min-height: 340px; overflow: auto; padding: 26px 30px; color: #e6edf6;
+      font: 19px/1.85 var(--serif, Georgia, serif); }
+    .ts-tok { border-radius: 3px; white-space: pre-wrap; cursor: pointer; box-shadow: inset 0 0 0 0.5px rgba(255,255,255,0.08); }
+    .ts-tok.is-prompt { color: #8ea3bf; cursor: default; box-shadow: inset 0 -1px 0 rgba(142,163,191,0.45); }
+    .ts-tok:not(.is-prompt):hover { outline: 1px solid rgba(255,255,255,0.55); }
+    .ts-tok.is-sel, .ts-eos.is-sel { outline: 2px solid #f6d167; outline-offset: 1px; }
+    .ts-eos { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: rgba(255,255,255,0.1); color: #9fb2cc; font: 12px/1 var(--sans); cursor: pointer; }
+    .ts-caret { display: inline-block; width: 9px; height: 1.1em; margin-left: 2px; vertical-align: -3px; background: #f6d167; }
+    .ts-empty { color: #7f93ad; font: 15px/1.6 var(--sans); }
+    .ts-legend { display: inline-flex; align-items: center; gap: 6px; }
+    .ts-legend i { display: inline-block; width: 64px; height: 9px; border-radius: 3px;
+      background: linear-gradient(90deg, rgba(232,120,52,0.05), rgba(232,120,52,0.85)); }
+    .lab .ts-prompt { width: 100%; min-height: 96px; resize: vertical; padding: 10px 12px; border: 1px solid var(--line-strong);
+      border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: 14px/1.5 var(--serif, Georgia, serif); }
+    .ts-examples { display: flex; flex-wrap: wrap; gap: 6px; }
+    .lab .ts-examples button { min-height: 28px; padding: 0 10px; font-size: 12px; }
+    .ts-status { margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink); }
+    .ts-status.is-error { color: var(--c4); }
+    .ts-bars { display: grid; gap: 5px; }
+    .ts-bar { display: grid; grid-template-columns: 92px 1fr 52px; gap: 8px; align-items: center; font-size: 12.5px; }
+    .ts-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--mono); color: var(--ink); }
+    .ts-bar-track { position: relative; height: 16px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+    .ts-bar-track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+    .ts-bar-p1 { background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+    .ts-bar-p { background: var(--accent); opacity: 0.55; }
+    .ts-bar.is-chosen .ts-bar-p { background: #e87834; opacity: 0.9; }
+    .ts-bar.is-chosen .ts-bar-name { font-weight: 700; color: var(--ink-strong); }
+    .ts-bar.is-cut { opacity: 0.45; }
+    .ts-bar-val { text-align: right; font-family: var(--mono); color: var(--muted); }
+    .ts-none { color: var(--muted); margin: 0; }
+    .ts-layers { display: flex; gap: 4px; margin-bottom: 8px; }
+    .lab .ts-layers button { min-height: 28px; padding: 0 10px; font-size: 12px; }
+    #attn { height: 330px; }
+    @media (max-width: 680px) { .ts-story { padding: 18px; font-size: 17px; } .ts-bar { grid-template-columns: 70px 1fr 48px; } }
+  </style>
+  <script src="../../js/lab-plot.js?v=20261219d"></script>
 </head>
-<body class="story-lab site-page">
-    <main class="page-content">
-        <nav aria-label="返回列表"><a class="lab-back" href="../../featured.html">‹ Featured</a></nav>
-        <header class="lab-heading">
-            <h1>小语言模型</h1>
-            <p>TinyStories 用一个约 26 万参数的 Transformer 续写英文小故事。第一次生成时会加载约 1.1 MB 模型，推理在浏览器本地进行。</p>
-        </header>
-        <div class="lab-layout">
-            <section class="content-panel lab-controls" aria-labelledby="controls-title">
-                <h2 id="controls-title">故事开头</h2>
-                <form id="story-form">
-                    <label class="visually-hidden" for="prompt">输入英文故事开头</label>
-                    <textarea id="prompt" lang="en" maxlength="360" rows="4" required spellcheck="false">Once upon a time, there was a little cat named Luna.</textarea>
-                    <div class="lab-examples" aria-label="示例开头">
-                        <button type="button" lang="en" data-prompt="Once upon a time, there was a little cat named Luna.">Little cat</button>
-                        <button type="button" lang="en" data-prompt="One day, Lucy found a little red box under a tree.">Red box</button>
-                        <button type="button" lang="en" data-prompt="Once upon a time, a little dragon wanted to learn how to fly.">Little dragon</button>
-                    </div>
-                    <label class="lab-field" for="temperature">温度 <output id="temperature-value" for="temperature">0.8</output></label>
-                    <input type="range" id="temperature" min="0" max="1.5" step="0.1" value="0.8">
-                    <label class="lab-field" for="length">最多生成</label>
-                    <select id="length">
-                        <option value="64">64 tokens</option>
-                        <option value="128" selected>128 tokens</option>
-                        <option value="192">192 tokens</option>
-                    </select>
-                    <div class="lab-actions">
-                        <button type="submit" id="generate">生成故事</button>
-                        <button type="button" id="stop" disabled>停止</button>
-                    </div>
-                </form>
-            </section>
-            <section class="content-panel lab-result" aria-labelledby="result-title">
-                <div class="result-heading">
-                    <h2 id="result-title">故事</h2>
-                    <button type="button" id="copy" disabled>复制</button>
-                </div>
-                <div class="story-output" id="story-output" lang="en" tabindex="0" aria-labelledby="result-title"><span id="story-prompt"></span><span id="story-text"></span></div>
-                <p class="lab-status" id="status" role="status">等待生成</p>
-            </section>
+<body class="lab">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#ai">Featured</a><span aria-hidden="true">/</span><span aria-current="page">TinyStories in the Browser</span></nav>
+    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+  </header>
+
+  <main class="lab-main">
+    <header class="lab-head">
+      <p class="lab-kicker"><a href="../../featured.html#ai">AI &amp; LLMs</a></p>
+      <h1>TinyStories in the Browser</h1>
+      <p class="lab-lede">A 260,000-parameter Transformer writes children's stories on your device. Every token is sampled in front of you: see the candidates the model weighed, how surprised it was, and which earlier words each attention head looked at.</p>
+      <ul class="lab-tags"><li>Llama architecture</li><li>Sampling</li><li>Attention</li><li>Runs locally</li></ul>
+    </header>
+    <div class="lab-grid">
+      <section class="lab-stage is-sticky" aria-label="Story">
+        <div class="lab-viewport ts-stage">
+          <div class="ts-story" id="story" lang="en" tabindex="0" aria-live="polite"></div>
         </div>
-        <p class="lab-credit">模型与词表来自 Andrej Karpathy 的 <a href="https://huggingface.co/karpathy/tinyllamas/tree/main/stories260K">TinyStories 260K</a>。<a href="UPSTREAM-LICENSE.txt">MIT 许可</a></p>
-    </main>
+        <div class="lab-caption">
+          <span class="ts-legend">Underlined: your opening · shading: <i></i> more surprising tokens are warmer</span>
+          <span>Click a token to inspect it</span>
+        </div>
+      </section>
+
+      <aside class="lab-panel" aria-label="Controls">
+        <form id="form" class="lab-group">
+          <h2>Opening</h2>
+          <div class="lab-fields">
+            <textarea id="prompt" class="ts-prompt" lang="en" maxlength="400" spellcheck="false" aria-label="Story opening">Once upon a time, there was a little cat named Luna.</textarea>
+            <div class="ts-examples">
+              <button type="button" data-prompt="Once upon a time, there was a little cat named Luna.">Little cat</button>
+              <button type="button" data-prompt="One day, Lucy found a little red box under a tree.">Red box</button>
+              <button type="button" data-prompt="Once upon a time, a little dragon wanted to learn how to fly.">Little dragon</button>
+              <button type="button" data-prompt="It was a rainy day. Tom and his mom stayed inside and">Rainy day</button>
+              <button type="button" data-prompt="Sam had a big blue ball. He liked to">The ball</button>
+            </div>
+            <div class="lab-field">
+              <label for="temp"><span>Temperature</span><span class="lab-val" id="tempV">0.8</span></label>
+              <input type="range" id="temp" min="0" max="1.5" step="0.1" value="0.8">
+            </div>
+            <div class="lab-field">
+              <label for="topp"><span>Top-p (nucleus)</span><span class="lab-val" id="toppV">0.90</span></label>
+              <input type="range" id="topp" min="0.1" max="1" step="0.05" value="0.9">
+            </div>
+            <div class="lab-field">
+              <label for="length">Length</label>
+              <select id="length">
+                <option value="64">64 tokens</option>
+                <option value="128" selected>128 tokens</option>
+                <option value="256">256 tokens</option>
+              </select>
+            </div>
+            <div class="lab-buttons">
+              <button type="submit" id="generate" class="is-primary">Generate</button>
+              <button type="button" id="next">Next token</button>
+            </div>
+            <div class="lab-buttons">
+              <button type="button" id="more">Continue</button>
+              <button type="button" id="stop" disabled>Stop</button>
+              <button type="button" id="copy" disabled>Copy</button>
+            </div>
+            <p class="ts-status" id="status" role="status">The model (1.0 MiB) loads on the first run.</p>
+          </div>
+        </form>
+        <section class="lab-group">
+          <h2>This run</h2>
+          <dl class="lab-readout">
+            <dt>Prompt tokens</dt><dd id="rPrompt">—</dd>
+            <dt>Generated tokens</dt><dd id="rGen">0</dd>
+            <dt>Speed</dt><dd id="rSpeed">—</dd>
+            <dt>Perplexity</dt><dd id="rPpl">—</dd>
+            <dt>Mean entropy</dt><dd id="rEnt">—</dd>
+            <dt>Model download</dt><dd id="rLoad">—</dd>
+          </dl>
+        </section>
+        <section class="lab-group">
+          <h2>Model</h2>
+          <table class="lab-table">
+            <tbody>
+              <tr><td>Parameters</td><td>260,032</td></tr>
+              <tr><td>Layers</td><td>5</td></tr>
+              <tr><td>Width d<sub>model</sub></td><td>64</td></tr>
+              <tr><td>Heads (query / key-value)</td><td>8 / 4</td></tr>
+              <tr><td>Feed-forward width</td><td>172, SwiGLU</td></tr>
+              <tr><td>Vocabulary</td><td>512 tokens</td></tr>
+              <tr><td>Context</td><td>512 tokens</td></tr>
+            </tbody>
+          </table>
+        </section>
+      </aside>
+    </div>
+
+    <section class="lab-plots" aria-label="Inspectors" style="grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr))">
+      <section class="lab-plot">
+        <h2>Next-token candidates</h2>
+        <div class="ts-bars" id="bars"></div>
+        <p id="stepInfo"></p>
+        <p>Filled bars: probability after temperature. Outlines: the model's raw probability (temperature 1). Faded rows fell outside top-p and could not be drawn.</p>
+      </section>
+      <section class="lab-plot">
+        <h2>Attention of the selected token</h2>
+        <div class="ts-layers" role="group" aria-label="Layer">
+          <button type="button" data-layer="0" aria-pressed="true">Layer 1</button>
+          <button type="button" data-layer="1">2</button>
+          <button type="button" data-layer="2">3</button>
+          <button type="button" data-layer="3">4</button>
+          <button type="button" data-layer="4">5</button>
+        </div>
+        <canvas id="attn"></canvas>
+        <p id="attnInfo">Each row is one head; darker cells get more weight. Many heads park their attention on the first token when nothing else is relevant.</p>
+      </section>
+      <section class="lab-plot" style="grid-column: 1 / -1">
+        <h2>Surprisal along the story</h2>
+        <canvas id="surprisal"></canvas>
+        <p>Surprisal is −log<sub>2</sub> of the probability the model gave to the token that was drawn. Spikes mark the model's
+          creative (or confused) choices; the average sets the perplexity, 2<sup>mean</sup>, which is the number of equally likely
+          choices the model was effectively picking between.</p>
+      </section>
+    </section>
+
+    <article class="lab-about">
+      <div class="lab-prose">
+      <h2>How a small model writes</h2>
+      <p><strong>TinyStories</strong> (Eldan &amp; Li, 2023) is a synthetic dataset of short stories written with the vocabulary of a
+        three- to four-year-old. Because the language is so simple, even a very small Transformer can learn grammar, keep track of
+        characters and produce a coherent plot. This model is Andrej Karpathy's 260K checkpoint from
+        <a href="https://github.com/karpathy/llama2.c">llama2.c</a>, run here by about 200 lines of plain JavaScript in a Web Worker.</p>
+      <h3>The architecture</h3>
+      <p>It is a miniature Llama. Each token is embedded as a 64-dimensional vector and passes through five identical blocks. A block
+        normalises the vector (RMSNorm), lets it attend to all earlier positions, and then runs it through a gated feed-forward network
+        (SwiGLU) with 172 hidden units, adding each result back onto the residual stream. Positions are encoded by rotating pairs of
+        query and key coordinates (RoPE). Its eight query heads share four key/value heads, the grouped-query attention that large models
+        use to shrink their KV cache. The output layer reuses the embedding matrix, so the model's 512 tokens are scored by their dot
+        product with the final hidden vector.</p>
+      <h3>Sampling</h3>
+      <p>The model only produces a probability for every token in its vocabulary; how one is chosen is up to the sampler. Temperature
+        divides the logits before the softmax: below 1 it sharpens the distribution, at 0 it always takes the most likely token, above 1
+        it flattens it. Top-p then keeps the smallest set of tokens whose probabilities add up to p and draws from those alone, which
+        removes the long tail of unlikely tokens that would otherwise derail a story. Try temperature 1.5 with top-p 1, then with top-p 0.5.</p>
+      <h3>Tokens</h3>
+      <p>The vocabulary has only 512 entries, built with byte-pair encoding on the stories, so common words such as
+        <code>·the</code> and <code>·was</code> are single tokens while rarer words are split into pieces. The dot marks a leading space.
+        Anything not covered falls back to raw bytes, shown as ‹hex›.</p>
+      </div>
+      <aside class="lab-aside">
+        <h3>Credits</h3>
+        <ul>
+          <li>Model and tokenizer: <a href="https://huggingface.co/karpathy/tinyllamas/tree/main/stories260K">karpathy/tinyllamas stories260K</a>, <a href="UPSTREAM-LICENSE.txt">MIT licence</a></li>
+          <li>R. Eldan and Y. Li, <a href="https://arxiv.org/abs/2305.07759">TinyStories: How Small Can Language Models Be and Still Speak Coherent English?</a> (2023)</li>
+        </ul>
+      </aside>
+    </article>
+  </main>
+
+  <footer class="lab-foot">
+    <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
+  </footer>
+
+  <script src="../../js/lab.js?v=20261219d"></script>
+  <script type="module" src="story.js?v=20261219d"></script>
 </body>
 </html>

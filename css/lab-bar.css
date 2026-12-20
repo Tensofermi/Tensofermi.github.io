@@ -1,0 +1,40 @@
+/* The lab shell's top bar on its own, for full-screen apps under /featured that keep their own layout
+   (WebDAV Notes, the architecture atlases, Night Council, Trajectory Lab). Mirrors .lab-bar in lab.css.
+   Apps size their full-height containers with calc(100dvh - var(--lab-bar-h)). */
+:root { --lab-bar-h: 52px; }
+
+.lab-bar {
+    position: relative;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    box-sizing: border-box;
+    height: var(--lab-bar-h);
+    padding: 0 20px;
+    background: #083a7c;
+    color: #f5f8fd;
+    font: 14px/1.4 "Segoe UI", system-ui, -apple-system, "PingFang SC", "Noto Sans SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    box-shadow: 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+html[data-theme="dark"] .lab-bar { background: #071b38; }
+.lab-bar a { color: inherit; text-decoration: none; }
+.lab-bar a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.lab-brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: 0.02em; white-space: nowrap; }
+.lab-brand:hover { text-decoration: none !important; }
+.lab-brand img { width: 28px; height: 28px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.25); }
+.lab-crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; color: rgba(245, 248, 253, 0.72); white-space: nowrap; }
+.lab-crumbs a { color: rgba(245, 248, 253, 0.86); }
+.lab-crumbs a:hover { color: #ffffff; }
+.lab-crumbs span[aria-hidden] { opacity: 0.5; }
+.lab-crumbs [aria-current] { color: #ffffff; overflow: hidden; text-overflow: ellipsis; }
+.lab-bar-extra { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+
+@media (max-width: 680px) {
+    .lab-bar { gap: 12px; padding: 0 12px; }
+    .lab-brand span { display: none; }
+    .lab-crumbs > * { display: none; }
+    .lab-crumbs > a:last-of-type { display: inline; }
+    .lab-crumbs > a:last-of-type::before { content: "\2190\00a0"; }
+}

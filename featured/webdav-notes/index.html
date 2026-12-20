@@ -1,35 +1,39 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'self'; form-action 'self'">
-  <title>WebDAV Notes - Little Fluctuating Cat _(:з」∠)_~</title>
+  <title>WebDAV Notes · Tensofermi</title>
   <link rel="shortcut icon" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" href="./icons/icon-192.png">
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#083a7c">
-  <script src="./theme-init.js?v=20261210a"></script>
+  <script src="./theme-init.js?v=20261220a"></script>
   <link rel="stylesheet" href="./vendor/katex/katex.min.css?v=0.19.1">
-  <link rel="stylesheet" href="./styles.css?v=20261210a">
+  <link rel="stylesheet" href="../../css/lab-bar.css?v=20261219d">
+  <link rel="stylesheet" href="./styles.css?v=20261220a">
 </head>
-<body>
+<body class="has-lab-bar">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#tools">Featured</a><span aria-hidden="true">/</span><span aria-current="page">WebDAV Notes</span></nav>
+  </header>
   <div class="workspace" id="workspace">
     <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
 
     <!-- Left Sidebar: Notion / Obsidian Project & Page Tree -->
-    <aside class="sidebar" aria-label="知识库导航">
+    <aside class="sidebar" aria-label="Notebook navigation">
       <div class="sidebar-top">
         <div class="vault-header">
           <div class="vault-brand">
             <span class="vault-logo" aria-hidden="true">N</span>
             <span class="vault-name">WebDAV Notes</span>
           </div>
-          <a class="vault-back" href="../../featured.html" title="返回 Featured">← Featured</a>
         </div>
 
         <button class="quick-search-trigger" id="quick-search-btn" type="button">
-          <span>搜索或跳转页面…</span>
+          <span>Search or jump to a page…</span>
           <span class="kbd-hint" id="kbd-shortcut-hint">Ctrl+K</span>
         </button>
       </div>
@@ -39,22 +43,22 @@
 
         <div class="nav-group">
           <div class="nav-section-title">
-            <span>项目空间</span>
-            <button class="nav-section-add" id="new-project-btn" type="button" title="新建项目">＋</button>
+            <span>Projects</span>
+            <button class="nav-section-add" id="new-project-btn" type="button" title="New project">＋</button>
           </div>
           <div id="project-tree"></div>
         </div>
       </div>
 
       <div class="sidebar-footer">
-        <button class="cloud-pill" id="connection-btn" type="button" data-state="local" title="配置或管理 WebDAV 网盘连接">
+        <button class="cloud-pill" id="connection-btn" type="button" data-state="local" title="Set up or manage the WebDAV connection">
           <span class="status-dot" aria-hidden="true"></span>
-          <span class="cloud-pill-text" id="connection-text">未连接网盘 · 本地模式</span>
+          <span class="cloud-pill-text" id="connection-text">Not connected · local mode</span>
         </button>
         <div class="sidebar-footer-tools">
-          <button class="footer-mini-btn" id="export-md-btn" type="button" title="选择并导出 Markdown 文件">导出 MD</button>
-          <button class="footer-mini-btn" id="export-json-btn" type="button" title="打包完整备份整库笔记">备份</button>
-          <button class="footer-mini-btn" id="import-json-btn" type="button" title="导入 Markdown 或恢复备份">导入</button>
+          <button class="footer-mini-btn" id="export-md-btn" type="button" title="Choose notes and export them as Markdown">Export MD</button>
+          <button class="footer-mini-btn" id="export-json-btn" type="button" title="Download a full backup of every note">Backup</button>
+          <button class="footer-mini-btn" id="import-json-btn" type="button" title="Import Markdown or restore a backup">Import</button>
         </div>
       </div>
     </aside>
@@ -63,27 +67,27 @@
     <div class="main-area">
       <header class="topbar">
         <div class="topbar-left">
-          <button class="icon-btn" id="sidebar-toggle-btn" type="button" aria-label="展开或折叠侧栏" title="展开/折叠侧栏 (Ctrl/Cmd+\)">
+          <button class="icon-btn" id="sidebar-toggle-btn" type="button" aria-label="Show or hide the sidebar" title="Show/hide sidebar (Ctrl/Cmd+\)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="4" width="18" height="16" rx="2"></rect>
               <line x1="9" y1="4" x2="9" y2="20"></line>
             </svg>
           </button>
-          <nav class="breadcrumbs" id="breadcrumbs" aria-label="面包屑"></nav>
+          <nav class="breadcrumbs" id="breadcrumbs" aria-label="Breadcrumbs"></nav>
         </div>
 
         <div class="topbar-right">
-          <div class="mode-switch" id="mode-switch" role="tablist" aria-label="视图模式" hidden>
-            <button class="mode-btn active" type="button" data-mode="read">阅读</button>
-            <button class="mode-btn" type="button" data-mode="split">分栏</button>
-            <button class="mode-btn" type="button" data-mode="edit">编辑</button>
+          <div class="mode-switch" id="mode-switch" role="tablist" aria-label="View mode" hidden>
+            <button class="mode-btn active" type="button" data-mode="read">Read</button>
+            <button class="mode-btn" type="button" data-mode="split">Split</button>
+            <button class="mode-btn" type="button" data-mode="edit">Edit</button>
           </div>
 
-          <button class="icon-btn desktop-doc-action" id="doc-pin-btn" type="button" title="星标收藏此页面" hidden>☆</button>
-          <button class="icon-btn desktop-doc-action" id="doc-delete-btn" type="button" title="删除此页面" hidden>删除</button>
-          <button class="icon-btn" id="outline-toggle-btn" type="button" title="显示或隐藏大纲目录" hidden>大纲</button>
+          <button class="icon-btn desktop-doc-action" id="doc-pin-btn" type="button" title="Star this page" hidden>☆</button>
+          <button class="icon-btn desktop-doc-action" id="doc-delete-btn" type="button" title="Delete this page" hidden>Delete</button>
+          <button class="icon-btn" id="outline-toggle-btn" type="button" title="Show or hide the outline" hidden>Outline</button>
 
-          <button class="icon-btn" id="sync-now-btn" type="button" title="立即与 WebDAV 同步 (Ctrl/Cmd+S)" disabled>
+          <button class="icon-btn" id="sync-now-btn" type="button" title="Sync with WebDAV now (Ctrl/Cmd+S)" disabled>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
               <path d="M3 3v5h5"></path>
@@ -92,7 +96,7 @@
             </svg>
           </button>
 
-          <button class="icon-btn desktop-only-btn" id="theme-toggle-btn" type="button" aria-label="切换明暗主题" title="切换明暗主题">
+          <button class="icon-btn desktop-only-btn" id="theme-toggle-btn" type="button" aria-label="Toggle light/dark theme" title="Toggle light/dark theme">
             <svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="4.2"></circle>
               <path d="M12 2.4v2.2M12 19.4v2.2M4.93 4.93l1.56 1.56M17.51 17.51l1.56 1.56M2.4 12h2.2M19.4 12h2.2M4.93 19.07l1.56-1.56M17.51 6.49l1.56-1.56"></path>
@@ -103,12 +107,12 @@
           </button>
 
           <div class="more-menu-wrap">
-            <button class="icon-btn mobile-more-btn" id="more-menu-btn" type="button" aria-label="更多操作" title="更多操作">⋯</button>
+            <button class="icon-btn mobile-more-btn" id="more-menu-btn" type="button" aria-label="More actions" title="More actions">⋯</button>
             <div class="more-menu-popover" id="more-menu-popover" hidden>
-              <button class="more-menu-item" id="more-pin-btn" type="button" hidden>☆ 星标收藏</button>
-              <button class="more-menu-item" id="more-export-page-btn" type="button" hidden>导出当前页 MD</button>
-              <button class="more-menu-item" id="more-theme-btn" type="button">切换明暗主题</button>
-              <button class="more-menu-item danger" id="more-delete-btn" type="button" hidden>删除此页面</button>
+              <button class="more-menu-item" id="more-pin-btn" type="button" hidden>☆ Star</button>
+              <button class="more-menu-item" id="more-export-page-btn" type="button" hidden>Export this page as MD</button>
+              <button class="more-menu-item" id="more-theme-btn" type="button">Toggle light/dark theme</button>
+              <button class="more-menu-item danger" id="more-delete-btn" type="button" hidden>Delete this page</button>
             </div>
           </div>
         </div>
@@ -119,7 +123,7 @@
 
         <!-- Right Outline TOC (Desktop Obsidian Style) -->
         <aside class="outline-pane" id="outline-pane" hidden>
-          <div class="outline-title">大纲目录</div>
+          <div class="outline-title">Outline</div>
           <div class="outline-list" id="outline-list"></div>
         </aside>
       </div>
@@ -131,10 +135,10 @@
 
   <!-- Quick Switcher Modal (Cmd/Ctrl + K) -->
   <div class="modal-overlay top-align" id="switcher-modal" hidden>
-    <div class="switcher-card" role="dialog" aria-modal="true" aria-label="快速跳转">
+    <div class="switcher-card" role="dialog" aria-modal="true" aria-label="Quick switcher">
       <div class="switcher-input-wrap">
         <span aria-hidden="true">🔍</span>
-        <input class="switcher-input" id="switcher-input" type="text" placeholder="输入关键词搜索页面、标签、正文，或直接回车新建…" autocomplete="off">
+        <input class="switcher-input" id="switcher-input" type="text" placeholder="Search titles, tags and text, or press Enter to create a page…" autocomplete="off">
         <span class="kbd-hint">ESC</span>
       </div>
       <div class="switcher-results" id="switcher-results"></div>
@@ -145,15 +149,15 @@
   <div class="modal-overlay" id="config-modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="config-modal-title">
       <div class="modal-header">
-        <h2 id="config-modal-title">连接 WebDAV 网盘</h2>
-        <button class="icon-btn" id="close-config-btn" type="button" aria-label="关闭">✕</button>
+        <h2 id="config-modal-title">Connect a WebDAV drive</h2>
+        <button class="icon-btn" id="close-config-btn" type="button" aria-label="Close">✕</button>
       </div>
 
       <form class="modal-body" id="config-form">
         <div class="preset-tabs" role="tablist">
-          <button class="preset-tab active" type="button" data-preset="jianguoyun">坚果云</button>
-          <button class="preset-tab" type="button" data-preset="custom">自定义 WebDAV</button>
-          <button class="preset-tab" type="button" data-preset="local">仅本地模式</button>
+          <button class="preset-tab active" type="button" data-preset="jianguoyun">Jianguoyun</button>
+          <button class="preset-tab" type="button" data-preset="custom">Custom WebDAV</button>
+          <button class="preset-tab" type="button" data-preset="local">Local only</button>
         </div>
 
         <div id="webdav-fields">
@@ -161,106 +165,106 @@
             <div id="prefill-warning-text"></div>
             <label class="checkbox-row" style="margin-top: 8px; color: var(--text); font-weight: 600;">
               <input id="cfg-trust-prefill" type="checkbox">
-              <span>我确认上述域名可信，允许将我的 WebDAV 请求经此地址发送</span>
+              <span>I trust this host and allow my WebDAV requests to be sent through it</span>
             </label>
           </div>
 
           <div class="field-row">
             <div class="field">
-              <label for="cfg-base-url">WebDAV 服务器地址</label>
+              <label for="cfg-base-url">WebDAV server URL</label>
               <input id="cfg-base-url" type="url" placeholder="https://dav.jianguoyun.com/dav/" autocomplete="url">
             </div>
             <div class="field">
-              <label for="cfg-folder">网盘目录名</label>
+              <label for="cfg-folder">Folder on the drive</label>
               <input id="cfg-folder" type="text" placeholder="WebDAVNotes" autocomplete="off">
             </div>
           </div>
 
           <div class="field-row" style="margin-top: 10px;">
             <div class="field">
-              <label for="cfg-username">账号 / 邮箱</label>
+              <label for="cfg-username">Account / email</label>
               <input id="cfg-username" type="text" placeholder="yourname@example.com" autocomplete="username">
             </div>
             <div class="field">
-              <label for="cfg-password">第三方应用专用密码</label>
+              <label for="cfg-password">App-specific password</label>
               <div class="password-wrap">
-                <input id="cfg-password" type="password" placeholder="可随时撤销的应用密码" autocomplete="current-password">
-                <button class="secondary-btn" id="toggle-pw-btn" type="button" style="padding: 0 10px;">显示</button>
+                <input id="cfg-password" type="password" placeholder="A revocable app password" autocomplete="current-password">
+                <button class="secondary-btn" id="toggle-pw-btn" type="button" style="padding: 0 10px;">Show</button>
               </div>
             </div>
           </div>
           <div class="field-hint" style="margin-top: 5px;">
-            安全提示：请务必使用网盘后台可随时单独撤销的「应用专用密码」，切勿输入主账号密码。
+            Security: use an app-specific password that you can revoke from your drive’s settings, never your main account password.
           </div>
 
           <div class="field" style="margin-top: 10px;">
-            <label for="cfg-proxy-url">CORS 转发代理地址（坚果云必填，自建支持 CORS 可留空）</label>
+            <label for="cfg-proxy-url">CORS proxy URL (required for Jianguoyun; leave empty if your server allows CORS)</label>
             <input id="cfg-proxy-url" type="url" placeholder="https://dav-proxy.xxx.workers.dev/dav/" autocomplete="off">
-            <span class="field-hint">支持在网址后附加 <code>?proxy=代理地址</code> 收藏书签，首次使用新代理域名时需手动确认。</span>
+            <span class="field-hint">You can also append <code>?proxy=PROXY_URL</code> to the page address and bookmark it; a new proxy host must be confirmed once by hand.</span>
           </div>
 
           <div class="field" style="margin-top: 10px;">
-            <label>本机凭据保存方式</label>
+            <label>How to remember credentials on this device</label>
             <div class="storage-mode-list">
               <label class="storage-option">
                 <input type="radio" name="storage-mode" value="session" checked>
                 <div>
-                  <strong>仅本次标签页记住（默认 · 推荐）</strong>
-                  <span>存入 sessionStorage，关闭标签页自动销毁，不落盘到共享 localStorage。</span>
+                  <strong>This tab only (default · recommended)</strong>
+                  <span>Kept in sessionStorage and erased when the tab closes; never written to shared localStorage.</span>
                 </div>
               </label>
               <label class="storage-option">
                 <input type="radio" name="storage-mode" value="encrypted">
                 <div>
-                  <strong>加密记住（Web Crypto AES-GCM · 推荐多日使用）</strong>
-                  <span>用至少 8 位本地口令加密存储（PBKDF2 60万次），解锁后仅存于当前页面内存，不写入共享存储。</span>
+                  <strong>Remember, encrypted (Web Crypto AES-GCM · for daily use)</strong>
+                  <span>Encrypted with a local passphrase of at least 8 characters (PBKDF2, 600,000 rounds); once unlocked it lives only in this page’s memory.</span>
                 </div>
               </label>
               <label class="storage-option">
                 <input type="radio" name="storage-mode" value="plain">
                 <div>
-                  <strong>免口令记住（仅限完全信任的个人设备）</strong>
-                  <span>明文存于 localStorage，同域名下其他页面也可读取，请仅配合可撤销应用密码使用。</span>
+                  <strong>Remember without a passphrase (fully trusted personal devices only)</strong>
+                  <span>Stored in plain text in localStorage, readable by other pages on this domain. Use only with a revocable app password.</span>
                 </div>
               </label>
             </div>
           </div>
 
           <div class="field" id="vault-passphrase-field" hidden style="margin-top: 8px;">
-            <label for="cfg-vault-passphrase">设置本地解锁口令（至少 8 位，不会上传到云端）</label>
-            <input id="cfg-vault-passphrase" type="password" placeholder="输入至少 8 位的本地解锁口令" autocomplete="new-password">
+            <label for="cfg-vault-passphrase">Local unlock passphrase (at least 8 characters, never uploaded)</label>
+            <input id="cfg-vault-passphrase" type="password" placeholder="At least 8 characters" autocomplete="new-password">
           </div>
 
           <details class="proxy-guide" id="proxy-guide" style="margin-top: 10px;">
             <summary>
-              <span>坚果云跨域代理配置模板（Cloudflare Worker / Nginx / 本地 Node）</span>
-              <span>展开 ▾</span>
+              <span>CORS proxy templates for Jianguoyun (Cloudflare Worker / Nginx / local Node)</span>
+              <span>Show ▾</span>
             </summary>
             <div class="proxy-guide-body">
               <div class="code-tabs">
                 <button class="code-tab active" type="button" data-snippet="cf">Cloudflare Worker</button>
-                <button class="code-tab" type="button" data-snippet="nginx">Nginx 反代</button>
-                <button class="code-tab" type="button" data-snippet="local">本地 Node 测试</button>
+                <button class="code-tab" type="button" data-snippet="nginx">Nginx reverse proxy</button>
+                <button class="code-tab" type="button" data-snippet="local">Local Node test</button>
               </div>
               <div class="code-snippet-wrap">
                 <pre class="code-snippet" id="proxy-code-box"></pre>
-                <button class="copy-code-btn" id="copy-proxy-code-btn" type="button">复制</button>
+                <button class="copy-code-btn" id="copy-proxy-code-btn" type="button">Copy</button>
               </div>
             </div>
           </details>
         </div>
 
         <div class="alert-box info" id="local-mode-info" hidden>
-          当前为「仅本地模式」：所有项目与笔记保存在当前浏览器，随时可切换为 WebDAV 并自动合并上云。
+          Local-only mode: all projects and notes stay in this browser. Switch to WebDAV at any time and they are merged into the cloud.
         </div>
 
         <div class="alert-box" id="config-feedback" hidden></div>
 
         <div class="modal-footer" style="margin: 4px -20px -18px;">
-          <button class="danger-btn" id="disconnect-btn" type="button" hidden>退出登录</button>
+          <button class="danger-btn" id="disconnect-btn" type="button" hidden>Sign out</button>
           <span class="spacer"></span>
-          <button class="secondary-btn" id="cancel-config-btn" type="button">取消</button>
-          <button class="primary-btn" id="connect-submit-btn" type="submit">验证并登录同步</button>
+          <button class="secondary-btn" id="cancel-config-btn" type="button">Cancel</button>
+          <button class="primary-btn" id="connect-submit-btn" type="submit">Verify and sync</button>
         </div>
       </form>
     </div>
@@ -270,19 +274,19 @@
   <div class="modal-overlay" id="unlock-modal" hidden>
     <div class="modal-card compact" role="dialog" aria-modal="true" aria-labelledby="unlock-modal-title">
       <div class="modal-header">
-        <h2 id="unlock-modal-title">解锁本地加密凭据</h2>
-        <button class="icon-btn" id="close-unlock-btn" type="button" aria-label="关闭">✕</button>
+        <h2 id="unlock-modal-title">Unlock saved credentials</h2>
+        <button class="icon-btn" id="close-unlock-btn" type="button" aria-label="Close">✕</button>
       </div>
       <form class="modal-body" id="unlock-form">
         <div class="field">
-          <label for="unlock-passphrase-input">输入本地解锁口令以恢复 WebDAV 同步</label>
-          <input id="unlock-passphrase-input" type="password" placeholder="本地解锁口令" autocomplete="current-password" required>
+          <label for="unlock-passphrase-input">Enter your local passphrase to resume WebDAV sync</label>
+          <input id="unlock-passphrase-input" type="password" placeholder="Local passphrase" autocomplete="current-password" required>
         </div>
         <div class="alert-box error" id="unlock-error" hidden></div>
         <div class="modal-footer" style="margin: 4px -20px -18px;">
-          <button class="secondary-btn" id="unlock-reconfig-btn" type="button">重新配置</button>
+          <button class="secondary-btn" id="unlock-reconfig-btn" type="button">Reconfigure</button>
           <span class="spacer"></span>
-          <button class="primary-btn" id="unlock-submit-btn" type="submit">解锁并同步</button>
+          <button class="primary-btn" id="unlock-submit-btn" type="submit">Unlock and sync</button>
         </div>
       </form>
     </div>
@@ -292,21 +296,21 @@
   <div class="modal-overlay" id="project-modal" hidden>
     <div class="modal-card compact" role="dialog" aria-modal="true" aria-labelledby="project-modal-title">
       <div class="modal-header">
-        <h2 id="project-modal-title">新建项目</h2>
-        <button class="icon-btn" id="close-project-btn" type="button" aria-label="关闭">✕</button>
+        <h2 id="project-modal-title">New project</h2>
+        <button class="icon-btn" id="close-project-btn" type="button" aria-label="Close">✕</button>
       </div>
       <form class="modal-body" id="project-form">
         <div class="field">
-          <label for="project-name-input">项目名称</label>
-          <input id="project-name-input" type="text" placeholder="例如：llm、物理研究、阅读清单…" maxlength="60" required>
+          <label for="project-name-input">Project name</label>
+          <input id="project-name-input" type="text" placeholder="e.g. llm, physics research, reading list…" maxlength="60" required>
         </div>
         <div class="field">
-          <label>标识颜色</label>
+          <label>Colour</label>
           <div class="color-palette" id="project-color-palette"></div>
         </div>
         <div class="modal-footer" style="margin: 4px -20px -18px;">
-          <button class="secondary-btn" id="cancel-project-btn" type="button">取消</button>
-          <button class="primary-btn" type="submit">保存</button>
+          <button class="secondary-btn" id="cancel-project-btn" type="button">Cancel</button>
+          <button class="primary-btn" type="submit">Save</button>
         </div>
       </form>
     </div>
@@ -316,8 +320,8 @@
   <div class="modal-overlay" id="confirm-modal" hidden>
     <div class="modal-card compact" role="alertdialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-desc">
       <div class="modal-header">
-        <h2 id="confirm-modal-title">确认删除</h2>
-        <button class="icon-btn" id="close-confirm-btn" type="button" aria-label="关闭">✕</button>
+        <h2 id="confirm-modal-title">Delete</h2>
+        <button class="icon-btn" id="close-confirm-btn" type="button" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="confirm-target" id="confirm-modal-target" hidden></div>
@@ -325,8 +329,8 @@
         <div class="alert-box warn" id="confirm-modal-notice" hidden></div>
       </div>
       <div class="modal-footer">
-        <button class="secondary-btn" id="confirm-cancel-btn" type="button">取消</button>
-        <button class="danger-solid-btn" id="confirm-ok-btn" type="button">确认删除</button>
+        <button class="secondary-btn" id="confirm-cancel-btn" type="button">Cancel</button>
+        <button class="danger-solid-btn" id="confirm-ok-btn" type="button">Delete</button>
       </div>
     </div>
   </div>
@@ -335,8 +339,8 @@
   <div class="modal-overlay" id="export-md-modal" hidden>
     <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="export-md-modal-title">
       <div class="modal-header">
-        <h2 id="export-md-modal-title">导出 Markdown</h2>
-        <button class="icon-btn" id="close-export-md-btn" type="button" aria-label="关闭">✕</button>
+        <h2 id="export-md-modal-title">Export Markdown</h2>
+        <button class="icon-btn" id="close-export-md-btn" type="button" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="export-filter-bar">
@@ -344,36 +348,36 @@
             class="export-search-input"
             id="export-md-search"
             type="search"
-            placeholder="搜索笔记标题或项目名…"
+            placeholder="Search note titles or projects…"
             autocomplete="off"
           >
           <div class="transfer-toolbar-actions">
-            <button class="mini-text-btn" id="export-md-select-current" type="button" hidden>仅当前页</button>
-            <button class="mini-text-btn" id="export-md-select-visible" type="button">全选当前视图</button>
-            <button class="mini-text-btn" id="export-md-select-none" type="button">清空</button>
+            <button class="mini-text-btn" id="export-md-select-current" type="button" hidden>This page only</button>
+            <button class="mini-text-btn" id="export-md-select-visible" type="button">Select all in view</button>
+            <button class="mini-text-btn" id="export-md-select-none" type="button">Clear</button>
           </div>
         </div>
 
-        <div class="export-project-pills" id="export-md-project-pills" role="tablist" aria-label="按项目空间筛选"></div>
+        <div class="export-project-pills" id="export-md-project-pills" role="tablist" aria-label="Filter by project"></div>
 
-        <div class="export-tree" id="export-md-tree" role="group" aria-label="选择要导出的笔记"></div>
+        <div class="export-tree" id="export-md-tree" role="group" aria-label="Choose notes to export"></div>
 
         <div class="field" id="export-md-mode-section" hidden>
-          <label>导出方式</label>
-          <p class="field-hint" id="export-md-single-hint" hidden>已选 1 篇笔记，将直接导出为独立的 <code>.md</code> 文件。</p>
+          <label>Export as</label>
+          <p class="field-hint" id="export-md-single-hint" hidden>One note selected; it will be saved as a single <code>.md</code> file.</p>
           <div class="choice-card-grid" id="export-md-mode-cards">
             <label class="choice-card">
               <input type="radio" name="export-md-mode" value="zip" checked>
               <span class="choice-card-body">
-                <strong>打包为 .zip（推荐）</strong>
-                <span>按项目分文件夹保存独立 .md 文件</span>
+                <strong>A .zip archive (recommended)</strong>
+                <span>One .md file per note, in a folder per project</span>
               </span>
             </label>
             <label class="choice-card">
               <input type="radio" name="export-md-mode" value="single">
               <span class="choice-card-body">
-                <strong>合并为单个 .md</strong>
-                <span>将所选笔记按项目拼接成一个文档</span>
+                <strong>One combined .md</strong>
+                <span>All selected notes joined into one document, grouped by project</span>
               </span>
             </label>
           </div>
@@ -382,10 +386,10 @@
         <div class="alert-box warn" id="export-md-notice" hidden></div>
       </div>
       <div class="modal-footer">
-        <span class="transfer-count" id="export-md-count">已选 0 篇</span>
+        <span class="transfer-count" id="export-md-count">0 selected</span>
         <span class="spacer"></span>
-        <button class="secondary-btn" id="export-md-cancel-btn" type="button">取消</button>
-        <button class="primary-btn" id="export-md-submit-btn" type="button" disabled>请选择笔记</button>
+        <button class="secondary-btn" id="export-md-cancel-btn" type="button">Cancel</button>
+        <button class="primary-btn" id="export-md-submit-btn" type="button" disabled>Select notes</button>
       </div>
     </div>
   </div>
@@ -394,46 +398,46 @@
   <div class="modal-overlay" id="backup-modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="backup-modal-title">
       <div class="modal-header">
-        <h2 id="backup-modal-title">完整备份</h2>
-        <button class="icon-btn" id="close-backup-btn" type="button" aria-label="关闭">✕</button>
+        <h2 id="backup-modal-title">Full backup</h2>
+        <button class="icon-btn" id="close-backup-btn" type="button" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="alert-box info">
-          完整备份将下载当前知识库中的<strong>全部活跃 Markdown 笔记</strong>以及项目目录、标签、星标等元数据，便于本地归档、跨设备迁移或直接拖入 Obsidian 等本地笔记工具阅读。
+          A full backup downloads<strong>every active Markdown note</strong>together with projects, tags, stars and other metadata, for archiving, moving to another device, or opening in a local tool such as Obsidian.
         </div>
 
         <div class="backup-stats-grid" id="backup-stats-grid">
           <div class="backup-stat-cell">
             <span class="backup-stat-num" id="backup-stat-projects">0</span>
-            <span class="backup-stat-label">项目</span>
+            <span class="backup-stat-label">Projects</span>
           </div>
           <div class="backup-stat-cell">
             <span class="backup-stat-num" id="backup-stat-notes">0</span>
-            <span class="backup-stat-label">活跃笔记</span>
+            <span class="backup-stat-label">Active notes</span>
           </div>
           <div class="backup-stat-cell">
             <span class="backup-stat-num" id="backup-stat-cached">0</span>
-            <span class="backup-stat-label">本地已缓存</span>
+            <span class="backup-stat-label">Cached locally</span>
           </div>
         </div>
 
         <div class="alert-box warn" id="backup-cache-notice" hidden></div>
 
         <div class="field">
-          <label>备份格式</label>
+          <label>Format</label>
           <div class="choice-card-stack">
             <label class="choice-card">
               <input type="radio" name="backup-format" value="zip" checked>
               <span class="choice-card-body">
-                <strong>.zip 完整压缩包（推荐 · 方便迁移）</strong>
-                <span>按项目分文件夹保存全部独立 .md 文件，并附带 manifest.json 索引，解压即读且支持一键无损导回。</span>
+                <strong>.zip archive (recommended · easy to move)</strong>
+                <span>Every note as its own .md file in a folder per project, plus a manifest.json index. Readable once unzipped, and restorable without loss.</span>
               </span>
             </label>
             <label class="choice-card">
               <input type="radio" name="backup-format" value="json">
               <span class="choice-card-body">
-                <strong>单文件 .json 备份（兼容旧版）</strong>
-                <span>将整库元数据与正文保存在单个 JSON 文件中。</span>
+                <strong>Single .json file (legacy format)</strong>
+                <span>All metadata and text in one JSON file.</span>
               </span>
             </label>
           </div>
@@ -442,8 +446,8 @@
         <div class="alert-box error" id="backup-error" hidden></div>
       </div>
       <div class="modal-footer">
-        <button class="secondary-btn" id="backup-cancel-btn" type="button">取消</button>
-        <button class="primary-btn" id="backup-submit-btn" type="button">开始备份</button>
+        <button class="secondary-btn" id="backup-cancel-btn" type="button">Cancel</button>
+        <button class="primary-btn" id="backup-submit-btn" type="button">Start backup</button>
       </div>
     </div>
   </div>
@@ -452,15 +456,15 @@
   <div class="modal-overlay" id="import-modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="import-modal-title">
       <div class="modal-header">
-        <h2 id="import-modal-title">导入笔记或恢复备份</h2>
-        <button class="icon-btn" id="close-import-btn" type="button" aria-label="关闭">✕</button>
+        <h2 id="import-modal-title">Import notes or restore a backup</h2>
+        <button class="icon-btn" id="close-import-btn" type="button" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
-        <div class="import-dropzone" id="import-dropzone" role="button" tabindex="0" aria-label="选择或拖放要导入的文件">
+        <div class="import-dropzone" id="import-dropzone" role="button" tabindex="0" aria-label="Choose or drop files to import">
           <input type="file" id="import-file-input" accept=".md,.markdown,.txt,.zip,.json,application/json,application/zip,text/markdown,text/plain" multiple hidden>
           <div class="import-dropzone-icon" aria-hidden="true">📂</div>
-          <div class="import-dropzone-title">点击选择文件，或将文件拖放到此处</div>
-          <div class="import-dropzone-sub">支持单/多个 .md 文件、.zip 备份包或 Markdown 压缩包、.json 备份</div>
+          <div class="import-dropzone-title">Click to choose files, or drop them here</div>
+          <div class="import-dropzone-sub">One or more .md files, a .zip backup or folder of Markdown, or a .json backup</div>
         </div>
 
         <div class="import-preview-card" id="import-preview-card" hidden>
@@ -469,35 +473,35 @@
               <span class="import-kind-badge" id="import-kind-badge">Markdown</span>
               <span class="import-summary-text" id="import-summary-text"></span>
             </div>
-            <button class="mini-text-btn" id="import-clear-btn" type="button">重选</button>
+            <button class="mini-text-btn" id="import-clear-btn" type="button">Choose again</button>
           </div>
           <ul class="import-preview-list" id="import-preview-list"></ul>
         </div>
 
         <div class="import-target-section" id="import-target-section" hidden>
           <div class="field" id="import-strategy-field" hidden>
-            <label>导入方式</label>
+            <label>Import mode</label>
             <div class="choice-card-stack" id="import-strategy-cards"></div>
           </div>
 
           <div class="field" id="import-dest-box" hidden>
-            <label>导入到哪个项目？</label>
+            <label>Import into which project?</label>
             <div class="segmented-toggle" id="import-dest-toggle">
               <label class="seg-opt">
                 <input type="radio" name="import-dest-type" value="existing" checked>
-                <span>已有项目</span>
+                <span>Existing project</span>
               </label>
               <label class="seg-opt">
                 <input type="radio" name="import-dest-type" value="new">
-                <span>新建项目</span>
+                <span>New project</span>
               </label>
             </div>
 
             <div id="import-existing-wrap">
-              <select class="select-input" id="import-project-select" aria-label="选择目标项目"></select>
+              <select class="select-input" id="import-project-select" aria-label="Target project"></select>
             </div>
             <div id="import-new-wrap" hidden>
-              <input id="import-new-project-input" type="text" placeholder="输入新项目名称，例如：飞书迁移、阅读笔记…" maxlength="60">
+              <input id="import-new-project-input" type="text" placeholder="New project name, e.g. Imported, Reading notes…" maxlength="60">
             </div>
           </div>
         </div>
@@ -505,8 +509,8 @@
         <div class="alert-box error" id="import-error" hidden></div>
       </div>
       <div class="modal-footer">
-        <button class="secondary-btn" id="import-cancel-btn" type="button">取消</button>
-        <button class="primary-btn" id="import-submit-btn" type="button" disabled>确认导入</button>
+        <button class="secondary-btn" id="import-cancel-btn" type="button">Cancel</button>
+        <button class="primary-btn" id="import-submit-btn" type="button" disabled>Import</button>
       </div>
     </div>
   </div>
@@ -515,6 +519,6 @@
 
   <script defer src="./vendor/katex/katex.min.js?v=0.19.1"></script>
   <script defer src="./vendor/katex/copy-tex.min.js?v=0.19.1"></script>
-  <script type="module" src="./app.mjs?v=20261210a"></script>
+  <script type="module" src="./app.mjs?v=20261220a"></script>
 </body>
 </html>

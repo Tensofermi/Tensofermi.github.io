@@ -5,7 +5,7 @@ export function readModel(buffer) {
     const fields = Array.from({ length: 7 }, (_, index) => header.getInt32(index * 4, true));
     const [dim, hidden, layers, heads, kvHeads, vocab, context] = fields;
     if (`${fields}` !== '64,172,5,8,4,512,512') {
-        throw new Error('模型文件与 TinyStories 260K 的格式不匹配。');
+        throw new Error('The model file does not match the TinyStories 260K format.');
     }
 
     const kvDim = dim * kvHeads / heads;
@@ -30,7 +30,7 @@ export function readModel(buffer) {
     const up = take(layers * hidden * dim);
     const finalNorm = take(dim);
     offset += context * headSize; // Legacy RoPE cosine and sine tables.
-    if (offset !== weights.length) throw new Error('模型权重文件不完整。');
+    if (offset !== weights.length) throw new Error('The weight file is incomplete.');
 
     return {
         dim, hidden, layers, heads, kvHeads, vocab, context, kvDim, headSize, embedding, attentionNorm,
@@ -51,16 +51,17 @@ export function readTokenizer(buffer, vocabSize) {
     for (let token = 0; token < vocabSize; token++) {
         scores[token] = view.getFloat32(offset, true);
         const length = view.getInt32(offset + 4, true);
-        if (length < 0 || length > maxBytes) throw new Error('词表中的 token 长度无效。');
+        if (length < 0 || length > maxBytes) throw new Error('The vocabulary has an invalid token length.');
         offset += 8;
         const piece = decoder.decode(new Uint8Array(buffer, offset, length));
         pieces.push(piece);
         ids.set(piece, token);
         offset += length;
     }
-    if (offset !== buffer.byteLength || !ids.has(' ')) throw new Error('词表文件不完整。');
+    if (offset !== buffer.byteLength || !ids.has(' ')) throw new Error('The vocabulary file is incomplete.');
 
     return {
+        pieces,
         encode(text) {
             const tokens = [1]; // BOS
             if (text) tokens.push(ids.get(' '));
@@ -148,11 +149,12 @@ export function createDecoder(model) {
     const cos = new Float32Array(headSize / 2);
     const sin = new Float32Array(cos.length);
     const frequency = Float64Array.from(cos, (_, i) => 10000 ** (-2 * i / headSize));
+    const attention = new Float32Array(layers * heads * context);
     const queriesPerKey = heads / kvHeads;
     const attentionScale = 1 / Math.sqrt(headSize);
 
-    return (token, position) => {
-        if (position >= context) throw new Error('已超过模型的上下文长度。');
+    const decode = (token, position) => {
+        if (position >= context) throw new Error('The model context length has been exceeded.');
         state.set(model.embedding.subarray(token * dim, (token + 1) * dim));
         for (let i = 0; i < frequency.length; i++) {
             const angle = position * frequency[i];
@@ -181,6 +183,7 @@ export function createDecoder(model) {
                     scores[time] = dot * attentionScale;
                 }
                 softmax(scores, position + 1);
+                attention.set(scores.subarray(0, position + 1), (layer * heads + head) * context);
                 for (let time = 0; time <= position; time++) {
                     const entry = keyBase + time * kvDim;
                     for (let i = 0; i < headSize; i++) mixed[queryBase + i] += scores[time] * values[entry + i];
@@ -200,24 +203,38 @@ export function createDecoder(model) {
         matvec(logits, mixed, model.embedding, 0, dim, vocab);
         return logits;
     };
+    decode.attention = attention;
+    return decode;
 }
 
-export function selectToken(logits, temperature) {
-    let best = 0;
-    for (let i = 1; i < logits.length; i++) if (logits[i] > logits[best]) best = i;
-    if (temperature === 0) return best;
-
-    const ids = Array.from(logits.keys());
+// Sample with temperature and nucleus (top-p) truncation. Returns the token plus the numbers the page displays:
+// the ten most likely candidates, the entropy of the sampling distribution and the surprisal at temperature 1.
+export function sample(logits, temperature, topP = 0.9) {
+    const n = logits.length;
+    const ids = Array.from({ length: n }, (_, i) => i);
     ids.sort((a, b) => logits[b] - logits[a]);
-    const weights = Float64Array.from(ids, i => Math.exp((logits[i] - logits[best]) / temperature));
-    const cutoff = weights.reduce((sum, value) => sum + value, 0) * 0.9;
+    const top = logits[ids[0]];
+    const base = Float64Array.from(ids, (i) => Math.exp(logits[i] - top));
+    const baseSum = base.reduce((a, b) => a + b, 0);
+    const t = Math.max(temperature, 1e-6);
+    const w = Float64Array.from(ids, (i) => Math.exp((logits[i] - top) / t));
+    const sum = w.reduce((a, b) => a + b, 0);
+    let entropy = 0;
+    for (const x of w) { const p = x / sum; if (p > 0) entropy -= p * Math.log2(p); }
+    let keep = 0;
     let cumulative = 0;
-    let end = 0;
-    while (cumulative < cutoff) cumulative += weights[end++];
-    let draw = Math.random() * cumulative;
-    for (let i = 0; i < end; i++) {
-        draw -= weights[i];
-        if (draw < 0) return ids[i];
+    while (keep < n && cumulative < topP * sum) cumulative += w[keep++];
+    let rank = 0;
+    if (temperature > 0) {
+        let draw = Math.random() * cumulative;
+        for (rank = 0; rank < keep - 1; rank++) { draw -= w[rank]; if (draw < 0) break; }
     }
-    return ids[end - 1];
+    const token = ids[rank];
+    const candidates = [];
+    for (let r = 0; r < 10; r++) candidates.push({ id: ids[r], p: w[r] / sum, p1: base[r] / baseSum, kept: r < keep });
+    return {
+        token, rank, keep, entropy, candidates,
+        p: w[rank] / sum,
+        surprisal: -Math.log2(base[rank] / baseSum),
+    };
 }

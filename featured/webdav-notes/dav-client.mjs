@@ -14,7 +14,7 @@ export const HASH_FILE_PREFIX_LEN = 12;
 export function legacyNoteFilePath(noteId) {
   const safeId = String(noteId || '').trim();
   if (!safeId || safeId.includes('/') || safeId.includes('\\') || safeId.includes('..')) {
-    throw new WebDAVError(`非法的笔记 ID：${safeId}`, { code: 'INVALID_NOTE_ID' });
+    throw new WebDAVError(`Invalid note ID: ${safeId}`, { code: 'INVALID_NOTE_ID' });
   }
   return `${NOTES_DIR}/${safeId}.md`;
 }
@@ -22,7 +22,7 @@ export function legacyNoteFilePath(noteId) {
 export function noteFilePath(noteId, contentHash = '') {
   const safeId = String(noteId || '').trim();
   if (!safeId || safeId.includes('/') || safeId.includes('\\') || safeId.includes('..')) {
-    throw new WebDAVError(`非法的笔记 ID：${safeId}`, { code: 'INVALID_NOTE_ID' });
+    throw new WebDAVError(`Invalid note ID: ${safeId}`, { code: 'INVALID_NOTE_ID' });
   }
   const cleanHash = String(contentHash || '').trim().toLowerCase();
   if (/^[0-9a-f]{8,}$/.test(cleanHash)) {
@@ -147,7 +147,7 @@ function encodePathSegments(path) {
 export function buildRequestUrl({ baseUrl, folder = '', filePath = '', proxyUrl = '', trailingSlash = false }) {
   const normBase = normalizeBaseUrl(baseUrl);
   if (!normBase) {
-    throw new WebDAVError('请先填写 WebDAV 服务器地址', { code: 'INVALID_CONFIG' });
+    throw new WebDAVError('Enter the WebDAV server URL first', { code: 'INVALID_CONFIG' });
   }
 
   const normFolder = normalizeFolder(folder);
@@ -189,39 +189,39 @@ export function isJianguoyunUrl(url) {
 function classifyHttpError(status, responseText = '') {
   if (status === 401) {
     return new WebDAVError(
-      '认证失败（401）：请检查账号邮箱与「第三方应用密码」（坚果云不能使用主登录密码）。',
+      'Authentication failed (401): check the account email and the app-specific password (Jianguoyun rejects the main login password).',
       { status, code: 'AUTH_FAILED' }
     );
   }
   if (status === 403) {
     return new WebDAVError(
-      '访问被拒绝（403）：请确认目录权限，或检查是否触达坚果云访问限制。',
+      'Access denied (403): check the folder permissions or whether a Jianguoyun limit was reached.',
       { status, code: 'FORBIDDEN' }
     );
   }
   if (status === 404) {
-    return new WebDAVError('远端目录或文件不存在（404）。', { status, code: 'NOT_FOUND' });
+    return new WebDAVError('The remote folder or file does not exist (404).', { status, code: 'NOT_FOUND' });
   }
   if (status === 409) {
     return new WebDAVError(
-      '路径冲突（409）：父目录可能不存在，请检查应用目录名（坚果云不能直接写入根目录）。',
+      'Path conflict (409): the parent folder may not exist. Check the folder name (Jianguoyun cannot write to the root).',
       { status, code: 'CONFLICT' }
     );
   }
   if (status === 412) {
-    return new WebDAVError('云端文件已被其他设备更新（412），需要合并后重试。', {
+    return new WebDAVError('The cloud file was changed by another device (412); merging and retrying.', {
       status,
       code: 'PRECONDITION_FAILED',
     });
   }
   if (status === 429 || status === 503) {
     return new WebDAVError(
-      `触发服务端频率限制（${status}）：坚果云 WebDAV 免费版约 600 次/30 分钟，请稍后再试。`,
+      `Rate limited by the server (${status}): free Jianguoyun WebDAV allows about 600 requests per 30 minutes. Try again later.`,
       { status, code: 'RATE_LIMITED' }
     );
   }
   const detail = responseText ? `：${responseText.slice(0, 120)}` : '';
-  return new WebDAVError(`WebDAV 请求失败（HTTP ${status}）${detail}`, {
+  return new WebDAVError(`WebDAV request failed (HTTP ${status})${detail}`, {
     status,
     code: 'HTTP_ERROR',
   });
@@ -286,15 +286,15 @@ export class WebDAVClient {
       return response;
     } catch (err) {
       if (err && err.name === 'AbortError') {
-        throw new WebDAVError('请求超时，请检查网络连接或代理地址是否可达。', {
+        throw new WebDAVError('The request timed out. Check the connection and that the proxy is reachable.', {
           code: 'TIMEOUT',
           cause: err,
         });
       }
       const likelyCors = isJianguoyunUrl(this.baseUrl) && !this.proxyUrl;
       const message = likelyCors
-        ? '浏览器拦截了跨域请求（CORS）：坚果云不支持从 GitHub Pages 网页直连，请在下方填写 CORS 代理地址（例如自部署的 Cloudflare Worker 或本地代理）。'
-        : '网络请求失败：可能是目标服务器未开启 CORS、代理地址不可达或当前处于离线状态。';
+        ? 'The browser blocked a cross-origin request (CORS). Jianguoyun cannot be reached directly from a web page; enter a CORS proxy below (for example your own Cloudflare Worker or a local proxy).'
+        : 'Network request failed: the server may not allow CORS, the proxy may be unreachable, or you are offline.';
       throw new WebDAVError(message, {
         code: likelyCors ? 'CORS_BLOCKED' : 'NETWORK_ERROR',
         cause: err,
@@ -310,7 +310,7 @@ export class WebDAVClient {
    */
   async connectAndEnsureFolder() {
     if (!this.username || !this.password) {
-      throw new WebDAVError('请填写账号与应用密码。', { code: 'INVALID_CONFIG' });
+      throw new WebDAVError('Enter the account and app password.', { code: 'INVALID_CONFIG' });
     }
 
     const folderUrl = this.urlFor('', { trailingSlash: true });
@@ -386,7 +386,7 @@ export class WebDAVClient {
     try {
       parsed = JSON.parse(raw);
     } catch (err) {
-      throw new WebDAVError(`云端文件 ${filename} 不是合法 JSON，已中止覆盖以保护数据。`, {
+      throw new WebDAVError(`The cloud file ${filename} is not valid JSON; stopped before overwriting it to protect your data.`, {
         code: 'INVALID_JSON',
         cause: err,
       });
