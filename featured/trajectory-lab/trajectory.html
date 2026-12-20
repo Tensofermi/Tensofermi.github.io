@@ -6,8 +6,8 @@
   <meta name="description" content="Read ATIF archive sequences in S/U/R/M/T/O notation, and check the visible context against each call’s capture snapshot.">
   <link rel="stylesheet" href="slate.css?v=20261220a"><link rel="stylesheet" href="trajectory.css?v=20261220a"><link rel="stylesheet" href="/css/lab-bar.css?v=20261220a"><link rel="stylesheet" href="lab-shell.css?v=20261220a">
   <script src="lab-shell.js?v=20261220a" defer></script>
-  <script src="trajectory-source.js?v=20261220a" defer></script>
-  <script src="trajectory.js?v=20261220a" defer></script>
+  <script src="trajectory-source.js?v=20261221a" defer></script>
+  <script src="trajectory.js?v=20261221a" defer></script>
 </head>
 <body class="lab-page trajectory-page">
   <header id="lab-masthead" class="lab-masthead" data-view="trajectory"></header>
@@ -97,11 +97,12 @@
           </section>
         </section>
         <section id="view-prefix" aria-label="Model context" hidden>
-          <p class="hintline">Uses the same full rendered text as Sequence H, showing the full window or the context before a given generation. Rebuilt with the official template and the adaptation rules of the selected request; the historical inputs have not been verified one by one.</p>
+          <p class="hintline">The context a model saw, rebuilt from the file: the full window, or everything before one generation. Any model gets a role-labelled message view; records from DeepSeek V4.1 Flash can also be rendered character for character with its official chat template. Historical inputs are not verified one by one.</p>
           <div class="source-bar">
-            <label><input id="prefix-thinking" type="checkbox" checked> Thinking</label>
+            <label>View<select id="context-format"><option value="auto" selected>Exact template text when available</option><option value="messages">Message view</option></select></label>
+            <label id="prefix-thinking-field"><input id="prefix-thinking" type="checkbox" checked> Thinking</label>
             <label>Position<select id="context-selection"><option value="all">Full window (including generated output)</option></select></label>
-            <label>Reference effort<select id="prefix-effort"><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="max" selected>max</option></select></label>
+            <label id="prefix-effort-field">Reference effort<select id="prefix-effort"><option value="low">low</option><option value="medium">medium</option><option value="high">high</option><option value="max" selected>max</option></select></label>
             <button id="prefix-reload" class="btn secondary">Re-render</button>
             <button id="reference-tokens" class="btn secondary" type="button" hidden>View the reference tokenisation</button>
           </div>

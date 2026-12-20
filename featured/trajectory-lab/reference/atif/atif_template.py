@@ -118,7 +118,25 @@ def prefix(data, *, thinking=True, effort="max"):
 
 
 # One canonical rendering backs the readable H sequence and paged model context.
-def _messages(data, selection):
+def _text(value):
+    """Readable text for any message body: plain strings, content-part lists, or other JSON."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, list) and value and all(isinstance(part, dict) for part in value):
+        out = []
+        for part in value:
+            kind = part.get("type", "")
+            if isinstance(part.get("text"), str):
+                out.append(part["text"])
+            elif "image" in kind:
+                out.append("[image]")
+            else:
+                out.append(json.dumps(part, ensure_ascii=False))
+        return "\n".join(out)
+    return json.dumps(value, ensure_ascii=False, indent=2)
+
+
+def _messages(data, selection, strict=True):
     import copy
     messages, choices, excluded = [], [], []
     for i, step in enumerate(data.get("steps") or []):
@@ -138,11 +156,20 @@ def _messages(data, selection):
             target_step = step["step_id"]
             break
         if (extra.get("context_management") or {}).get("type") == "compaction":
-            raise ValueError("An archive containing compaction control events is not a single context; choose a split window or a real request snapshot")
-        if role in {"system", "user"}:
+            if strict:
+                raise ValueError("An archive containing compaction control events is not a single context; choose a split window or a real request snapshot")
+            messages.append({"role": "system", "content": "[context compaction] " + _text(step.get("message") or ""),
+                             "_fields": [field], "_step": step.get("step_id"), "_parts": [{"text": _text(step.get("message") or ""), "field": field}]})
+            continue
+        if role in {"system", "user"} or (not strict and role not in {"agent"}):
             content = step.get("message")
             if not isinstance(content, str):
-                raise ValueError("The model context currently supports only text messages")
+                if strict:
+                    raise ValueError("The model context currently supports only text messages")
+                content = _text(content if content is not None else "")
+            if role not in {"system", "user"}:
+                content = f"[{role or 'unknown source'}] " + content
+                role = "user"
             messages.append({"role": role, "content": content,
                              "_fields": [field + ".message"], "_step": step.get("step_id"),
                              "_parts": [{"text": content, "field": field + ".message"}]})
@@ -151,16 +178,22 @@ def _messages(data, selection):
                    "reasoning_content": step.get("reasoning_content") or "",
                    "_fields": [field], "_step": step.get("step_id")}
             if not isinstance(msg["content"], str) or not isinstance(msg["reasoning_content"], str):
-                raise ValueError("The model context currently supports only text output")
+                if strict:
+                    raise ValueError("The model context currently supports only text output")
+                msg["content"], msg["reasoning_content"] = _text(msg["content"]), _text(msg["reasoning_content"])
             calls = []
             for call in step.get("tool_calls") or []:
                 args = call.get("arguments")
                 if isinstance(args, str):
-                    args = json.loads(args)
-                if not isinstance(args, dict):
+                    try:
+                        args = json.loads(args)
+                    except ValueError:
+                        if strict:
+                            raise ValueError("Tool arguments must be a JSON object")
+                if not isinstance(args, dict) and strict:
                     raise ValueError("Tool arguments must be a JSON object")
-                calls.append({"id": call["tool_call_id"], "type": "function",
-                              "function": {"name": call["function_name"], "arguments": copy.deepcopy(args)}})
+                calls.append({"id": call.get("tool_call_id") or "", "type": "function",
+                              "function": {"name": call.get("function_name") or "tool", "arguments": copy.deepcopy(args)}})
             if calls:
                 msg["tool_calls"] = calls
             messages.append(msg)
@@ -169,12 +202,15 @@ def _messages(data, selection):
                 if (item.get("extra") or {}).get("model_visible") is False:
                     excluded.append(origin)
                     continue
-                if not isinstance(item.get("content"), str):
-                    raise ValueError("A tool result body is missing, so the full model context cannot be built")
-                messages.append({"role": "tool", "content": item["content"],
+                content = item.get("content")
+                if not isinstance(content, str):
+                    if strict:
+                        raise ValueError("A tool result body is missing, so the full model context cannot be built")
+                    content = "(no result recorded)" if content is None else _text(content)
+                messages.append({"role": "tool", "content": content,
                                  "tool_call_id": item.get("source_call_id") or "",
                                  "_fields": [origin], "_step": step.get("step_id")})
-        else:
+        elif strict:
             raise ValueError("Unmappable ATIF role: " + str(role))
     if not messages:
         raise ValueError("The model context is empty")
@@ -215,23 +251,96 @@ def _context_template():
 _context_template = lru_cache(maxsize=1)(_context_template)
 
 
-def model_context(data, *, thinking=True, effort="max", selection="all"):
+def _reference_blocker(data):
+    """Why the pinned DeepSeek template cannot render this file, or None if it can."""
+    agent = data.get("agent") or {}
+    if not _supports_reference(agent.get("model_name")):
+        return "the pinned chat template belongs to DeepSeek V4.1 Flash, and this file was recorded with " + (str(agent.get("model_name") or "an unnamed model"))
+    tools = _recorded_tools(data, agent)
+    if not isinstance(tools, list):
+        return "the file does not record its tool definitions"
+    for tool in tools:
+        if not isinstance(tool, dict) or tool.get("type") != "function" or not isinstance(tool.get("function"), dict) \
+                or not isinstance(tool["function"].get("name"), str) or not tool["function"]["name"]:
+            return "the tool definitions are not in the standard type/function format"
+    try:
+        _messages(data, "all", strict=True)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+GENERIC_TITLES = {"S": "System", "U": "User", "R": "Reasoning", "M": "Assistant", "T": "Tool calls", "O": "Tool result"}
+
+
+def generic_context(data, *, selection="all", reason=""):
+    """The conversation as a chat-messages array, for any model. No template, no special tokens."""
+    agent = data.get("agent") or {}
+    messages, choices, excluded, target = _messages(data, selection, strict=False)
+    pieces = []
+
+    def add(symbol, label, body, fields, step):
+        if body:
+            pieces.append({"symbol": symbol, "title": label, "text": f"[{label}]\n{body}\n\n", "provenance": list(fields), "step_id": step})
+
+    tools = agent.get("tool_definitions")
+    if isinstance(tools, list) and tools:
+        add("S", "Tool definitions", json.dumps(tools, ensure_ascii=False, indent=2), ["agent.tool_definitions"], None)
+    for msg in messages:
+        fields, step = msg.get("_fields", []), msg.get("_step")
+        role = msg["role"]
+        if role == "system":
+            add("S", "System", msg["content"], fields, step)
+        elif role == "user":
+            add("U", "User", msg["content"], fields, step)
+        elif role == "tool":
+            add("O", "Tool result" + (" · " + msg["tool_call_id"] if msg.get("tool_call_id") else ""), msg["content"], fields, step)
+        else:
+            add("R", "Reasoning", msg.get("reasoning_content") or "", [x + ".reasoning_content" for x in fields], step)
+            add("M", "Assistant", msg.get("content") or "", [x + ".message" for x in fields], step)
+            calls = msg.get("tool_calls") or []
+            if calls:
+                lines = [f"{c['function']['name']}({json.dumps(c['function']['arguments'], ensure_ascii=False)})" + (f"  # {c['id']}" if c.get("id") else "") for c in calls]
+                add("T", "Tool calls", "\n".join(lines), [x + ".tool_calls" for x in fields], step)
+    if selection != "all":
+        pieces.append({"symbol": "M", "title": "Next: assistant", "text": "[Assistant]\n", "provenance": ["generation position"], "step_id": target})
+    text = "".join(p["text"] for p in pieces)
+    digest = hashlib.sha256(text.encode()).hexdigest()
+    counts, offset, blocks = {}, 0, []
+    for piece in pieces:
+        symbol = piece["symbol"]; index = counts.get(symbol, 0); counts[symbol] = index + 1
+        blocks.append({"key": "CTX_" + digest[:10] + "_" + symbol + str(index), "symbol": symbol, "index": index,
+                       "title": piece["title"], "role": {"S": "system", "O": "tool", "U": "user"}.get(symbol, "assistant"),
+                       "state": "rendered", "step_id": piece["step_id"], "text": piece["text"], "chars": len(piece["text"]),
+                       "provenance": piece["provenance"], "items": [],
+                       "notation": ("S" if symbol == "S" and index == 0 else symbol + str(index).translate(str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉"))),
+                       "rendered_context": True, "context_start": offset, "context_end": offset + len(piece["text"]),
+                       "evidence": "chat_messages_from_atif"})
+        offset += len(piece["text"])
+    return {"id": digest, "text": text, "blocks": blocks, "counts": counts,
+            "choices": [{"value": "all", "label": "Full window (including generated output)"}] + choices,
+            "selection": selection, "settings": {},
+            "profile": {"format": "chat_messages", "model_name": agent.get("model_name"),
+                        "note": "Messages in the order a chat API receives them, labelled by role. Each provider wraps them in its own template, which this file does not record.",
+                        "template_reference": "not used: " + reason if reason else "not used",
+                        "historical_inputs_verified": False},
+            "template": None, "unrendered_provider_tools": (agent.get("extra") or {}).get("provider_tool_declarations") or [],
+            "excluded_model_invisible_fields": excluded, "trace_text_invariance": True, "h_text_sha256": digest}
+
+
+def model_context(data, *, thinking=True, effort="max", selection="all", format="auto"):
+    """Template-exact text for DeepSeek V4.1 Flash records; a role-labelled message view for everything else."""
     import copy
     import re
     agent = data.get("agent") or {}
-    if not _supports_reference(agent.get("model_name")):
-        raise ValueError("The model context currently supports only DeepSeek V4.1 Flash")
+    blocker = _reference_blocker(data)
+    if format == "messages" or blocker:
+        return generic_context(data, selection=selection, reason=blocker or "the message view was chosen")
     if effort not in {"low", "medium", "high", "max"}:
         raise ValueError("Invalid reasoning_effort")
     tools = copy.deepcopy(_recorded_tools(data, agent))
-    if not isinstance(tools, list):
-        raise ValueError("ATIF does not record tool definitions, so an empty tool set cannot be assumed")
     for tool in tools:
-        if not isinstance(tool, dict) or tool.get("type") != "function" or not isinstance(tool.get("function"), dict):
-            raise ValueError("The tool definitions are not in the standard type/function format")
         fn = tool["function"]
-        if not isinstance(fn.get("name"), str) or not fn["name"]:
-            raise ValueError("A tool definition lacks a function name")
         ordered = {key: fn[key] for key in ["name", "description", "parameters", "strict"] if key in fn}
         ordered.update({key: value for key, value in fn.items() if key not in ordered})
         tool["function"] = ordered

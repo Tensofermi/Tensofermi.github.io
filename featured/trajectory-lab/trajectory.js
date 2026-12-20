@@ -1181,7 +1181,8 @@ async function loadTemplatePrefix(start = 0) {
   const thinking = $("prefix-thinking").checked ? "1" : "0";
   const effort = $("prefix-effort").value || "max";
   const selection = $("context-selection").value || "all";
-  const key = [token, thinking, effort, selection].join(":");
+  const format = $("context-format").value || "auto";
+  const key = [token, thinking, effort, selection, format].join(":");
   const request = ++state.prefixRequest;
   hideReferenceTokens();
   const body = $("prefix-body");
@@ -1189,14 +1190,19 @@ async function loadTemplatePrefix(start = 0) {
   try {
     const data = await api("/api/atif/context?token=" + encodeURIComponent(token) +
       "&thinking=" + thinking + "&effort=" + encodeURIComponent(effort) +
-      "&selection=" + encodeURIComponent(selection) + "&start=" + start + "&limit=24000&view=" + (state.contextKey === key ? "0" : "1"));
+      "&selection=" + encodeURIComponent(selection) + "&format=" + format + "&start=" + start + "&limit=24000&view=" + (state.contextKey === key ? "0" : "1"));
     if (state.token !== token || request !== state.prefixRequest) return;
     if (data.view) state.modelView = data.view;
     state.contextId = data.id;
     state.contextKey = key; state.contextStart = data.start;
     contextChoices(data.choices, data.selection);
-    $("reference-tokens").hidden = false;
-    body.replaceChildren(el("p", "hintline", "Rebuilt with the selected rules; the historical inputs have not been verified one by one. Initial System messages are merged; schema order name → description → parameters → strict."));
+    const generic = data.profile?.format === "chat_messages";
+    $("reference-tokens").hidden = generic;
+    $("prefix-thinking-field").hidden = generic;
+    $("prefix-effort-field").hidden = generic;
+    body.replaceChildren(el("p", "hintline", generic
+      ? "Message view of " + (data.profile.model_name || "this model") + ": " + data.profile.note + " Template rendering " + data.profile.template_reference + "."
+      : "Rendered with the official DeepSeek V4.1 Flash template; the historical inputs have not been verified one by one. Initial System messages are merged; schema order name → description → parameters → strict."));
     if (data.selection === "all") body.append(el("p", "hintline", "The full window includes output the model already generated, so it is not the input of a single inference request. You can choose a “before generation” position."));
     if ((data.unrendered_provider_tools || []).length) {
       body.append(el("p", "hintline", "The context is incomplete: unresolved provider declarations were kept, and their server-side tool descriptions have not been added."));
@@ -1583,7 +1589,7 @@ function init() {
   if ($("tab-analysis")) $("tab-analysis").onclick = () => switchMode("analysis");
   if ($("tab-prefix")) $("tab-prefix").onclick = () => switchMode("prefix");
   if ($("tab-archive")) $("tab-archive").onclick = () => switchMode("archive");
-  for (const id of ["prefix-thinking", "prefix-effort", "context-selection"]) {
+  for (const id of ["prefix-thinking", "prefix-effort", "context-selection", "context-format"]) {
     if ($(id)) $(id).onchange = () => { state.contextKey = null; state.modelView = null; state.contextStart = 0; if (["h", "prefix"].includes(state.mode)) loadTemplatePrefix(); };
   }
   if ($("prefix-reload")) $("prefix-reload").onclick = () => { state.contextKey = null; state.modelView = null; loadTemplatePrefix(); };

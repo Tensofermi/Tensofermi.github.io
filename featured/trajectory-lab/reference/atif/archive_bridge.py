@@ -18,9 +18,9 @@ contexts = OrderedDict()
 
 
 def context(args):
-    key = (args.get("thinking") != "0", args.get("effort", "max"), args.get("selection", "all"))
+    key = (args.get("thinking") != "0", args.get("effort", "max"), args.get("selection", "all"), args.get("format", "auto"))
     if key not in contexts:
-        contexts[key] = atif_template.model_context(data, thinking=key[0], effort=key[1], selection=key[2])
+        contexts[key] = atif_template.model_context(data, thinking=key[0], effort=key[1], selection=key[2], format=key[3])
         if len(contexts) > 2:
             contexts.popitem(last=False)
     contexts.move_to_end(key)
