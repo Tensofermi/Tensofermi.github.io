@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Grand Piano · Tensofermi</title>
+  <meta name="description" content="A full-size grand piano built in code with three.js. Play it with the mouse, touch or your keyboard; look at it from the bench, from the hall, from above the strings, or as a waterfall of notes.">
+  <link rel="icon" href="../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../css/lab-bar.css?v=20261220a">
+  <link rel="stylesheet" href="piano.css?v=20261221a">
+  <link rel="modulepreload" href="vendor/three-piano.min.js">
+</head>
+<body class="pn-body">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#games">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Grand Piano</span></nav>
+    <div class="lab-bar-extra">
+      <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg></button>
+    </div>
+  </header>
+
+  <main class="pn-app">
+    <section id="stage" class="pn-stage" aria-label="Piano">
+      <div class="pn-readout" aria-live="polite">
+        <strong id="note-name">—</strong>
+        <span id="note-freq">Press a key</span>
+        <small id="note-meta">A0 to C8 · equal temperament, A4 = 440 Hz</small>
+      </div>
+      <p id="load" class="pn-load" data-state="loading">Loading piano · 0 / 30</p>
+      <p class="pn-hint">Click or drag across the keys to play · drag elsewhere to turn · right-drag to move · scroll to zoom</p>
+    </section>
+
+    <aside class="pn-panel" aria-label="Controls">
+      <header class="pn-head">
+        <h1>Grand Piano</h1>
+        <p>A 1.85 m grand built in code, with real key sizes, overstrung bass, dampers that lift and a sampled sound tuned to equal temperament.</p>
+      </header>
+
+      <section class="pn-group">
+        <h2>View</h2>
+        <div class="pn-seg pn-seg-4" role="group" aria-label="View">
+          <button type="button" data-view="player" aria-pressed="true">Player</button>
+          <button type="button" data-view="concert" aria-pressed="false">Concert</button>
+          <button type="button" data-view="strings" aria-pressed="false">Strings</button>
+          <button type="button" data-view="waterfall" aria-pressed="false">Waterfall</button>
+        </div>
+        <button type="button" id="reset-view" class="pn-link">Back to this view</button>
+      </section>
+
+      <section class="pn-group">
+        <h2>Lid</h2>
+        <div class="pn-seg pn-seg-4" role="group" aria-label="Lid">
+          <button type="button" data-lid="open" aria-pressed="true">Open</button>
+          <button type="button" data-lid="half" aria-pressed="false">Half</button>
+          <button type="button" data-lid="closed" aria-pressed="false">Closed</button>
+          <button type="button" data-lid="off" aria-pressed="false">Off</button>
+        </div>
+      </section>
+
+      <section class="pn-group">
+        <h2>Touch and sound</h2>
+        <label class="pn-range"><span>Touch</span><input id="velocity" type="range" min="10" max="127" value="80"><output id="velocity-out">mf · 80</output></label>
+        <label class="pn-range"><span>Volume</span><input id="volume" type="range" min="0" max="100" value="80"><output id="volume-out">80%</output></label>
+        <label class="pn-range"><span>Room</span><input id="room" type="range" min="0" max="60" value="22"><output id="room-out">22%</output></label>
+        <button type="button" id="sustain" class="pn-toggle" aria-pressed="false">Sustain pedal <kbd>Space</kbd></button>
+        <p class="pn-note">Tuned to equal temperament, A4 = 440 Hz. Each recording's pitch was measured and its offset taken out: 85 of the 88 keys measure within half a cent.</p>
+      </section>
+
+      <section class="pn-group">
+        <h2>Computer keyboard</h2>
+        <p class="pn-note"><kbd>A</kbd> <kbd>W</kbd> <kbd>S</kbd> <kbd>E</kbd> <kbd>D</kbd> … <kbd>K</kbd> play an octave and a half from <b id="octave">C4</b>.</p>
+        <div class="pn-octave"><button type="button" id="octave-down">Octave − <kbd>Z</kbd></button><button type="button" id="octave-up">Octave + <kbd>X</kbd></button></div>
+      </section>
+
+      <footer class="pn-credits">
+        <p>Sound: <a href="https://github.com/sfzinstruments/SalamanderGrandPiano" rel="noopener">Salamander Grand Piano</a> by Alexander Holm, recorded from a Yamaha C5, <a href="https://creativecommons.org/licenses/by/3.0/" rel="noopener">CC BY 3.0</a>; 30 notes, resampled to the other 58. 3D: <a href="https://threejs.org/" rel="noopener">three.js</a> (MIT).</p>
+      </footer>
+    </aside>
+  </main>
+
+  <script src="../../js/lab.js?v=20261222a"></script>
+  <script type="module" src="app.mjs?v=20261221a"></script>
+</body>
+</html>
