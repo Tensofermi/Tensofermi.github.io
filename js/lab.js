@@ -4,7 +4,9 @@
     const KEY = 'site-theme';
     const root = document.documentElement;
 
+    const zh = /^zh/i.test(root.lang || '');
     function label(isDark) {
+        if (zh) return isDark ? '切换到浅色模式' : '切换到深色模式';
         return isDark ? 'Switch to light mode' : 'Switch to dark mode';
     }
 

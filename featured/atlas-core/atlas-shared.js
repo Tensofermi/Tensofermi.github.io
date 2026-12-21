@@ -1,4 +1,4 @@
-// Shared macro-wire obstacle-aware router, theme, history, glossary density toggle & dynamic N-model comparison modal.
+// Shared macro-wire obstacle-aware router, theme, history and the glossary density toggle.
 function formatBytes(bytes) {
   if (bytes < 1024) return bytes + ' B';
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KiB';
@@ -176,9 +176,8 @@ function drawMacroWires(routeList) {
   if (typeof drawUnitWires === 'function') drawUnitWires();
 }
 
-// Shared toolbar enhancements: glossary density toggle + dynamic N-model comparison modal driven by ATLAS_REGISTRY
+// Shared toolbar enhancement: the glossary density toggle. Each atlas stands on its own; there is no cross-model comparison.
 (function initAtlasChrome() {
-  const modelId = document.body.dataset.model || '';
   const tools = document.querySelector('.toolbar .tools');
   if (!tools) return;
 
@@ -215,125 +214,7 @@ function drawMacroWires(routeList) {
     try { localStorage.setItem('atlas-compact-glossary', next ? '1' : '0'); } catch (e) {}
   });
 
-  // 2. Dynamic N-model comparison modal driven by ATLAS_REGISTRY
-  const models = Array.isArray(window.ATLAS_REGISTRY) ? window.ATLAS_REGISTRY : [];
-  const compareBtn = document.createElement('button');
-  compareBtn.type = 'button';
-  compareBtn.id = 'compare-btn';
-  compareBtn.title = 'Compare the core architecture of all ' + models.length + ' open models in the atlas series';
-  compareBtn.setAttribute('aria-label', 'Compare model architectures');
-  compareBtn.innerHTML =
-    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h4v14H4zM10 9h4v10h-4zM16 3h4v16h-4z"/></svg>' +
-    '<span>Compare</span>';
-
   const refsBtn = document.querySelector('#refs');
-  if (refsBtn) {
-    tools.insertBefore(compareBtn, refsBtn);
-    tools.insertBefore(glossBtn, compareBtn);
-  } else {
-    tools.appendChild(glossBtn);
-    tools.appendChild(compareBtn);
-  }
-
-  if (!models.length) {
-    compareBtn.hidden = true;
-    return;
-  }
-
-  const dims = [
-    ['params', 'Parameters / active'],
-    ['topology', 'Depth and topology'],
-    ['position', 'Positional encoding'],
-    ['attentionKv', 'Attention and KV'],
-    ['ffn', 'Feed-forward / MoE'],
-    ['residual', 'Residual stream']
-  ];
-
-  const dlg = document.createElement('dialog');
-  dlg.id = 'compare-dialog';
-  dlg.className = 'compare-dialog';
-  dlg.setAttribute('aria-labelledby', 'compare-title');
-  const markCur = id => id === modelId ? ' <em class="cur-tag">this page</em>' : '';
-
-  // Default selection: all models when <= 6, or current model + first 5 when > 6
-  const selectedIds = new Set(
-    models.length <= 6
-      ? models.map(m => m.id)
-      : [modelId, ...models.map(m => m.id).filter(id => id !== modelId)].slice(0, 6)
-  );
-
-  dlg.innerHTML =
-    '<button type="button" class="close" aria-label="Close">×</button>' +
-    '<h2 id="compare-title">LLM architecture atlas: side-by-side (' + models.length + ' models)</h2>' +
-    '<p class="compare-sub">Every atlas follows the same example sentence (“cat | sees | cat”) and the same expand-in-place layout. Tick the models to compare:</p>' +
-    '<div class="compare-picker" role="group" aria-label="Models to compare">' +
-      models.map(m =>
-        '<label class="cmp-chip' + (selectedIds.has(m.id) ? ' is-on' : '') + '">' +
-          '<input type="checkbox" value="' + m.id + '"' + (selectedIds.has(m.id) ? ' checked' : '') + '>' +
-          '<span>' + m.name + (m.id === modelId ? ' · this page' : '') + '</span>' +
-        '</label>'
-      ).join('') +
-      '<span class="cmp-actions">' +
-        '<button type="button" class="cmp-act" data-cmp-preset="all">All (' + models.length + ')</button>' +
-        '<button type="button" class="cmp-act" data-cmp-preset="2026">2026 frontier only</button>' +
-      '</span>' +
-    '</div>' +
-    '<div class="compare-table-wrap"><table class="compare-table"><thead></thead><tbody></tbody></table></div>' +
-    '<div class="compare-links">' +
-      models.map(m => '<a href="' + m.path + '"' + (m.id === modelId ? ' aria-current="page"' : '') + '>' + m.shortName + ' ↗</a>').join('') +
-    '</div>';
-  document.body.appendChild(dlg);
-
-  const renderCompareTable = () => {
-    const active = models.filter(m => selectedIds.has(m.id));
-    dlg.querySelector('.compare-table thead').innerHTML =
-      '<tr><th>Aspect</th>' +
-      active.map(m => '<th><a href="' + m.path + '">' + m.name + '</a>' + markCur(m.id) + '</th>').join('') +
-      '</tr>';
-    dlg.querySelector('.compare-table tbody').innerHTML =
-      dims.map(([k, label]) =>
-        '<tr><td>' + label + '</td>' + active.map(m => '<td>' + (m.compare?.[k] || '—') + '</td>').join('') + '</tr>'
-      ).join('');
-    dlg.querySelectorAll('.cmp-chip').forEach(lbl => {
-      const cb = lbl.querySelector('input');
-      const on = selectedIds.has(cb.value);
-      cb.checked = on;
-      cb.disabled = on && selectedIds.size === 1;
-      lbl.classList.toggle('is-on', on);
-    });
-    const titleEl = dlg.querySelector('#compare-title');
-    if (titleEl) {
-      titleEl.textContent = active.length === models.length
-        ? 'LLM architecture atlas: side-by-side (' + models.length + ' models)'
-        : 'LLM architecture atlas: side-by-side ( ' + active.length + ' / ' + models.length + ' models)';
-    }
-  };
-
-  renderCompareTable();
-
-  dlg.querySelector('.compare-picker').addEventListener('change', e => {
-    const cb = e.target.closest('input[type="checkbox"]');
-    if (!cb) return;
-    if (cb.checked) selectedIds.add(cb.value);
-    else if (selectedIds.size > 1) selectedIds.delete(cb.value);
-    renderCompareTable();
-  });
-
-  dlg.querySelector('.compare-picker').addEventListener('click', e => {
-    const btn = e.target.closest('[data-cmp-preset]');
-    if (!btn) return;
-    const preset = btn.dataset.cmpPreset;
-    selectedIds.clear();
-    if (preset === '2026') {
-      const frontier = models.filter(m => m.year >= 2026);
-      (frontier.length ? frontier : models).forEach(m => selectedIds.add(m.id));
-    } else {
-      models.forEach(m => selectedIds.add(m.id));
-    }
-    renderCompareTable();
-  });
-
-  compareBtn.addEventListener('click', () => dlg.showModal());
-  dlg.querySelector('.close').addEventListener('click', () => dlg.close());
-  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  if (refsBtn) tools.insertBefore(glossBtn, refsBtn);
+  else tools.appendChild(glossBtn);
 })();

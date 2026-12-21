@@ -1,8 +1,8 @@
 // Trajectory Lab · Chat — branching conversations with any connected model.
 // A conversation is a tree of messages; the "head" picks the path that is shown and sent.
 import { h, uid, fmtInt, fmtTime, markdown, openStore, readLegacy, download, pickFile, slug, toast, openInSlate, toATIF } from './lab-kit.mjs?v=20261221a';
-import { openConnectDialog, store as connections, providerById } from '/js/llm/connect.mjs?v=20261221a';
-import { selectedToolDefinitions, openToolPreferences, toolPreferences, resolveToolCall } from '/featured/trajectory-lab/agent-tools.mjs?v=20261220a';
+import { openConnectDialog, store as connections, providerById } from '/js/llm/connect.mjs?v=20261222a';
+import { selectedToolDefinitions, openToolPreferences, toolPreferences, resolveToolCall } from '/featured/trajectory-lab/agent-tools.mjs?v=20261222a';
 
 const $ = id => document.getElementById(id);
 const db = openStore('trajectory-lab-chat-v2', 'conversations');
@@ -11,9 +11,9 @@ const MAX_TOOL_ROUNDS = 8;
 const DEFAULT_SYSTEM = 'You are a helpful assistant.';
 
 const STARTERS = [
-  ['Think a problem through', 'Take a complicated idea apart', 'I’d like to analyse a problem with you. First help me clarify the motivation, the key assumptions and the possible trade-offs.\n\nThe problem: '],
-  ['Write something', 'Find a more precise wording', 'Please polish this passage so it reads naturally and clearly while keeping my meaning:\n\n'],
-  ['Code together', 'From idea to implementation', 'I want to build a feature. First discuss the design with me — when it applies and what it costs — then write the code step by step.\n\nFeature: '],
+  ['Call a tool', 'Turn on Tools, then ask for a calculation', 'Use the calculator tool: what is 2 to the power of 64, and how many decimal digits does it have?'],
+  ['Branch and compare', 'Regenerate or edit, then switch paths', 'In two or three sentences, explain why Monte Carlo errors shrink like 1/√N.'],
+  ['Inspect in Slate', 'Send a turn, then More → Open this path in Slate', 'Summarise the Ising model in one paragraph for a first-year physics student.'],
 ];
 
 const state = { convs: new Map(), currentId: null, view: 'chat', busy: null, search: '', live: null };

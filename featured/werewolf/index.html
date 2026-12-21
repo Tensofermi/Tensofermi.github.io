@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AI Werewolf · Tensofermi</title>
-  <meta name="description" content="A game of Werewolf where the other players are language models from any provider you connect, or local rule-based bots. Play a seat or watch an all-AI table, with every private note and vote on record.">
+  <title>AI 狼人杀 · Tensofermi</title>
+  <meta name="description" content="一局中文狼人杀：其他玩家是你连接的任意大模型，或本地规则机器人。可以亲自入座，也可以旁观全 AI 对局，所有私下笔记和票型都有记录。">
   <link rel="icon" href="../../images/main.png">
   <script>
     (function () {
@@ -16,95 +16,91 @@
     })();
   </script>
   <link rel="stylesheet" href="../../css/lab.css?v=20261219d">
-  <link rel="stylesheet" href="styles.css?v=20261221a">
-  <script type="module" src="app.mjs?v=20261221a"></script>
+  <link rel="stylesheet" href="styles.css?v=20261222a">
+  <script type="module" src="app.mjs?v=20261222a"></script>
 </head>
 <body class="lab ww">
   <header class="lab-bar">
     <a class="lab-brand" href="../../index.html"><img src="../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
-    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../featured.html#ai">Featured</a><span aria-hidden="true">/</span><span aria-current="page">AI Werewolf</span></nav>
-    <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
+    <nav class="lab-crumbs" aria-label="导航"><a href="../../featured.html#ai">作品集</a><span aria-hidden="true">/</span><span aria-current="page">AI 狼人杀</span></nav>
+    <button class="lab-theme" type="button" aria-label="切换到深色模式"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg></button>
   </header>
 
   <main class="lab-main">
     <header class="lab-head">
       <p class="lab-kicker"><a href="../../featured.html#ai">AI &amp; LLMs</a></p>
-      <h1>AI Werewolf</h1>
-      <p class="lab-lede">A game of hidden roles where the other players are language models: connect any provider, give every seat the same model or a different one, and play a seat yourself or watch an all-AI table. Each seat sees only what its role allows; when the game ends, every private note and vote is on the record.</p>
-      <ul class="lab-tags"><li>Multi-agent</li><li>Hidden information</li><li>Any OpenAI- or Anthropic-style API</li><li>Runs in your browser</li></ul>
+      <h1>AI 狼人杀</h1>
+      <p class="lab-lede">一局隐藏身份的推理游戏，其他玩家都是大语言模型：连接任意服务商，所有座位用同一个模型或各用各的，你可以亲自入座，也可以旁观全 AI 对局。每个座位只能看到自己身份允许看到的信息；游戏结束后，所有私下笔记和票型全部公开。</p>
+      <ul class="lab-tags"><li>多智能体</li><li>隐藏信息</li><li>兼容 OpenAI / Anthropic 接口</li><li>在浏览器里运行</li></ul>
     </header>
 
     <section class="ww-setup lab-card" id="setup" aria-labelledby="setup-title" hidden>
       <div class="ww-setup-body">
-        <h2 id="setup-title">New game</h2>
+        <h2 id="setup-title">新的一局</h2>
         <div class="ww-setup-grid">
           <div class="lab-field">
-            <span class="lab-label">Mode</span>
-            <div class="ww-seg" role="radiogroup" aria-label="Mode">
-              <button type="button" role="radio" data-mode="play" aria-checked="true">Play a seat</button>
-              <button type="button" role="radio" data-mode="watch" aria-checked="false">Watch AI only</button>
+            <span class="lab-label">模式</span>
+            <div class="ww-seg" role="radiogroup" aria-label="模式">
+              <button type="button" role="radio" data-mode="play" aria-checked="true">亲自入座</button>
+              <button type="button" role="radio" data-mode="watch" aria-checked="false">旁观全 AI 对局</button>
             </div>
           </div>
           <div class="lab-field">
-            <span class="lab-label">Table</span>
-            <div class="ww-seg" role="radiogroup" aria-label="Table size">
-              <button type="button" role="radio" data-size="6" aria-checked="false">6 seats</button>
-              <button type="button" role="radio" data-size="9" aria-checked="true">9 seats</button>
-              <button type="button" role="radio" data-size="12" aria-checked="false">12 seats</button>
+            <span class="lab-label">人数</span>
+            <div class="ww-seg" role="radiogroup" aria-label="人数">
+              <button type="button" role="radio" data-size="6" aria-checked="false">6 人</button>
+              <button type="button" role="radio" data-size="9" aria-checked="true">9 人</button>
+              <button type="button" role="radio" data-size="12" aria-checked="false">12 人</button>
             </div>
             <p class="lab-hint" id="board-line"></p>
           </div>
           <div class="lab-field" id="role-field">
-            <label for="role">Your role</label>
+            <label for="role">你的身份</label>
             <select id="role"></select>
-          </div>
-          <div class="lab-field">
-            <label for="language">Table talk</label>
-            <select id="language"><option value="en">English</option><option value="zh">中文 (models only)</option></select>
           </div>
         </div>
 
         <div class="ww-players">
           <div class="ww-players-head">
-            <span class="lab-label">AI players</span>
+            <span class="lab-label">AI 玩家</span>
             <span class="ww-conn" id="conn-line"></span>
-            <button type="button" id="conn-change">Connect a model</button>
+            <button type="button" id="conn-change">连接模型</button>
           </div>
-          <div class="ww-seg ww-seg-wide" role="radiogroup" aria-label="Who plays the AI seats">
-            <button type="button" role="radio" data-agents="model" aria-checked="true">Connected model</button>
-            <button type="button" role="radio" data-agents="mixed" aria-checked="false">Choose per seat</button>
-            <button type="button" role="radio" data-agents="bot" aria-checked="false">Local bots</button>
+          <div class="ww-seg ww-seg-wide" role="radiogroup" aria-label="AI 座位由谁来玩">
+            <button type="button" role="radio" data-agents="model" aria-checked="true">已连接的模型</button>
+            <button type="button" role="radio" data-agents="mixed" aria-checked="false">逐座位指定</button>
+            <button type="button" role="radio" data-agents="bot" aria-checked="false">本地机器人</button>
           </div>
           <ol class="ww-seat-models" id="seat-models" hidden></ol>
           <p class="lab-hint" id="players-hint"></p>
         </div>
 
         <div class="ww-setup-foot">
-          <button type="button" class="is-primary" id="start">Start game</button>
-          <button type="button" id="resume" hidden>Resume saved game</button>
+          <button type="button" class="is-primary" id="start">开始游戏</button>
+          <button type="button" id="resume" hidden>继续上次的对局</button>
           <span class="lab-hint" id="setup-status" role="status"></span>
         </div>
       </div>
     </section>
 
-    <section class="ww-game" id="game" hidden aria-label="Game">
+    <section class="ww-game" id="game" hidden aria-label="对局">
       <div class="ww-bar">
         <div class="ww-status"><strong id="status-main"></strong><span id="status-sub"></span></div>
         <div class="ww-controls">
-          <button type="button" id="play" aria-pressed="false">Pause</button>
-          <label class="ww-speed"><span>Pace</span>
-            <select id="speed"><option value="slow">Slow</option><option value="normal" selected>Normal</option><option value="fast">Fast</option></select>
+          <button type="button" id="play" aria-pressed="false">暂停</button>
+          <label class="ww-speed"><span>节奏</span>
+            <select id="speed"><option value="slow">慢</option><option value="normal" selected>正常</option><option value="fast">快</option></select>
           </label>
-          <button type="button" id="all-cards" aria-pressed="false" hidden>Show all cards</button>
-          <button type="button" id="new-game">New game</button>
+          <button type="button" id="all-cards" aria-pressed="false" hidden>显示所有身份</button>
+          <button type="button" id="new-game">新的一局</button>
         </div>
       </div>
       <div class="ww-trouble" id="trouble" role="alert" hidden>
         <p id="trouble-text"></p>
         <div class="lab-buttons">
-          <button type="button" class="is-primary" id="trouble-retry">Retry</button>
-          <button type="button" id="trouble-connect">Change connection</button>
-          <button type="button" id="trouble-bots">Use local bots for these seats</button>
+          <button type="button" class="is-primary" id="trouble-retry">重试</button>
+          <button type="button" id="trouble-connect">更换连接</button>
+          <button type="button" id="trouble-bots">这些座位改用本地机器人</button>
         </div>
       </div>
 
@@ -116,39 +112,39 @@
               <strong id="center-title"></strong>
               <span id="center-sub"></span>
             </div>
-            <ol class="ww-seats" id="seats" aria-label="Seats"></ol>
+            <ol class="ww-seats" id="seats" aria-label="座位"></ol>
           </div>
 
           <section class="ww-turn" id="turn" hidden aria-labelledby="turn-title">
             <h2 id="turn-title"></h2>
             <p class="lab-hint" id="turn-help"></p>
             <form id="speech-form" hidden>
-              <label class="sr-only" for="speech">Your speech</label>
-              <textarea id="speech" rows="3" placeholder="Speak to the table. Refer to players by name or #seat. Ctrl/⌘ + Enter to send."></textarea>
+              <label class="sr-only" for="speech">你的发言</label>
+              <textarea id="speech" rows="3" placeholder="对全桌发言，可以用名字或“3号”称呼玩家。Ctrl/⌘ + Enter 发送。"></textarea>
               <div class="ww-turn-actions">
                 <span class="lab-hint" id="speech-count"></span>
-                <button type="button" id="speech-pass">Pass</button>
-                <button type="submit" class="is-primary">Speak</button>
+                <button type="button" id="speech-pass">过</button>
+                <button type="submit" class="is-primary">发言</button>
               </div>
             </form>
             <div id="choice" hidden>
               <div class="ww-choices" id="choices"></div>
               <div class="ww-turn-actions">
-                <button type="button" id="choice-none" hidden>Abstain</button>
-                <button type="button" class="is-primary" id="choice-ok" disabled>Confirm</button>
+                <button type="button" id="choice-none" hidden>弃票</button>
+                <button type="button" class="is-primary" id="choice-ok" disabled>确认</button>
               </div>
             </div>
           </section>
 
-          <section class="ww-card" id="you" hidden aria-label="Your role"></section>
+          <section class="ww-card" id="you" hidden aria-label="你的身份"></section>
         </div>
 
-        <aside class="ww-log" aria-label="Game record">
+        <aside class="ww-log" aria-label="对局记录">
           <div class="ww-log-head">
-            <h2>Game record</h2>
+            <h2>对局记录</h2>
             <div class="ww-log-tools">
-              <button type="button" id="export-md" title="Download the transcript as Markdown">.md</button>
-              <button type="button" id="export-json" title="Download the full game record as JSON (no keys)">.json</button>
+              <button type="button" id="export-md" title="下载 Markdown 格式的对局记录">.md</button>
+              <button type="button" id="export-json" title="下载完整对局数据（JSON，不含 Key）">.json</button>
             </div>
           </div>
           <ol class="ww-feed" id="feed" aria-live="polite"></ol>
@@ -156,26 +152,26 @@
         </aside>
       </div>
 
-      <section class="ww-stats" id="stats" aria-label="Models and usage"></section>
+      <section class="ww-stats" id="stats" aria-label="模型与用量"></section>
     </section>
 
     <article class="lab-about">
       <div class="lab-prose">
-        <h2>How the table works</h2>
-        <p>The rules run in a small deterministic engine. Each action the game needs — a speech, a vote, a night move — goes to the seat's player: you, a language model, or a local bot. A model sees a prompt built only from what its seat may know: the public record, its own role, its private results (a seer's checks, a witch's sight of the victim, a wolf's pack and their night chat) and its own earlier notes. It answers in a few labelled lines, so any chat model works without special JSON support; a malformed answer gets one correction, and if that fails the local bot decides that one move and the record says so.</p>
-        <p>Votes and night moves are asked of all their players at once, so a table of models plays in parallel; speeches go one at a time and stream in as they are written. Each reply's private notes, and the model's reasoning when the provider returns it, are kept with the move and revealed at the end or in the all-cards view.</p>
-        <h3>The local bots</h3>
-        <p>Without a model, seats are played by rule-based bots. They read the same record: who claimed which role, which checks were reported, who voted against a seer's call, who accused whom. They keep a suspicion score with the reason behind it, and every sentence they say comes from that reasoning rather than a script.</p>
-        <h3>Rules</h3>
+        <h2>这张桌子怎么运作</h2>
+        <p>规则由一个确定性的小引擎执行。游戏需要的每个动作（发言、投票、夜间行动）都交给该座位的玩家：你、某个大模型，或本地机器人。模型看到的提示词只包含它这个座位能知道的信息：公开记录、自己的身份、私有结果（预言家的查验、女巫看到的刀口、狼人的同伴和夜聊），以及它自己之前的笔记。它用几行带标签的文字作答，所以任何对话模型都能玩，不需要 JSON 模式；回复格式不对会纠正一次，仍不对就由本地机器人代决这一步，并在记录里注明。</p>
+        <p>投票和夜间行动会同时询问所有相关玩家，多个模型并行作答；发言则逐个进行，边生成边显示。每次回复的私下笔记，以及服务商返回的思考过程，都和动作一起保存，在游戏结束或“显示所有身份”时公开。</p>
+        <h3>本地机器人</h3>
+        <p>没有连接模型时，座位由规则机器人来玩。它们读的是同一份记录：谁跳了什么身份、报了哪些查验、谁投了预言家的查杀、谁踩了谁。它们给每个人维护一个带理由的怀疑分，说出的每句话都来自这些推理，而不是固定台词。</p>
+        <h3>规则</h3>
         <ul id="rules"></ul>
       </div>
       <aside class="lab-aside">
-        <h3>Your key stays with you</h3>
-        <p>Requests go straight from this page to the provider you choose. The key is kept in this tab only, unless you ask the browser to remember it on this device, and it never goes into saves or exports.</p>
-        <h3>Cost</h3>
-        <p>A 9-seat game takes roughly 100–200 model calls of a few thousand input tokens each. Smaller or cheaper models are a good start.</p>
-        <h3>Providers</h3>
-        <p>OpenAI, Anthropic, Gemini, xAI, Mistral, DeepSeek, Kimi, Qwen, Doubao, SiliconFlow, MiniMax, OpenRouter, Groq, Together, local Ollama or LM Studio, and any OpenAI-compatible endpoint.</p>
+        <h3>Key 只留在你这里</h3>
+        <p>请求从本页面直接发给你选择的服务商，不经过本站。Key 默认只保存在当前标签页，除非你选择在本设备上记住；它永远不会写进存档或导出文件。</p>
+        <h3>费用</h3>
+        <p id="cost-note">实测（deepseek-flash）：6 人局约 30 次模型调用、输入 4 万 / 输出 1.5 万 tokens，用时 1–2 分钟；9 人局约 55 次调用、输入 13 万 / 输出 4 万 tokens，用时 3–4 分钟。推理模型的思考也计入输出。</p>
+        <h3>支持的服务商</h3>
+        <p>OpenAI、Anthropic、Gemini、xAI、Mistral、DeepSeek、Kimi、通义千问、豆包、硅基流动、MiniMax、智谱（需自备中转）、OpenRouter、Groq、Together，本机的 Ollama 或 LM Studio，以及任何兼容 OpenAI 接口的服务。</p>
       </aside>
     </article>
   </main>
@@ -183,6 +179,6 @@
   <footer class="lab-foot">
     <p>&copy; 2024 Little Fluctuating Cat _(:з」∠)_~. All rights reserved.</p>
   </footer>
-  <script src="../../js/lab.js?v=20261219d"></script>
+  <script src="../../js/lab.js?v=20261222a"></script>
 </body>
 </html>

@@ -1,13 +1,13 @@
 # Architecture Atlas Core (`featured/atlas-core/`)
 
-The shared engine behind every interactive architecture atlas of an open model on this site: a single centred canvas that expands in place, a DAG of atomic operators, SmoothStep wires that never cross a node, static MathML with no runtime, and a side-by-side comparison of any set of models.
+The shared engine behind every interactive architecture atlas of an open model on this site: a single centred canvas that expands in place, a DAG of atomic operators, SmoothStep wires that never cross a node, static MathML with no runtime.
 
 ## Layout
 
-- `atlas-core.css`: styles shared by the whole series (light and dark themes, in-place expansion, parallel-branch labels, an adaptive mobile toolbar, the compact notation mode and the model-comparison dialog). The page header itself comes from `../../css/lab-bar.css`, shared with the other full-screen apps on the site.
+- `atlas-core.css`: styles shared by the whole series (light and dark themes, in-place expansion, parallel-branch labels, an adaptive mobile toolbar, and the compact notation mode). The page header itself comes from `../../css/lab-bar.css`, shared with the other full-screen apps on the site.
 - `flow-view.js`: layout of the atomic-operator DAG and obstacle-aware SmoothStep routing.
-- `atlas-shared.js`: obstacle-aware wiring on the overview canvas (`drawMacroWires`), history-state sync (`syncAtlasHash`), the compact notation toggle, and the **N-model comparison dialog with checkboxes**, driven by `registry.js`.
-- `registry.js`: **the single model registry and the one source of truth for pinned source SHAs** (exposes `window.atlasPinnedSha(modelId, key)`). Adding a model takes one new record; it then appears in the comparison table, the cross-links and every page's source links automatically.
+- `atlas-shared.js`: obstacle-aware wiring on the overview canvas (`drawMacroWires`), history-state sync (`syncAtlasHash`) and the compact notation toggle.
+- `registry.js`: **the single model registry and the one source of truth for pinned source SHAs** (exposes `window.atlasPinnedSha(modelId, key)`). Adding a model takes one new record; every page's source links then pick up its pinned SHA. Each atlas stands on its own: there is no cross-model comparison.
 - `tools/blocks.mjs`: a **build-time** library of parameterised blocks (`gqaSpec`, `swigluSpec`, `moeSpec`, `kvBytesPerToken` and the formula evaluator `evalVectorExample`). `atlas-cli.mjs` uses it for offline scaffolding and formula precompilation; it is never loaded in the browser.
 - `tools/atlas-cli.mjs`: the scaffolding and verification CLI.
 

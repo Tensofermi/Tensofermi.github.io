@@ -19,6 +19,8 @@ function text(value, label, maximum, trim = false) {
         throw new Error(label + ' must be text of at most ' + maximum + ' characters.');
     return trim ? value.trim() : value;
 }
+/** Round away binary floating-point noise (0.1 + 0.2, 100 °C in °F) to 12 significant digits. */
+const tidy = (value) => Number(value.toPrecision(12));
 function finite(value, label) {
     if (typeof value !== 'number' || !Number.isFinite(value))
         throw new Error(label + ' must be a finite number.');
@@ -74,7 +76,7 @@ const catalog = [
             };
             if (typeof operation !== 'string' || !Object.hasOwn(results, operation))
                 throw new Error('Unknown operation.');
-            return { result: finite(results[operation](), 'result') };
+            return { result: tidy(finite(results[operation](), 'result')) };
         } },
     { id: 'convert_units', label: 'Unit conversion', description: 'Convert length, weight, temperature and speed. Temperatures use C, F or K.',
         parameters: fields({ value: number, from: enumeration(Object.keys(units)), to: enumeration(Object.keys(units)) }, ['value', 'from', 'to']),
@@ -86,7 +88,7 @@ const catalog = [
             const base = finite(value, 'input value') * fromScale + fromOffset;
             if (fromKind === 'temperature' && base < -1e-9)
                 throw new Error('The temperature cannot be below absolute zero.');
-            return { result: finite((base - toOffset) / toScale, 'converted result'), unit: to };
+            return { result: tidy(finite((base - toOffset) / toScale, 'converted result')), unit: to };
         } },
     { id: 'current_time', label: 'Time and time zone', description: 'Get the current time. An IANA time zone can be given, e.g. Asia/Shanghai.',
         parameters: fields({ timezone: string }),
@@ -188,7 +190,7 @@ const catalog = [
             if (!rate || !Number.isFinite(rate.rate) || rate.rate <= 0)
                 throw new Error('No reference rate found for this currency pair.');
             return { source: 'Frankfurter', amount: value, from: base, to: quote, date: rate.date, rate: rate.rate,
-                result: finite(value * rate.rate, 'converted result') };
+                result: tidy(finite(value * rate.rate, 'converted result')) };
         } },
     { id: 'wiki_search', label: 'Wikipedia search', description: 'Search Chinese or English Wikipedia and return titles, snippets and source links.',
         network: true, parameters: fields({ query: string, language: enumeration(['zh', 'en']) }, ['query']),

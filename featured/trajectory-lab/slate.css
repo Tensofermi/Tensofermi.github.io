@@ -26,7 +26,9 @@ button.connection { background: var(--card); }
   .model-picker select { min-width: 0; max-width: 42vw; }
   .slab-heading { flex-wrap: wrap; align-items: flex-start; }
   .slab-heading > div { flex: 1 1 100%; }
-  .slab-heading .evidence { max-width: 100%; overflow-wrap: anywhere; }
+  .slab-heading .evidence { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .card-heading { flex-wrap: wrap; }
+  .card-heading .evidence { max-width: 100%; white-space: normal; }
 }
 .atif-run-picker { width: 100%; max-width: 100%; margin-block: .45rem; }
 .dialog-actions a.btn { text-decoration: none; }

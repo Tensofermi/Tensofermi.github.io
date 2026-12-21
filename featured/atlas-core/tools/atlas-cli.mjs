@@ -291,15 +291,7 @@ async function cmdNew(args) {
     shortName: `${displayName} · Architecture atlas`,
     path: `../${slug}/`,
     hfRepo,
-    pinnedSha: sha,
-    compare: {
-      params: 'TODO: total / active params',
-      topology: `${layers}-layer trunk`,
-      position: 'RoPE (TODO: check the context limit)',
-      attentionKv: detected[0],
-      ffn: routedExperts > 0 ? `${activeExperts}/${routedExperts} MoE` : `Dense ${interSize}`,
-      residual: 'Pre-RMSNorm single residual stream (TODO: check)'
-    }
+    pinnedSha: sha
   }, null, 2));
 }
 

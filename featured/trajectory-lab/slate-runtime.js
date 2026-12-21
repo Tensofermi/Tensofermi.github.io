@@ -9,11 +9,11 @@
         format_source: "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash/tree/main/encoding",
     };
     const base = new URL(".", document.currentScript.src);
-    const toolLibrary = import(new URL("agent-tools.mjs?v=20261220a", base));
+    const toolLibrary = import(new URL("agent-tools.mjs?v=20261222a", base));
     window.slateTools = toolLibrary;
     // Connections come from the site-wide store (/js/llm): any provider can drive Slate. Only the
     // DeepSeek reference model is rebuilt token by token; every other connection is shown as API JSON.
-    const llm = import("/js/llm/connect.mjs?v=20261221a");
+    const llm = import("/js/llm/connect.mjs?v=20261222a");
     const CONN = "conn:";
     let catalogueCache = [model];
     let worker;

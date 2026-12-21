@@ -1,6 +1,6 @@
 // Trajectory Lab · Mulit — orchestrate several model calls: who speaks, in what order, and what each call can read.
 import { h, uid, fmtInt, markdown, openStore, download, pickFile, slug, toast, openInSlate, toATIF } from '../chat/lab-kit.mjs?v=20261221a';
-import { openConnectDialog, store as connections, providerById } from '/js/llm/connect.mjs?v=20261221a';
+import { openConnectDialog, store as connections, providerById } from '/js/llm/connect.mjs?v=20261222a';
 
 const $ = id => document.getElementById(id);
 const db = openStore('trajectory-lab-mulit-v2', 'items');

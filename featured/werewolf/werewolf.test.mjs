@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { newGame, pending, submit, restore, saveData, visibleEvents, shuffle, BOARDS, living } from './engine.mjs';
 import { castFor } from './personas.mjs';
-import { botDecide, readSpeech } from './bot.mjs';
+import { botDecide, readSpeech, readTable } from './bot.mjs';
 import { buildMessages, parseReply, speechSoFar, fields } from './agent.mjs';
 import { createRunner } from './runner.mjs';
 import { narrate } from './narrate.mjs';
@@ -127,14 +127,45 @@ test('local bots finish games, and both sides win a fair share', () => {
   assert.ok(wins.village > 25 && wins.wolf > 25, JSON.stringify(wins));
 });
 
-test('speech reading picks up claims, checks and accusations', () => {
+test('speech reading picks up claims, checks and accusations (Chinese and English)', () => {
   const s = newGame({ size: 9, seed: 1, humanSeat: null });
   const cast = castFor(s, shuffle);
-  const r = readSpeech(`I'm the seer. Last night I checked ${cast[3].name}: wolf. I also checked #6 and they are good. Vote #4.`, cast, 1);
+  const r = readSpeech(`我是预言家。昨晚我验了${cast[3].name}，是查杀。我还验了6号，是金水。今天投4号。`, cast, 1);
   assert.equal(r.claim, 'seer');
   assert.deepEqual(r.checks, [{ target: 4, wolf: true }, { target: 6, wolf: false }]);
   assert.ok(r.accuse.includes(4));
-  assert.equal(readSpeech('I am not the seer. I am a villager.', cast, 1).claim, 'villager');
+  assert.ok(!r.accuse.includes(6));
+  assert.equal(readSpeech('我不是预言家，我是村民。', cast, 1).claim, 'villager');
+  assert.equal(readSpeech('我跳女巫，昨晚救了人。', cast, 1).claim, 'witch');
+  assert.equal(readSpeech('我是好人，相信我。', cast, 1).claim, null);
+  assert.ok(readSpeech('我怀疑5号，他一直在划水。', cast, 1).accuse.includes(5));
+  assert.ok(readSpeech('我相信7号是好人。', cast, 1).defend.includes(7));
+  assert.ok(!readSpeech('别投7号，他不是狼。', cast, 1).accuse.includes(7));
+  const en = readSpeech(`I'm the seer. Last night I checked ${cast[3].name}: wolf. I also checked #6 and they are good.`, cast, 1);
+  assert.equal(en.claim, 'seer');
+  assert.deepEqual(en.checks, [{ target: 4, wolf: true }, { target: 6, wolf: false }]);
+});
+
+test('bots speak Chinese and understand each other: a bot seer’s claim is read by the table', () => {
+  let seen = 0;
+  for (let g = 0; g < 30; g++) {
+    let s = newGame({ size: 9, seed: g * 31 + 5, humanSeat: null });
+    const cast = castFor(s, shuffle);
+    s = play(s, (x, a) => botDecide(x, cast, a).payload);
+    for (const e of s.events.filter(x => x.kind === 'speech' && x.text)) {
+      assert.match(e.text, /[\u4e00-\u9fff]/, e.text);
+      assert.doesNotMatch(e.text, /\b(?:the|and|is|wolf|seer|vote)\b/i, e.text);
+    }
+    const seer = s.seats.find(x => x.role === 'seer').id;
+    const claimed = s.events.some(e => e.kind === 'speech' && e.seat === seer && e.mode === 'day' && /我是预言家/.test(e.text));
+    if (claimed) {
+      const other = s.seats.find(x => x.role === 'villager').id;
+      const t = readTable(s, cast, other);
+      assert.equal(t.claims[seer], 'seer', `game ${g}`);
+      seen++;
+    }
+  }
+  assert.ok(seen >= 5, `bot seer claimed in ${seen} games`);
 });
 
 test('replies parse leniently: labels, markdown, JSON, names, NONE', () => {
@@ -146,10 +177,16 @@ test('replies parse leniently: labels, markdown, JSON, names, NONE', () => {
   assert.deepEqual(parseReply('<think>long</think>{"notes":"x","target":"#2"}', vote, cast).payload, { target: 2 });
   assert.deepEqual(parseReply(`TARGET: ${cast[1].name}`, vote, cast).payload, { target: 2 });
   assert.deepEqual(parseReply('TARGET: none', vote, cast).payload, { target: null });
-  assert.match(parseReply('TARGET: #9', vote, cast).error, /not a legal/);
+  assert.match(parseReply('TARGET: #9', vote, cast).error, /不是合法选项/);
+  assert.deepEqual(parseReply('笔记：他在划水\n目标：3号', vote, cast).payload, { target: 3 });
+  assert.deepEqual(parseReply(`TARGET: ${cast[2].name}（3号）`, vote, cast).payload, { target: 3 });
+  assert.deepEqual(parseReply('TARGET: 弃票', vote, cast).payload, { target: null });
+  assert.deepEqual(parseReply(`TARGET: ${cast[3].name}`, vote, cast).payload, { target: 4 });
   const potion = { kind: 'potion', canSave: false, canPoison: true, targets: [5, 6] };
   assert.deepEqual(parseReply('POTION: POISON #6', potion, cast).payload, { potion: 'poison', target: 6 });
-  assert.match(parseReply('POTION: SAVE', potion, cast).error, /antidote/);
+  assert.match(parseReply('POTION: SAVE', potion, cast).error, /解药/);
+  assert.deepEqual(parseReply('POTION: 毒 5号', potion, cast).payload, { potion: 'poison', target: 5 });
+  assert.deepEqual(parseReply('POTION: 不用', potion, cast).payload, { potion: 'none' });
   const speak = { kind: 'speak', maxLength: 40, allowNone: true };
   assert.equal(parseReply('NOTES: a\nSPEECH: "Hello table."', speak, cast).payload.text, 'Hello table.');
   assert.equal(parseReply('Just talking without labels.', speak, cast).payload.text, 'Just talking without labels.');
@@ -157,6 +194,10 @@ test('replies parse leniently: labels, markdown, JSON, names, NONE', () => {
   assert.equal(speechSoFar('NOTES: secret plan\nSPEECH: I think #3'), 'I think #3');
   assert.equal(speechSoFar('NOTES: still thinking'), '');
   assert.equal(fields('SPEECH: hi\nNOTES: later').out.NOTES, 'later');
+  assert.equal(parseReply('NOTES: 先观察\nSPEECH: “我觉得3号有问题。”', speak, cast).payload.text, '我觉得3号有问题。');
+  assert.equal(speechSoFar('NOTES: 秘密\nSPEECH: 我怀疑'), '我怀疑');
+  const long = parseReply('SPEECH: ' + '这是一句很长的话。'.repeat(10), speak, cast).payload.text;
+  assert.ok([...long].length <= 40 && long.endsWith('。'), long);
 });
 
 test('prompts contain only what the seat may know', () => {
@@ -167,11 +208,12 @@ test('prompts contain only what the seat may know', () => {
   const wolf = living(s, x => x.role === 'wolf')[0];
   const action = { kind: 'speak', actor: villager, phase: 'discussion', maxLength: 900, targets: [] };
   const [sys, user] = buildMessages(s, cast, action);
-  assert.match(sys.content, /Your secret role: Villager/);
-  assert.doesNotMatch(sys.content + user.content, /fellow wolves|Pack decision|wolf chat/);
+  assert.match(sys.content, /你的秘密身份：村民/);
+  assert.match(sys.content, /简体中文/);
+  assert.doesNotMatch(sys.content + user.content, /狼同伴|狼队决定|［狼人私聊］/);
   const [wsys, wuser] = buildMessages(s, cast, { ...action, actor: wolf });
-  assert.match(wsys.content, /Your fellow wolves/);
-  assert.match(wuser.content, /Pack decision/);
+  assert.match(wsys.content, /你的狼同伴/);
+  assert.match(wuser.content, /狼队决定/);
 });
 
 function mockClient({ bad = 0, fail = false } = {}) {
@@ -185,10 +227,10 @@ function mockClient({ bad = 0, fail = false } = {}) {
       const prompt = req.messages[1].content;
       let text;
       if (calls <= bad) text = 'I refuse to follow the format.';
-      else if (/SPEECH:/.test(prompt) && !/^That/.test(user)) text = 'NOTES: stay calm\nSPEECH: I have a read on #2, and I will vote that way.';
+      else if (/SPEECH:/.test(prompt) && !/请重新回复/.test(user)) text = 'NOTES: 保持冷静\nSPEECH: 我对2号有怀疑，这轮我投他。';
       else if (/POTION:/.test(prompt)) text = 'NOTES: keep them\nPOTION: NONE';
       else {
-        const choices = [...prompt.split('Now:').at(-1).matchAll(/#(\d+)/g)].map(m => m[1]);
+        const choices = [...prompt.split('现在：').at(-1).matchAll(/（(\d+)号）/g)].map(m => m[1]);
         text = `NOTES: picking\nTARGET: #${choices[0]}`;
       }
       for (const ch of text.match(/.{1,8}/gs)) onEvent?.({ type: 'text', delta: ch });
@@ -216,7 +258,7 @@ test('runner plays a whole game with model seats, streams drafts and records usa
   assert.ok(game.state.winner);
   assert.ok(game.usage.calls > 5);
   assert.equal(game.usage.byModel['mock-1'].calls, game.usage.calls);
-  assert.ok(drafts.some(t => t.startsWith('I have a read')));
+  assert.ok(drafts.some(t => t.startsWith('我对2号有怀疑')));
   assert.ok(game.trace.some(t => t.agent === 'model' && t.notes));
   assert.equal(game.usage.fallbacks, 0);
 });
@@ -256,9 +298,26 @@ test('the human seat waits for input while machines act', async () => {
   runner.play();
   for (let i = 0; i < 200 && !turn; i++) await new Promise(r => setTimeout(r, 5));
   assert.equal(turn.actor, 1);
-  const payload = turn.maxLength ? { text: 'Hello.' } : turn.kind === 'potion' ? { potion: 'none' } : { target: turn.targets[0] ?? null };
+  const payload = turn.maxLength ? { text: '大家好。' } : turn.kind === 'potion' ? { potion: 'none' } : { target: turn.targets[0] ?? null };
   assert.ok(runner.humanSubmit(turn, payload));
   assert.ok(game.state.journal.some(([id]) => id === turn.id));
   runner.stop();
   assert.ok(narrate(game.state.events[0], cast));
+});
+
+test('potion replies: refusals, poison with a seat, antidote', () => {
+  const s = newGame({ size: 9, seed: 1, humanSeat: null });
+  const cast = castFor(s, shuffle);
+  const both = { kind: 'potion', canSave: true, canPoison: true, victim: 3, targets: [2, 4, 5] };
+  const pr = t => parseReply('NOTES: x\nPOTION: ' + t, both, cast).payload;
+  assert.deepEqual(pr('不救'), { potion: 'none' });
+  assert.deepEqual(pr('暂不用药'), { potion: 'none' });
+  assert.deepEqual(pr('NONE（不用药）'), { potion: 'none' });
+  assert.deepEqual(pr('**NONE**'), { potion: 'none' });
+  assert.deepEqual(pr('毒4号'), { potion: 'poison', target: 4 });
+  assert.deepEqual(pr('POISON #5'), { potion: 'poison', target: 5 });
+  assert.deepEqual(pr('使用毒药，目标 2号'), { potion: 'poison', target: 2 });
+  assert.deepEqual(pr('SAVE'), { potion: 'save' });
+  assert.deepEqual(pr('救人'), { potion: 'save' });
+  assert.deepEqual(pr('用解药'), { potion: 'save' });
 });

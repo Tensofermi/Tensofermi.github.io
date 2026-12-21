@@ -3,12 +3,14 @@
 // actions, so saves replay exactly. Events are structured; narrate.mjs turns them into text.
 
 export const ROLES = Object.freeze({
-  wolf: { name: 'Wolf', team: 'wolf', blurb: 'Knows the other wolves. Each night the pack talks, then picks someone to kill.' },
-  villager: { name: 'Villager', team: 'village', blurb: 'No power. Finds the wolves through speeches and votes.' },
-  seer: { name: 'Seer', team: 'village', blurb: 'Each night checks one living player and learns whether they are a wolf.' },
-  witch: { name: 'Witch', team: 'village', blurb: 'One antidote and one poison per game, at most one potion a night. Sees the wolves’ victim while the antidote is unused.' },
-  hunter: { name: 'Hunter', team: 'village', blurb: 'When killed by the wolves or banished, may shoot one living player. A poisoned hunter cannot shoot.' },
+  wolf: { name: '狼人', team: 'wolf', blurb: '知道同伴是谁。每晚狼队先私下商量，再投票刀一名玩家。' },
+  villager: { name: '村民', team: 'village', blurb: '没有技能，靠发言和投票找出狼人。' },
+  seer: { name: '预言家', team: 'village', blurb: '每晚查验一名存活玩家，得知他是不是狼人。' },
+  witch: { name: '女巫', team: 'village', blurb: '整局各有一瓶解药和毒药，每晚最多用一瓶。解药还在时，能看到当晚被刀的人。' },
+  hunter: { name: '猎人', team: 'village', blurb: '被狼刀死或被放逐时，可以开枪带走一名存活玩家。被毒死则不能开枪。' },
 });
+
+export const TEAMS = Object.freeze({ wolf: '狼人阵营', village: '好人阵营' });
 
 export const BOARDS = Object.freeze({
   6: Object.freeze({ wolf: 2, villager: 2, seer: 1, witch: 1, hunter: 0 }),
@@ -17,12 +19,12 @@ export const BOARDS = Object.freeze({
 });
 
 export const RULES = Object.freeze([
-  ['Night', 'The wolves talk privately, each living wolf once, then vote on a victim; ties go to the lower seat. The seer then checks one player. The witch, who sees the victim while her antidote is unused, may save them or poison someone — one potion per night. She may save herself only on the first night.'],
-  ['Dawn', 'The host announces who died, without saying how. A hunter killed by the wolves shoots before dawn; the shot is announced with the deaths.'],
-  ['Day', 'Speeches go around the table from a seat next to the lowest night death (or a random seat after a quiet night), in a direction the host draws.'],
-  ['Vote', 'Everyone votes at once and may abstain. A tie sends the leaders to a run-off: each gives one more speech, then the other players vote between them. A second tie means nobody leaves.'],
-  ['Banishment', 'The banished player gives last words; a banished hunter may then shoot. Roles stay hidden until the end.'],
-  ['Winning', 'The village wins when every wolf is gone. The wolves win once they are at least as many as everyone else.'],
+  ['夜晚', '狼人私聊，每只存活的狼说一次话，然后投票决定刀谁，平票时刀座位号小的。接着预言家查验一人。女巫在解药未用时能看到被刀的人，可以救人或毒人，每晚只能用一瓶；只有第一晚可以自救。'],
+  ['天亮', '主持人公布昨晚死了谁，不说死因。被狼刀死的猎人在天亮前开枪，开枪结果随死讯一起公布。'],
+  ['白天', '从昨晚死者（取最小号）的相邻座位开始依次发言，平安夜则随机选人开始，方向由主持人随机决定。'],
+  ['投票', '所有人同时投票，可以弃票。最高票平票时进入 PK：平票者各再发言一次，其余玩家在他们之间重新投票。再次平票则无人出局。'],
+  ['放逐', '被放逐的玩家发表遗言；被放逐的猎人随后可以开枪。所有身份到游戏结束才公开。'],
+  ['胜负', '狼人全部出局，好人获胜。狼人数量不少于其余玩家时，狼人获胜。'],
 ]);
 
 export const SPEECH_LIMIT = Object.freeze({ speak: 900, wolf_chat: 500, last_words: 700 });
@@ -64,11 +66,11 @@ function log(state, kind, to, fields = {}) {
 
 // --- setup ----------------------------------------------------------------------------------------
 export function newGame({ size = 9, humanSeat = 1, humanRole = null, seed } = {}) {
-  if (!BOARDS[size]) throw new Error('Unknown table size.');
+  if (!BOARDS[size]) throw new Error('不支持这个人数。');
   if (seed === undefined) seed = globalThis.crypto.getRandomValues(new Uint32Array(1))[0];
-  if (!Number.isSafeInteger(seed) || seed < 0 || seed >= 2 ** 32) throw new Error('The seed must be a 32-bit unsigned integer.');
-  if (humanSeat !== null && !(Number.isInteger(humanSeat) && humanSeat >= 1 && humanSeat <= size)) throw new Error('Invalid seat.');
-  if (humanRole && !(BOARDS[size][humanRole] > 0)) throw new Error('This table has no such role.');
+  if (!Number.isSafeInteger(seed) || seed < 0 || seed >= 2 ** 32) throw new Error('随机种子必须是 32 位无符号整数。');
+  if (humanSeat !== null && !(Number.isInteger(humanSeat) && humanSeat >= 1 && humanSeat <= size)) throw new Error('座位号无效。');
+  if (humanRole && !(BOARDS[size][humanRole] > 0)) throw new Error('这个板子里没有这个身份。');
   const deck = Object.entries(BOARDS[size]).flatMap(([role, count]) => Array(count).fill(role));
   const roles = shuffle(deck, seed ^ 0x7342eb01);
   if (humanSeat !== null && humanRole) {
@@ -155,7 +157,7 @@ function actionFor(state, actor) {
     const pool = state.phase.kind === 'revote' ? state.vote.candidates : living(state);
     return { ...base, allowNone: true, targets: pool.filter(id => id !== actor) };
   }
-  throw new Error('No action for phase ' + state.phase.kind);
+  throw new Error('这个阶段没有可执行的行动：' + state.phase.kind);
 }
 
 export function pending(state) {
@@ -194,7 +196,7 @@ export function validate(state, action, payload) {
 /** Returns the next state; the input is not modified. */
 export function submit(state, action, payload) {
   const current = live(state, action);
-  if (!current || !accepts(current, payload)) throw new Error('That action is stale, repeated or not allowed.');
+  if (!current || !accepts(current, payload)) throw new Error('这个行动已过期、重复或不合规则。');
   const next = structuredClone(state);
   apply(next, current, canonical(current, payload));
   return next;
@@ -292,7 +294,7 @@ function finishPhase(state) {
     shoot(state, false);
     return endDay(state);
   }
-  throw new Error('Cannot resolve phase ' + kind);
+  throw new Error('无法结算这个阶段：' + kind);
 }
 
 function resolveNight(state) {
@@ -325,11 +327,11 @@ export function saveData(state) {
 }
 
 export function restore(data) {
-  if (!data || data.v !== 1 || !Array.isArray(data.journal)) throw new Error('This save is from another version.');
+  if (!data || data.v !== 1 || !Array.isArray(data.journal)) throw new Error('这份存档来自其他版本。');
   const state = newGame({ size: data.size, humanSeat: data.humanSeat, humanRole: data.humanRole, seed: data.seed });
   for (const [id, payload] of data.journal) {
     const action = pending(state).find(a => a.id === id);
-    if (!action || !accepts(action, payload)) throw new Error('The save contains an invalid action.');
+    if (!action || !accepts(action, payload)) throw new Error('存档里有不合规则的行动。');
     apply(state, action, canonical(action, payload));
   }
   return state;

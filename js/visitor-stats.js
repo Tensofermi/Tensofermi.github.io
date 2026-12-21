@@ -48,14 +48,19 @@
         const stats = document.createElement("p");
         stats.id = statsId;
         stats.className = "visitor-stats";
+        // Follow the page language: the English site pages say it in English, the notes (lang="zh") in Chinese.
+        const zh = /^zh/i.test(document.documentElement.lang || "");
+        const t = zh
+            ? { local: "本地预览不计数", site: "本站访问量", visitors: "访客数", page: "本页阅读" }
+            : { local: "Local preview: visits are not counted", site: "Site views", visitors: "Visitors", page: "Page views" };
         stats.innerHTML = isLocalPreview()
-            ? "本地预览不计数"
+            ? t.local
             : `
-                <span id="busuanzi_container_site_pv">本站访问量 <span id="busuanzi_value_site_pv"></span></span>
+                <span id="busuanzi_container_site_pv">${t.site} <span id="busuanzi_value_site_pv"></span></span>
                 <span aria-hidden="true"> · </span>
-                <span id="busuanzi_container_site_uv">访客数 <span id="busuanzi_value_site_uv"></span></span>
+                <span id="busuanzi_container_site_uv">${t.visitors} <span id="busuanzi_value_site_uv"></span></span>
                 <span aria-hidden="true"> · </span>
-                <span id="busuanzi_container_page_pv">本页阅读 <span id="busuanzi_value_page_pv"></span></span>
+                <span id="busuanzi_container_page_pv">${t.page} <span id="busuanzi_value_page_pv"></span></span>
             `;
         footer.appendChild(stats);
     }
