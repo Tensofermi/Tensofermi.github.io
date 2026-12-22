@@ -1,7 +1,7 @@
 {
   "name": "WebDAV Notes",
   "short_name": "DAV Notes",
-  "description": "A Notion/Obsidian-style notebook for desktop and mobile browsers that syncs over WebDAV to Jianguoyun or your own server.",
+  "description": "面向 PC 与手机浏览器的 Notion/Obsidian 风格知识库，通过 WebDAV 同步到坚果云或自建网盘。",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

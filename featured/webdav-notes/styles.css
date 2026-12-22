@@ -3449,6 +3449,3 @@ html[data-theme="dark"] .toast {
     align-items: center;
   }
 }
-
-/* Shared site bar above the app (css/lab-bar.css). */
-body.has-lab-bar .workspace { height: calc(100dvh - var(--lab-bar-h, 52px)); }

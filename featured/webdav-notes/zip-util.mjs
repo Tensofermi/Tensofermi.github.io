@@ -70,7 +70,7 @@ async function readStreamBytes(stream, maxBytes = Infinity) {
       if (value && value.length > 0) {
         total += value.length;
         if (total > maxBytes) {
-          throw new Error('The archive exceeds the safe size limit');
+          throw new Error('压缩包内容超出安全大小上限');
         }
         chunks.push(value);
       }
@@ -106,7 +106,7 @@ async function tryDeflateRaw(rawBytes) {
 
 async function inflateRaw(compressedBytes, maxBytes) {
   if (typeof DecompressionStream === 'undefined') {
-    throw new Error('This browser cannot decompress DEFLATE ZIP files. Update it or use a JSON backup');
+    throw new Error('当前浏览器不支持解压 DEFLATE 格式的 ZIP，请升级浏览器或使用 JSON 备份');
   }
   const ds = new DecompressionStream('deflate-raw');
   const writer = ds.writable.getWriter();
@@ -148,7 +148,7 @@ export function sanitizePathSegment(raw, fallback = 'untitled') {
  * Allocate a unique case-insensitive path inside a ZIP archive.
  */
 export function allocateUniqueZipPath(usedLowerSet, dirPrefix, rawStem, ext = '.md') {
-  const safeStem = sanitizePathSegment(rawStem, 'untitled');
+  const safeStem = sanitizePathSegment(rawStem, '未命名');
   const prefix = dirPrefix ? `${dirPrefix.replace(/\/+$/, '')}/` : '';
   let candidate = `${prefix}${safeStem}${ext}`;
   let idx = 2;
@@ -286,7 +286,7 @@ export async function createZipBlob(entries) {
 export async function parseZipArrayBuffer(arrayBuffer) {
   const bytes = arrayBuffer instanceof Uint8Array ? arrayBuffer : new Uint8Array(arrayBuffer);
   if (bytes.length < 22) {
-    throw new Error('Not a valid ZIP file (too small)');
+    throw new Error('不是有效的 ZIP 文件（文件过小）');
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
@@ -303,7 +303,7 @@ export async function parseZipArrayBuffer(arrayBuffer) {
     }
   }
   if (eocdPos < 0) {
-    throw new Error('Could not read the ZIP directory (damaged or unsupported)');
+    throw new Error('无法解析 ZIP 文件目录（格式损坏或不受支持）');
   }
 
   const totalEntries = view.getUint16(eocdPos + 10, true);
@@ -311,10 +311,10 @@ export async function parseZipArrayBuffer(arrayBuffer) {
   const cdOffset = view.getUint32(eocdPos + 16, true);
 
   if (totalEntries > MAX_ZIP_ENTRIES) {
-    throw new Error(`The ZIP has too many entries (>${MAX_ZIP_ENTRIES}）`);
+    throw new Error(`ZIP 文件包含条目过多（>${MAX_ZIP_ENTRIES}）`);
   }
   if (cdOffset + cdSize > bytes.length) {
-    throw new Error('The ZIP directory runs past the end of the file (incomplete file)');
+    throw new Error('ZIP 中央目录越界（文件不完整）');
   }
 
   const files = new Map();
@@ -323,7 +323,7 @@ export async function parseZipArrayBuffer(arrayBuffer) {
 
   for (let idx = 0; idx < totalEntries; idx += 1) {
     if (ptr + 46 > bytes.length || view.getUint32(ptr, true) !== 0x02014b50) {
-      throw new Error('Damaged ZIP directory record');
+      throw new Error('ZIP 中央目录记录损坏');
     }
     const flags = view.getUint16(ptr + 8, true);
     const method = view.getUint16(ptr + 10, true);
@@ -342,25 +342,25 @@ export async function parseZipArrayBuffer(arrayBuffer) {
     if (!cleanPath) continue;
 
     if ((flags & 0x0001) !== 0) {
-      throw new Error(`"${cleanPath}" in the ZIP is encrypted; password-protected archives are not supported`);
+      throw new Error(`ZIP 内文件「${cleanPath}」已加密，暂不支持带密码的压缩包`);
     }
     if (uncompSize > MAX_SINGLE_FILE_BYTES) {
-      throw new Error(`"${cleanPath}" in the ZIP exceeds the 25 MB limit`);
+      throw new Error(`ZIP 内文件「${cleanPath}」超过 25 MB 限制`);
     }
     totalUncompressed += uncompSize;
     if (totalUncompressed > MAX_TOTAL_UNCOMPRESSED_BYTES) {
-      throw new Error('The unpacked ZIP would exceed the 150 MB safety limit');
+      throw new Error('ZIP 解压总大小超过 150 MB 安全限制');
     }
 
     if (localOffset + 30 > bytes.length || view.getUint32(localOffset, true) !== 0x04034b50) {
-      throw new Error(`Damaged ZIP file header: ${cleanPath}`);
+      throw new Error(`ZIP 本地文件头损坏：${cleanPath}`);
     }
     const localNameLen = view.getUint16(localOffset + 26, true);
     const localExtraLen = view.getUint16(localOffset + 28, true);
     const dataStart = localOffset + 30 + localNameLen + localExtraLen;
     const dataEnd = dataStart + compSize;
     if (dataEnd > bytes.length) {
-      throw new Error(`Truncated ZIP data: ${cleanPath}`);
+      throw new Error(`ZIP 文件数据截断：${cleanPath}`);
     }
 
     const compBytes = bytes.subarray(dataStart, dataEnd);
@@ -370,11 +370,11 @@ export async function parseZipArrayBuffer(arrayBuffer) {
     } else if (method === 8) {
       plainBytes = await inflateRaw(compBytes, MAX_SINGLE_FILE_BYTES);
     } else {
-      throw new Error(`"${cleanPath}" uses an unsupported compression method (${method})`);
+      throw new Error(`ZIP 文件「${cleanPath}」使用了不支持的压缩算法 (${method})`);
     }
 
     if (crc32(plainBytes) !== expectedCrc) {
-      throw new Error(`"${cleanPath}" failed its CRC-32 check`);
+      throw new Error(`ZIP 文件「${cleanPath}」CRC-32 校验失败`);
     }
     files.set(cleanPath, plainBytes);
   }

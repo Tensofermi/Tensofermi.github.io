@@ -1,4 +1,4 @@
-import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261220a';
+import { MIN_PASSPHRASE_LENGTH, decryptSecret, encryptSecret } from './crypto-vault.mjs?v=20261210a';
 import {
   DATA_FILENAME,
   DEFAULT_FOLDER,
@@ -12,12 +12,12 @@ import {
   normalizeFolder,
   noteFilePath,
   resolveNoteFilePaths,
-} from './dav-client.mjs?v=20261220a';
+} from './dav-client.mjs?v=20261210a';
 import {
   loadDatasetFromStore,
   saveDatasetToStore,
   saveSingleBodyToStore,
-} from './idb-store.mjs?v=20261220a';
+} from './idb-store.mjs?v=20261210a';
 import {
   DEFAULT_GROUP_ID,
   DEFAULT_PAGE_ICON,
@@ -47,17 +47,14 @@ import {
   renderInlineRaw,
   renderSafeMarkdown,
   toggleChecklistLine,
-} from './sync-store.mjs?v=20261220a';
+} from './sync-store.mjs?v=20261210a';
 import {
   allocateUniqueZipPath,
   createZipBlob,
   decodeUtf8Bytes,
   parseZipArrayBuffer,
   sanitizePathSegment,
-} from './zip-util.mjs?v=20261220a';
-
-// "1 note", "3 notes": English counts for the interface.
-const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+} from './zip-util.mjs?v=20261210a';
 
 const STORAGE_KEYS = {
   DATA: 'webdav_notes_dataset_v1',
@@ -73,37 +70,37 @@ const SYNC_DEBOUNCE_MS = 1800;
 const MAX_CONFLICT_RETRIES = 3;
 
 const PLAN_TEMPLATE = [
-  '## Goal and context',
-  '> What this stage should achieve, and what it should produce.',
+  '## 目标与背景',
+  '> 简述本阶段核心目标与预期产出。',
   '',
-  '## Checklist',
-  '- [ ] Step 1: collect the key questions and sources',
-  '- [ ] Step 2: build the smallest thing that can be tested',
-  '- [ ] Step 3: review and write up what was learned',
+  '## 执行清单',
+  '- [ ] 第一步：梳理核心问题与资料',
+  '- [ ] 第二步：完成最小可验证原型',
+  '- [ ] 第三步：复盘总结并沉淀笔记',
   '',
-  '## References and log',
+  '## 参考资料与记录',
   '- ',
 ].join('\n');
 
 const SLASH_COMMANDS = [
-  { id: 'h1', icon: 'H1', label: 'Heading 1', desc: '# Section title', insert: '# ' },
-  { id: 'h2', icon: 'H2', label: 'Heading 2', desc: '## Subsection title', insert: '## ' },
-  { id: 'h3', icon: 'H3', label: 'Heading 3', desc: '### Sub-heading', insert: '### ' },
-  { id: 'todo', icon: '☑', label: 'To-do list', desc: '- [ ] A task you can tick', insert: '- [ ] ' },
-  { id: 'bullet', icon: '•', label: 'Bulleted list', desc: '- List item', insert: '- ' },
-  { id: 'quote', icon: '❝', label: 'Quote / callout', desc: '> A highlight or excerpt', insert: '> ' },
-  { id: 'math', icon: '∑', label: 'LaTeX block', desc: '$$ display equation', insert: '$$\n\n$$', cursorOffset: 3 },
-  { id: 'code', icon: '{}', label: 'Code block', desc: '``` code snippet', insert: '```\n\n```', cursorOffset: 4 },
+  { id: 'h1', icon: 'H1', label: '一级标题', desc: '# 章节标题', insert: '# ' },
+  { id: 'h2', icon: 'H2', label: '二级标题', desc: '## 小节标题', insert: '## ' },
+  { id: 'h3', icon: 'H3', label: '三级标题', desc: '### 子标题', insert: '### ' },
+  { id: 'todo', icon: '☑', label: '待办清单', desc: '- [ ] 可勾选任务项', insert: '- [ ] ' },
+  { id: 'bullet', icon: '•', label: '无序列表', desc: '- 列表条目', insert: '- ' },
+  { id: 'quote', icon: '❝', label: '引用 / 提示块', desc: '> 重点说明或摘录', insert: '> ' },
+  { id: 'math', icon: '∑', label: 'LaTeX 公式块', desc: '$$ 独立数学公式', insert: '$$\n\n$$', cursorOffset: 3 },
+  { id: 'code', icon: '{}', label: '代码块', desc: '``` 代码片段', insert: '```\n\n```', cursorOffset: 4 },
   {
     id: 'mermaid',
     icon: '◇',
-    label: 'Mermaid diagram',
-    desc: '```mermaid sequence / flow chart',
-    insert: '```mermaid\nsequenceDiagram\n    A->>B: Hello\n```',
+    label: 'Mermaid 图表',
+    desc: '```mermaid 时序图 / 流程图',
+    insert: '```mermaid\nsequenceDiagram\n    A->>B: 示例消息\n```',
     cursorOffset: 27,
   },
-  { id: 'hr', icon: '—', label: 'Divider', desc: '--- horizontal rule', insert: '---\n' },
-  { id: 'plan', icon: '🧭', label: 'Plan template', desc: 'Goal + checklist + log', insert: PLAN_TEMPLATE },
+  { id: 'hr', icon: '—', label: '分割线', desc: '--- 视觉分隔', insert: '---\n' },
+  { id: 'plan', icon: '🧭', label: '插入计划模板', desc: '目标 + 执行清单 + 记录', insert: PLAN_TEMPLATE },
 ];
 
 const PROXY_SNIPPETS = {
@@ -148,7 +145,7 @@ export default {
     return new Response(upstream.body, { status: upstream.status, headers: outHeaders });
   },
 };`,
-  nginx: `# Replace https://your-site.github.io below with the origin of your notes page (never reflect an arbitrary $http_origin)
+  nginx: `# 请将下方 https://your-site.github.io 替换为你实际的笔记页面来源（勿直接反射任意 $http_origin）
 location /dav/ {
   if ($request_method = OPTIONS) {
     add_header Access-Control-Allow-Origin "https://your-site.github.io" always;
@@ -165,10 +162,10 @@ location /dav/ {
   add_header Access-Control-Expose-Headers "ETag,Last-Modified" always;
   access_log off;
 }`,
-  local: `# Run the dependency-free local proxy from the repository root (Node >= 18）
+  local: `# 仓库根目录运行零依赖本地代理（Node >= 18）
 node featured/webdav-notes/proxy/local-proxy.mjs
 
-# Proxy URL: http://127.0.0.1:8787/dav/`,
+# 代理地址填：http://127.0.0.1:8787/dav/`,
 };
 
 // ---------- State ----------
@@ -633,11 +630,11 @@ function countAllOpenTasks() {
 
 function formatRelativeTime(ts) {
   if (!ts) return '';
-  if (ts <= STARTER_SEED_TS) return 'starter template';
+  if (ts <= STARTER_SEED_TS) return '默认模板';
   const diff = Date.now() - ts;
-  if (diff < 60_000) return 'just now';
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} min ago`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} h ago`;
+  if (diff < 60_000) return '刚刚';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
   const d = new Date(ts);
   const pad = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -877,12 +874,12 @@ function openMismatchAsConflictCopy(itemId) {
   const original = getItemById(itemId);
   const recovery = state.bodyMismatchRecovery.get(itemId);
   if (!original || !recovery || typeof recovery.text !== 'string') {
-    showToast('No conflicting text is cached to recover. Click "Reload text" first', { duration: 4000 });
+    showToast('当前没有可恢复的冲突正文缓存，请先点击「重新加载正文」', { duration: 4000 });
     return;
   }
   const now = Date.now();
-  const baseTitle = (original.title || 'Untitled page').replace(/ \(conflict copy\)$/, '');
-  const copyTitle = `${baseTitle} (conflict copy)`.slice(0, 200);
+  const baseTitle = (original.title || '无标题页面').replace(/（冲突副本）$/, '');
+  const copyTitle = `${baseTitle}（冲突副本）`.slice(0, 200);
   const copyItem = refreshItemContentFields(
     {
       id: generateId('note'),
@@ -904,7 +901,7 @@ function openMismatchAsConflictCopy(itemId) {
   state.dataset.items.unshift(copyItem);
   markLocalChanged({ dirtyBodyIds: [copyItem.id] });
   navigate({ type: 'page', itemId: copyItem.id });
-  showToast(`Saved the cloud version as "${copyTitle}"; the original is unchanged`, { duration: 4800 });
+  showToast(`已将云端正文另存为「${copyTitle}」，原记录未改动`, { duration: 4800 });
 }
 
 /**
@@ -1028,11 +1025,11 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
             state.hashMismatchNotified.add(warnKey);
           }
           throw new Error(
-            `《${latest.title || 'Untitled'}": the cloud text does not match the index hash, so the older text was not loaded to avoid overwriting (use "Open cloud text as a copy" below to view it safely)`
+            `《${latest.title || '未命名'}》云端正文版本与索引哈希不一致，已拒绝加载旧内容以防覆盖（可点击下方「以冲突副本打开云端正文」安全查看）`
           );
         }
         state.bodyMismatchRecovery.delete(latest.id);
-        throw new Error('The note’s text file is missing in the cloud (404)');
+        throw new Error('云端缺少该笔记正文文件（404）');
       }
 
       latest.content = matchedText;
@@ -1060,7 +1057,7 @@ async function ensureItemBodyLoaded(itemId, { forceRefetch = false, silentError 
       renderSidebar();
       return latest;
     } catch (err) {
-      const msg = err?.message || 'Could not load the text';
+      const msg = err?.message || '正文加载失败';
       state.bodyLoadErrors.set(itemId, msg);
       if (!silentError) showToast(msg, { duration: 5200 });
       if (state.route.type === 'page' && state.route.itemId === itemId) {
@@ -1456,7 +1453,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
           if (activePageChangedRemotely) {
             skipWarmupPageId = editingPageId;
             if (nextEditingItem.deleted) {
-              showToast('This page was deleted in the cloud; keep editing and it will be restored at the next sync', { duration: 8000 });
+              showToast('云端已删除当前页面，继续编辑将在下次同步时重新保留', { duration: 8000 });
             } else {
               const remoteSnap = {
                 title: nextEditingItem.title,
@@ -1467,8 +1464,8 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
                 snippet: nextEditingItem.snippet || '',
                 taskStats: nextEditingItem.taskStats ? { ...nextEditingItem.taskStats } : { total: 0, done: 0 },
               };
-              showToast('This page changed in the cloud (keep typing to keep your local version)', {
-                actionLabel: 'Load cloud version',
+              showToast('检测到云端更新了当前页面（继续输入将保留本地版）', {
+                actionLabel: '加载云端版本',
                 duration: 9000,
                 onAction: async () => {
                   clearTimeout(state.syncTimer);
@@ -1487,7 +1484,7 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
                   }
                   await ensureItemBodyLoaded(editingPageId, { forceRefetch: true });
                   renderAll();
-                  showToast('Loaded the latest cloud version');
+                  showToast('已加载云端最新版本');
                 },
               });
             }
@@ -1507,14 +1504,14 @@ async function syncWithCloud({ silent = false, forcePull = false } = {}) {
       }
 
       if (migratedFromLegacy) {
-        showToast('Upgraded to one file per note (the old data.json backup was kept)', { duration: 5000 });
+        showToast('已自动升级为独立文件存储（旧备份 data.json 已保留）', { duration: 5000 });
       } else if (!silent) {
-        showToast(anyRemoteChange ? 'Merged the latest notes from the cloud' : 'Synced with WebDAV');
+        showToast(anyRemoteChange ? '已从云端合并最新笔记' : '已与 WebDAV 同步');
       }
       return true;
     } catch (err) {
       state.syncStatus = 'error';
-      state.syncMessage = err?.message || 'Sync failed';
+      state.syncMessage = err?.message || '同步失败';
       renderSyncStatus();
       if (!silent) showToast(state.syncMessage, { duration: 4800 });
       return false;
@@ -1615,15 +1612,15 @@ function updateItem(itemId, patch, { skipCanvasRender = false, fromLiveEditor = 
 function requestDeletePage(itemId) {
   const item = getItemById(itemId);
   if (!item) return;
-  const pageTitle = item.title.trim() || 'Untitled page';
+  const pageTitle = item.title.trim() || '无标题页面';
   openConfirmModal({
-    title: 'Delete this page permanently?',
+    title: '确认永久删除页面',
     targetText: `${getPageIcon(item)} ${pageTitle}`,
-    description: 'Delete this note?',
+    description: '确定要删除这篇笔记页面吗？',
     noticeText:
-      'The page is removed from this notebook and, after the next sync, from the cloud. It cannot be restored from here.',
+      '警告：删除后该页面将从当前知识库永久移除，并在同步后从云端删除，界面无法直接恢复，请谨慎操作。',
     noticeKind: 'warn',
-    confirmLabel: 'Delete permanently',
+    confirmLabel: '确认永久删除',
     onConfirm: () => deletePage(itemId),
   });
 }
@@ -1641,8 +1638,8 @@ function deletePage(itemId) {
   markLocalChanged();
 
   navigate({ type: 'project', groupId: snap.groupId });
-  showToast(`Deleted "${snap.title || 'Untitled page'}」`, {
-    actionLabel: 'Undo',
+  showToast(`已删除「${snap.title || '无标题页面'}」`, {
+    actionLabel: '撤销',
     duration: 5500,
     onAction: () => {
       const target = state.dataset.items.find((it) => it.id === snap.id);
@@ -1683,16 +1680,16 @@ function requestDeleteProject(groupId) {
   const itemsInGroup = getItemsInGroup(groupId);
   const noticeText =
     itemsInGroup.length > 0
-      ? `Its ${itemsInGroup.length} notes are not deleted; they move to "${fallback.name}".`
-      : 'This project has no pages; only the project itself is removed.';
+      ? `该项目下的 ${itemsInGroup.length} 篇笔记页面不会被删除，将自动移入「${fallback.name}」中保留。`
+      : '该项目空间当前没有页面，删除后仅移除此分组。';
 
   openConfirmModal({
-    title: 'Delete this project?',
-    targetText: `📁 ${group.name} (${count(itemsInGroup.length, 'page')})`,
-    description: `Delete the project "${group.name}"?`,
+    title: '确认删除项目空间',
+    targetText: `📁 ${group.name}（${itemsInGroup.length} 篇页面）`,
+    description: `确定要删除项目分组「${group.name}」吗？`,
     noticeText,
     noticeKind: 'info',
-    confirmLabel: 'Delete project',
+    confirmLabel: '确认删除项目',
     onConfirm: () => deleteProject(groupId),
   });
 }
@@ -1728,7 +1725,7 @@ function deleteProject(groupId) {
   } else {
     renderAll();
   }
-  showToast(`Deleted "${group.name}"; its pages moved to "${fallback.name}"`);
+  showToast(`已删除项目「${group.name}」，页面已移入「${fallback.name}」`);
 }
 
 function reorderProjects(fromGroupId, targetSlotIndex) {
@@ -1758,7 +1755,7 @@ function reorderProjects(fromGroupId, targetSlotIndex) {
 
   markLocalChanged();
   renderAll();
-  showToast('Projects reordered');
+  showToast('已调整项目顺序');
   return true;
 }
 
@@ -1947,7 +1944,7 @@ function movePage(itemId, targetGroupId, targetSlotIndex = 0, { skipCanvasRender
     } else {
       renderAll();
     }
-    if (!silent) showToast('Pages reordered');
+    if (!silent) showToast('已调整页面顺序');
     return true;
   }
 
@@ -1990,7 +1987,7 @@ function movePage(itemId, targetGroupId, targetSlotIndex = 0, { skipCanvasRender
   } else {
     renderAll();
   }
-  if (!silent) showToast(`Moved to "${targetGroup.name}"`);
+  if (!silent) showToast(`已移入「${targetGroup.name}」`);
   return true;
 }
 
@@ -2176,7 +2173,7 @@ function startPagePointerDrag(e, item, pageRow, fromHandle) {
       const iconEl = document.createElement('span');
       iconEl.textContent = getPageIcon(item);
       const labelEl = document.createElement('span');
-      labelEl.textContent = item.title.trim() || 'Untitled page';
+      labelEl.textContent = item.title.trim() || '无标题页面';
       ghost.append(iconEl, labelEl);
       document.body.appendChild(ghost);
     }
@@ -2250,29 +2247,29 @@ function renderSyncStatus() {
   els.syncNowBtn.classList.toggle('spin', state.syncStatus === 'syncing');
 
   if (needsUnlock()) {
-    const host = isJianguoyunUrl(state.config.baseUrl) ? 'Jianguoyun' : 'WebDAV';
+    const host = isJianguoyunUrl(state.config.baseUrl) ? '坚果云' : 'WebDAV';
     els.connectionBtn.dataset.state = 'pending';
-    els.connectionText.textContent = `${host} · click to unlock`;
+    els.connectionText.textContent = `${host} · 点击输入口令解锁`;
     return;
   }
 
   if (!ready) {
     els.connectionBtn.dataset.state = 'local';
-    els.connectionText.textContent = 'Connect WebDAV · local mode';
+    els.connectionText.textContent = '连接 WebDAV · 本地模式';
     return;
   }
 
-  const host = isJianguoyunUrl(state.config.baseUrl) ? 'Jianguoyun' : 'WebDAV';
+  const host = isJianguoyunUrl(state.config.baseUrl) ? '坚果云' : 'WebDAV';
   els.connectionBtn.dataset.state = state.syncStatus;
 
   if (state.syncStatus === 'syncing') {
-    els.connectionText.textContent = `${host} · syncing…`;
+    els.connectionText.textContent = `${host} · 同步中…`;
   } else if (state.syncStatus === 'pending') {
-    els.connectionText.textContent = `${host} · changes pending`;
+    els.connectionText.textContent = `${host} · 待同步`;
   } else if (state.syncStatus === 'error') {
-    els.connectionText.textContent = `${host} · sync problem (click for details)`;
+    els.connectionText.textContent = `${host} · 同步异常（点击排查）`;
   } else {
-    const ago = state.syncMeta.lastSyncedAt ? formatRelativeTime(state.syncMeta.lastSyncedAt) : 'connected';
+    const ago = state.syncMeta.lastSyncedAt ? formatRelativeTime(state.syncMeta.lastSyncedAt) : '已连接';
     els.connectionText.textContent = `${host} · ${ago}`;
   }
 }
@@ -2283,9 +2280,9 @@ function renderSidebar() {
   const starredCount = activeItems.filter((i) => i.pinned).length;
 
   const views = [
-    { type: 'home', icon: '⌂', label: 'Overview', count: activeItems.length },
-    { type: 'tasks', icon: '☑', label: 'All to-dos', count: openTasks },
-    { type: 'starred', icon: '★', label: 'Starred', count: starredCount },
+    { type: 'home', icon: '⌂', label: '工作台总览', count: activeItems.length },
+    { type: 'tasks', icon: '☑', label: '全部待办', count: openTasks },
+    { type: 'starred', icon: '★', label: '星标收藏', count: starredCount },
   ];
 
   els.workspaceViews.innerHTML = '';
@@ -2316,8 +2313,8 @@ function renderSidebar() {
 
     const handle = document.createElement('span');
     handle.className = 'tree-drag-handle';
-    handle.setAttribute('aria-label', `Drag to reorder "${group.name}"`);
-    handle.title = 'Drag to reorder';
+    handle.setAttribute('aria-label', `拖动调整「${group.name}」顺序`);
+    handle.title = '拖动调整顺序';
     handle.innerHTML =
       '<svg viewBox="0 0 10 14" fill="currentColor" aria-hidden="true"><circle cx="3" cy="2.5" r="1.15"/><circle cx="7" cy="2.5" r="1.15"/><circle cx="3" cy="7" r="1.15"/><circle cx="7" cy="7" r="1.15"/><circle cx="3" cy="11.5" r="1.15"/><circle cx="7" cy="11.5" r="1.15"/></svg>';
     handle.addEventListener('pointerdown', (e) => {
@@ -2329,7 +2326,7 @@ function renderSidebar() {
     const chev = document.createElement('button');
     chev.type = 'button';
     chev.className = 'tree-chevron';
-    chev.setAttribute('aria-label', collapsed ? 'Expand project' : 'Collapse project');
+    chev.setAttribute('aria-label', collapsed ? '展开项目' : '折叠项目');
     chev.textContent = collapsed ? '▸' : '▾';
     chev.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2361,7 +2358,7 @@ function renderSidebar() {
     const addPageBtn = document.createElement('button');
     addPageBtn.type = 'button';
     addPageBtn.className = 'tree-action-btn';
-    addPageBtn.title = `New page in "${group.name}"`;
+    addPageBtn.title = `在「${group.name}」下新建页面`;
     addPageBtn.textContent = '+';
     addPageBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2372,7 +2369,7 @@ function renderSidebar() {
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
     editBtn.className = 'tree-action-btn';
-    editBtn.title = 'Edit project';
+    editBtn.title = '编辑项目';
     editBtn.textContent = '✎';
     editBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2384,7 +2381,7 @@ function renderSidebar() {
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
       delBtn.className = 'tree-action-btn danger';
-      delBtn.title = 'Delete project';
+      delBtn.title = '删除项目';
       delBtn.textContent = '×';
       delBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -2402,7 +2399,7 @@ function renderSidebar() {
       if (items.length === 0) {
         const empty = document.createElement('div');
         empty.className = 'tree-empty-hint';
-        empty.textContent = 'No pages yet. Click + to add one';
+        empty.textContent = '暂无页面，点 + 新建';
         children.appendChild(empty);
       } else {
         for (const item of items) {
@@ -2413,8 +2410,8 @@ function renderSidebar() {
 
           const pHandle = document.createElement('span');
           pHandle.className = 'tree-page-drag-handle';
-          pHandle.setAttribute('aria-label', `Drag "${item.title.trim() || 'Untitled page'}" to reorder or move it to another project`);
-          pHandle.title = 'Drag to reorder or move between projects';
+          pHandle.setAttribute('aria-label', `拖动调整「${item.title.trim() || '无标题页面'}」顺序或项目归属`);
+          pHandle.title = '拖动排序或跨项目移动';
           pHandle.innerHTML =
             '<svg viewBox="0 0 10 14" fill="currentColor" aria-hidden="true"><circle cx="3" cy="2.5" r="1.1"/><circle cx="7" cy="2.5" r="1.1"/><circle cx="3" cy="7" r="1.1"/><circle cx="7" cy="7" r="1.1"/><circle cx="3" cy="11.5" r="1.1"/><circle cx="7" cy="11.5" r="1.1"/></svg>';
           pHandle.addEventListener('pointerdown', (e) => {
@@ -2429,7 +2426,7 @@ function renderSidebar() {
           pBtn.className = `tree-page-btn${isCurrent ? ' active' : ''}`;
           pBtn.innerHTML = `<span class="tree-page-icon"></span><span class="tree-page-title"></span>`;
           pBtn.querySelector('.tree-page-icon').textContent = getPageIcon(item);
-          pBtn.querySelector('.tree-page-title').textContent = item.title.trim() || 'Untitled page';
+          pBtn.querySelector('.tree-page-title').textContent = item.title.trim() || '无标题页面';
           pBtn.addEventListener('pointerdown', (e) => {
             startPagePointerDrag(e, item, pageRow, false);
           });
@@ -2463,16 +2460,16 @@ function renderTopbar() {
   els.breadcrumbs.classList.toggle('is-page-crumb', Boolean(item));
 
   if (state.route.type === 'home') {
-    els.breadcrumbs.innerHTML = '<span class="crumb-current">Overview</span>';
+    els.breadcrumbs.innerHTML = '<span class="crumb-current">工作台总览</span>';
   } else if (state.route.type === 'tasks') {
-    els.breadcrumbs.innerHTML = '<span class="crumb-current">All to-dos</span>';
+    els.breadcrumbs.innerHTML = '<span class="crumb-current">全部待办汇总</span>';
   } else if (state.route.type === 'starred') {
-    els.breadcrumbs.innerHTML = '<span class="crumb-current">Starred</span>';
+    els.breadcrumbs.innerHTML = '<span class="crumb-current">星标收藏</span>';
   } else if (state.route.type === 'project') {
     const g = getGroupById(state.route.groupId);
     const span = document.createElement('span');
     span.className = 'crumb-current';
-    span.textContent = g ? g.name : 'Project';
+    span.textContent = g ? g.name : '项目';
     els.breadcrumbs.appendChild(span);
   } else if (item) {
     const g = getGroupById(item.groupId);
@@ -2492,7 +2489,7 @@ function renderTopbar() {
 
     const cur = document.createElement('span');
     cur.className = 'crumb-current';
-    cur.textContent = `${getPageIcon(item)} ${item.title.trim() || 'Untitled page'}`;
+    cur.textContent = `${getPageIcon(item)} ${item.title.trim() || '无标题页面'}`;
     els.breadcrumbs.appendChild(cur);
 
     for (const btn of els.modeBtns) {
@@ -2500,7 +2497,7 @@ function renderTopbar() {
     }
     els.docPinBtn.textContent = item.pinned ? '★' : '☆';
     els.docPinBtn.classList.toggle('active', item.pinned);
-    els.morePinBtn.textContent = item.pinned ? '★ Unstar' : '☆ Star';
+    els.morePinBtn.textContent = item.pinned ? '★ 取消收藏' : '☆ 星标收藏';
     els.outlineToggleBtn.classList.toggle('active', state.showOutline);
   }
 }
@@ -2517,7 +2514,7 @@ function renderOutline(item) {
   if (headings.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'outline-empty';
-    empty.textContent = 'Headings (# and ##) appear here as an outline.';
+    empty.textContent = '使用 # / ## 标题即可自动生成文档大纲。';
     els.outlineList.appendChild(empty);
     return;
   }
@@ -2562,7 +2559,7 @@ function buildPageCard(item, { showGroup = false } = {}) {
   head.className = 'page-card-head';
   head.innerHTML = `<span class="page-card-icon"></span><div class="page-card-title"></div>`;
   head.querySelector('.page-card-icon').textContent = getPageIcon(item);
-  head.querySelector('.page-card-title').textContent = item.title.trim() || 'Untitled page';
+  head.querySelector('.page-card-title').textContent = item.title.trim() || '无标题页面';
   if (item.pinned) {
     const star = document.createElement('span');
     star.style.color = '#eab308';
@@ -2621,12 +2618,12 @@ function renderHomeView() {
   hero.className = 'view-hero';
   hero.innerHTML = `
     <div>
-      <h1>Overview</h1>
-      <p class="view-hero-sub">${count(groups.length, 'project')} · ${count(items.length, 'note')} · ${count(openTasks, 'open to-do')}</p>
+      <h1>工作台总览</h1>
+      <p class="view-hero-sub">${groups.length} 个项目 · ${items.length} 篇笔记 · ${openTasks} 项未完成待办</p>
     </div>
     <div class="view-hero-actions">
-      <button class="secondary-btn" id="home-new-proj-btn" type="button">+ New project</button>
-      <button class="primary-btn" id="home-new-page-btn" type="button">+ New page</button>
+      <button class="secondary-btn" id="home-new-proj-btn" type="button">+ 新建项目</button>
+      <button class="primary-btn" id="home-new-page-btn" type="button">+ 新建页面</button>
     </div>
   `;
   container.appendChild(hero);
@@ -2634,7 +2631,7 @@ function renderHomeView() {
   // Projects grid
   const projLabel = document.createElement('div');
   projLabel.className = 'section-label';
-  projLabel.textContent = 'Projects';
+  projLabel.textContent = '项目空间';
   container.appendChild(projLabel);
 
   const projGrid = document.createElement('div');
@@ -2657,7 +2654,7 @@ function renderHomeView() {
         <span class="project-dot" style="width:11px;height:11px;margin-top:5px;background:${g.color}"></span>
         <div class="page-card-title"></div>
       </div>
-      <div class="page-card-snippet">${count(gItems.length, 'note')}${total > 0 ? ` · to-dos ${done}/${total} done (${pct}%)` : ''}</div>
+      <div class="page-card-snippet">${gItems.length} 篇笔记${total > 0 ? ` · 待办完成 ${done}/${total} (${pct}%)` : ''}</div>
       ${total > 0 ? `<div class="progress-bar"><div class="progress-bar-fill" style="width:${pct}%"></div></div>` : ''}
     `;
     card.querySelector('.page-card-title').textContent = g.name;
@@ -2669,13 +2666,13 @@ function renderHomeView() {
   // Recent pages
   const recentLabel = document.createElement('div');
   recentLabel.className = 'section-label';
-  recentLabel.textContent = 'Recently updated';
+  recentLabel.textContent = '最近更新';
   container.appendChild(recentLabel);
 
   if (items.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-box';
-    empty.textContent = 'No notes yet. Click "+ New page" to start writing.';
+    empty.textContent = '还没有笔记页面，点击右上角「+ 新建页面」开始记录。';
     container.appendChild(empty);
   } else {
     const grid = document.createElement('div');
@@ -2729,14 +2726,14 @@ function renderProjectView(groupId) {
         <span class="view-hero-dot" style="background:${group.color}"></span>
         <h1 id="proj-hero-name"></h1>
       </div>
-      <p class="view-hero-sub">${count(allItems.length, 'page')}${
-        totalTasks > 0 ? ` · checklist ${doneTasks}/${totalTasks}` : ''
+      <p class="view-hero-sub">${allItems.length} 篇页面${
+        totalTasks > 0 ? ` · 清单进度 ${doneTasks}/${totalTasks}` : ''
       }</p>
     </div>
     <div class="view-hero-actions">
-      <button class="secondary-btn" id="proj-edit-btn" type="button">Edit project</button>
-      <button class="secondary-btn" id="proj-new-plan-btn" type="button">+ New plan</button>
-      <button class="primary-btn" id="proj-new-page-btn" type="button">+ New page</button>
+      <button class="secondary-btn" id="proj-edit-btn" type="button">编辑项目</button>
+      <button class="secondary-btn" id="proj-new-plan-btn" type="button">+ 新建计划模板</button>
+      <button class="primary-btn" id="proj-new-page-btn" type="button">+ 新建页面</button>
     </div>
   `;
   hero.querySelector('#proj-hero-name').textContent = group.name;
@@ -2752,7 +2749,7 @@ function renderProjectView(groupId) {
     allChip.style.height = '28px';
     allChip.style.fontSize = '0.78rem';
     allChip.style.borderColor = !state.projectTagFilter ? 'var(--accent)' : '';
-    allChip.textContent = 'All tags';
+    allChip.textContent = '全部标签';
     allChip.addEventListener('click', () => {
       state.projectTagFilter = '';
       renderCanvas();
@@ -2782,7 +2779,7 @@ function renderProjectView(groupId) {
   if (items.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-box';
-    empty.textContent = 'No pages in this project yet. Click "+ New page" or "+ New plan".';
+    empty.textContent = '该项目下还没有页面，点击右上角「+ 新建页面」或「+ 新建计划模板」。';
     container.appendChild(empty);
   } else {
     const grid = document.createElement('div');
@@ -2801,8 +2798,8 @@ function renderProjectView(groupId) {
   document.getElementById('proj-new-plan-btn').addEventListener('click', () => {
     createPage(group.id, {
       icon: '🧭',
-      title: `${group.name} plan`,
-      tags: ['plan'],
+      title: `${group.name} 阶段计划`,
+      tags: ['计划'],
       content: PLAN_TEMPLATE,
     });
   });
@@ -2818,8 +2815,8 @@ function renderStarredView() {
   container.innerHTML = `
     <div class="view-hero">
       <div>
-        <h1>★ Starred</h1>
-        <p class="view-hero-sub">Pinned plans and reference pages (${items.length})</p>
+        <h1>★ 星标收藏</h1>
+        <p class="view-hero-sub">置顶的重要计划与常用参考页面（${items.length} 篇）</p>
       </div>
     </div>
   `;
@@ -2827,7 +2824,7 @@ function renderStarredView() {
   if (items.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-box';
-    empty.textContent = 'Nothing starred yet. Open a page and click ☆ in the top bar.';
+    empty.textContent = '还没有收藏页面，打开任意页面点击右上角「☆」即可置顶收藏。';
     container.appendChild(empty);
   } else {
     const grid = document.createElement('div');
@@ -2875,7 +2872,7 @@ function renderTasksView() {
       if (!item.done) openAll += 1;
       if (state.taskFilter === 'open' && item.done) continue;
       if (state.taskFilter === 'done' && !item.done) continue;
-      entries.push({ kind: 'legacy', checked: item.done, text: item.title || 'Untitled to-do' });
+      entries.push({ kind: 'legacy', checked: item.done, text: item.title || '无标题待办' });
     }
     if (entries.length > 0) {
       groupsWithTasks.push({ item, group: getGroupById(item.groupId), entries });
@@ -2889,13 +2886,13 @@ function renderTasksView() {
   hero.className = 'view-hero';
   hero.innerHTML = `
     <div>
-      <h1>☑ All to-dos</h1>
-      <p class="view-hero-sub">Every <code>- [ ]</code> item from all notes · ${openAll} open of ${totalAll}</p>
+      <h1>☑ 全部待办汇总</h1>
+      <p class="view-hero-sub">自动聚合所有笔记中的 <code>- [ ]</code> 清单任务 · 待完成 ${openAll} / 总计 ${totalAll}</p>
     </div>
     <div class="mode-switch">
-      <button class="mode-btn${state.taskFilter === 'open' ? ' active' : ''}" type="button" data-tf="open">Open</button>
-      <button class="mode-btn${state.taskFilter === 'all' ? ' active' : ''}" type="button" data-tf="all">All</button>
-      <button class="mode-btn${state.taskFilter === 'done' ? ' active' : ''}" type="button" data-tf="done">Done</button>
+      <button class="mode-btn${state.taskFilter === 'open' ? ' active' : ''}" type="button" data-tf="open">待完成</button>
+      <button class="mode-btn${state.taskFilter === 'all' ? ' active' : ''}" type="button" data-tf="all">全部</button>
+      <button class="mode-btn${state.taskFilter === 'done' ? ' active' : ''}" type="button" data-tf="done">已完成</button>
     </div>
   `;
   for (const btn of hero.querySelectorAll('[data-tf]')) {
@@ -2911,8 +2908,8 @@ function renderTasksView() {
     empty.className = 'empty-box';
     empty.textContent =
       state.taskFilter === 'open'
-        ? 'Nothing left to do!'
-        : 'Write "- [ ] task" in any note and it shows up here.';
+        ? '太棒了，当前没有未完成的待办项！'
+        : '在任意笔记正文中使用「- [ ] 任务内容」即可自动汇总到这里。';
     container.appendChild(empty);
   } else {
     for (const block of groupsWithTasks) {
@@ -2924,7 +2921,7 @@ function renderTasksView() {
       const linkBtn = document.createElement('button');
       linkBtn.type = 'button';
       linkBtn.className = 'task-group-link';
-      linkBtn.textContent = `${getPageIcon(block.item)} ${block.item.title || 'Untitled page'}`;
+      linkBtn.textContent = `${getPageIcon(block.item)} ${block.item.title || '无标题页面'}`;
       linkBtn.addEventListener('click', () => navigate({ type: 'page', itemId: block.item.id }));
       head.appendChild(linkBtn);
 
@@ -2979,7 +2976,7 @@ function buildDocHeaderElement(item) {
   const iconBtn = document.createElement('button');
   iconBtn.type = 'button';
   iconBtn.className = 'page-icon-btn';
-  iconBtn.title = 'Change page icon';
+  iconBtn.title = '更换页面图标';
   iconBtn.textContent = getPageIcon(item);
 
   const iconPopover = document.createElement('div');
@@ -3017,7 +3014,7 @@ function buildDocHeaderElement(item) {
   titleInput.id = 'doc-title-input';
   titleInput.className = 'doc-title-input';
   titleInput.type = 'text';
-  titleInput.placeholder = 'Untitled page';
+  titleInput.placeholder = '无标题页面';
   titleInput.value = item.title;
   titleInput.addEventListener('input', (e) => {
     updateItem(item.id, { title: e.target.value }, { skipCanvasRender: true });
@@ -3044,10 +3041,10 @@ function buildDocHeaderElement(item) {
   // Row 1: Project
   const rowProj = document.createElement('div');
   rowProj.className = 'prop-row';
-  rowProj.innerHTML = '<span class="prop-key">Project</span><div class="prop-val"></div>';
+  rowProj.innerHTML = '<span class="prop-key">所属项目</span><div class="prop-val"></div>';
   const select = document.createElement('select');
   select.className = 'prop-select';
-  select.setAttribute('aria-label', 'Project');
+  select.setAttribute('aria-label', '所属项目');
   for (const g of getActiveGroups()) {
     const opt = document.createElement('option');
     opt.value = g.id;
@@ -3067,7 +3064,7 @@ function buildDocHeaderElement(item) {
   // Row 2: Tags
   const rowTags = document.createElement('div');
   rowTags.className = 'prop-row';
-  rowTags.innerHTML = '<span class="prop-key">Tags</span><div class="prop-val" id="doc-tags-wrap"></div>';
+  rowTags.innerHTML = '<span class="prop-key">标签</span><div class="prop-val" id="doc-tags-wrap"></div>';
   const tagsWrap = rowTags.querySelector('#doc-tags-wrap');
 
   const renderTagsInner = () => {
@@ -3076,7 +3073,7 @@ function buildDocHeaderElement(item) {
     for (const tag of liveItem.tags || []) {
       const chip = document.createElement('span');
       chip.className = 'tag-removable';
-      chip.innerHTML = '<span></span><button type="button" class="tag-remove-btn" aria-label="Remove tag">×</button>';
+      chip.innerHTML = '<span></span><button type="button" class="tag-remove-btn" aria-label="移除标签">×</button>';
       chip.querySelector('span').textContent = `#${tag}`;
       chip.querySelector('.tag-remove-btn').addEventListener('click', () => {
         const cur = getItemById(item.id);
@@ -3091,7 +3088,7 @@ function buildDocHeaderElement(item) {
     const addInput = document.createElement('input');
     addInput.type = 'text';
     addInput.className = 'tag-add-input';
-    addInput.placeholder = '+ Add tag';
+    addInput.placeholder = '+ 添加标签';
     addInput.maxLength = 24;
     addInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.isComposing) {
@@ -3117,20 +3114,20 @@ function buildDocHeaderElement(item) {
   const stats = getItemTaskStats(item);
   const rowMeta = document.createElement('div');
   rowMeta.className = 'prop-row';
-  rowMeta.innerHTML = '<span class="prop-key">Status</span><div class="prop-val" id="doc-meta-prop"></div>';
+  rowMeta.innerHTML = '<span class="prop-key">状态信息</span><div class="prop-val" id="doc-meta-prop"></div>';
   const metaVal = rowMeta.querySelector('#doc-meta-prop');
   if (stats.total > 0) {
     const p = document.createElement('span');
     p.className = 'progress-pill';
     p.id = 'doc-progress-pill';
-    p.textContent = `✓ ${stats.done}/${stats.total} done`;
+    p.textContent = `✓ 清单 ${stats.done}/${stats.total}`;
     metaVal.appendChild(p);
   }
   const timeEl = document.createElement('span');
   timeEl.style.color = 'var(--text-muted)';
   timeEl.style.fontSize = '0.8rem';
   const charCount = item.contentLoaded === false ? item.contentLength || 0 : item.content.length;
-  timeEl.textContent = `Updated ${formatRelativeTime(item.updatedAt)} · ${charCount} characters`;
+  timeEl.textContent = `更新于 ${formatRelativeTime(item.updatedAt)} · ${charCount} 字`;
   metaVal.appendChild(timeEl);
   props.appendChild(rowMeta);
 
@@ -3179,9 +3176,9 @@ function loadMermaidLibrary() {
       }
       existing.addEventListener('load', () => {
         if (window.mermaid && typeof window.mermaid.render === 'function') resolve(window.mermaid);
-        else reject(new Error('Mermaid loaded but did not initialise'));
+        else reject(new Error('Mermaid 脚本加载后未初始化'));
       }, { once: true });
-      existing.addEventListener('error', () => reject(new Error('Could not load Mermaid')), { once: true });
+      existing.addEventListener('error', () => reject(new Error('Mermaid 脚本加载失败')), { once: true });
       return;
     }
 
@@ -3194,13 +3191,13 @@ function loadMermaidLibrary() {
         resolve(window.mermaid);
       } else {
         mermaidLoadPromise = null;
-        reject(new Error('Mermaid loaded but exposed no global object'));
+        reject(new Error('Mermaid 脚本加载后未暴露全局对象'));
       }
     }, { once: true });
     script.addEventListener('error', () => {
       mermaidLoadPromise = null;
       script.remove();
-      reject(new Error('Could not load the Mermaid engine. Check the connection or reload'));
+      reject(new Error('无法加载本地 Mermaid 图表引擎，请检查网络或刷新重试'));
     }, { once: true });
     document.head.appendChild(script);
   });
@@ -3281,12 +3278,12 @@ function setMermaidBlockError(wrap, message) {
   wrap.dataset.mermaidState = 'error';
   wrap.classList.add('is-showing-source');
   const toggleBtn = wrap.querySelector('[data-mermaid-toggle]');
-  if (toggleBtn) toggleBtn.textContent = 'Hide source';
+  if (toggleBtn) toggleBtn.textContent = '隐藏源码';
   if (!stage) return;
   stage.textContent = '';
   const errEl = document.createElement('div');
   errEl.className = 'md-mermaid-error';
-  errEl.textContent = `Mermaid could not render: ${message}`;
+  errEl.textContent = `Mermaid 渲染失败：${message}`;
   stage.appendChild(errEl);
 }
 
@@ -3564,7 +3561,7 @@ function openMermaidLightbox(wrap) {
   overlay.id = 'mermaid-lightbox';
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
-  overlay.setAttribute('aria-label', 'Mermaid diagram, full screen');
+  overlay.setAttribute('aria-label', 'Mermaid 图表全屏预览');
 
   const stage = document.createElement('div');
   stage.className = 'mermaid-lightbox-stage';
@@ -3585,13 +3582,13 @@ function openMermaidLightbox(wrap) {
   const toolbar = document.createElement('div');
   toolbar.className = 'mermaid-lightbox-toolbar';
   toolbar.innerHTML =
-    '<button type="button" class="mermaid-lb-btn" data-lb-out title="Zoom out (-)">−</button>' +
-    '<button type="button" class="mermaid-lb-btn mermaid-lb-val" data-lb-reset title="Reset (0)">100%</button>' +
-    '<button type="button" class="mermaid-lb-btn" data-lb-in title="Zoom in (+)">＋</button>' +
+    '<button type="button" class="mermaid-lb-btn" data-lb-out title="缩小 (-)">−</button>' +
+    '<button type="button" class="mermaid-lb-btn mermaid-lb-val" data-lb-reset title="重置 (0)">100%</button>' +
+    '<button type="button" class="mermaid-lb-btn" data-lb-in title="放大 (+)">＋</button>' +
     '<span class="mermaid-lb-sep" aria-hidden="true"></span>' +
-    '<span class="mermaid-lb-hint">Drag to pan · scroll to zoom · double-click to reset</span>' +
+    '<span class="mermaid-lb-hint">拖拽移动 · 滚轮缩放 · 双击复位</span>' +
     '<span class="mermaid-lb-sep" aria-hidden="true"></span>' +
-    '<button type="button" class="mermaid-lb-btn mermaid-lb-close" data-lb-close title="Close (Esc)">Close</button>';
+    '<button type="button" class="mermaid-lb-btn mermaid-lb-close" data-lb-close title="关闭 (Esc)">关闭</button>';
 
   overlay.append(stage, toolbar);
   document.body.appendChild(overlay);
@@ -3649,7 +3646,7 @@ function setMermaidBlockSvg(wrap, svg, theme) {
   if (!stage) return;
   const importedSvg = parseAndSanitizeMermaidSvg(svg);
   if (!importedSvg) {
-    setMermaidBlockError(wrap, 'The generated SVG is malformed');
+    setMermaidBlockError(wrap, '生成的 SVG 结构异常');
     return;
   }
 
@@ -3666,7 +3663,7 @@ function setMermaidBlockSvg(wrap, svg, theme) {
 
   const hint = document.createElement('div');
   hint.className = 'md-mermaid-hint';
-  hint.textContent = 'Drag to pan · ⌘/Ctrl+scroll to zoom · double-click to enlarge';
+  hint.textContent = '拖拽移动 · ⌘/Ctrl+滚轮缩放 · 双击放大';
 
   stage.append(canvas, hint);
 
@@ -3731,7 +3728,7 @@ function hydrateMermaidBlocks(container, { forceRerender = false } = {}) {
     try {
       mermaid = await loadMermaidLibrary();
     } catch (err) {
-      const msg = err && err.message ? err.message : 'Could not load the diagram engine';
+      const msg = err && err.message ? err.message : '加载图表引擎失败';
       for (const job of pending) {
         if (job.wrap.isConnected && job.wrap.dataset.mermaidToken === job.token) {
           setMermaidBlockError(job.wrap, msg);
@@ -3755,7 +3752,7 @@ function hydrateMermaidBlocks(container, { forceRerender = false } = {}) {
       try {
         const result = await mermaid.render(renderId, job.source);
         const svg = typeof result === 'string' ? result : result?.svg || '';
-        if (!svg) throw new Error('No valid SVG was produced');
+        if (!svg) throw new Error('未生成有效 SVG');
         setMermaidCache(job.cacheKey, svg);
         if (job.wrap.isConnected && job.wrap.dataset.mermaidToken === job.token) {
           setMermaidBlockSvg(job.wrap, svg, theme);
@@ -3764,7 +3761,7 @@ function hydrateMermaidBlocks(container, { forceRerender = false } = {}) {
         // Clean up any temporary error DOM element Mermaid may leave behind
         const stray = document.getElementById(`d${renderId}`) || document.getElementById(renderId);
         if (stray && stray.parentNode === document.body) stray.remove();
-        const rawMsg = (err && (err.str || err.message)) || 'Syntax error';
+        const rawMsg = (err && (err.str || err.message)) || '语法错误';
         const shortMsg = String(rawMsg).replace(/\s+/g, ' ').trim().slice(0, 180);
         if (job.wrap.isConnected && job.wrap.dataset.mermaidToken === job.token) {
           setMermaidBlockError(job.wrap, shortMsg);
@@ -3804,20 +3801,20 @@ function buildEditorBlock(item, { livePreviewEl = null } = {}) {
     { sep: true },
     { label: 'B', action: () => wrapSelection(ta, '**', '**') },
     { label: 'I', action: () => wrapSelection(ta, '*', '*') },
-    { label: '`code`', action: () => wrapSelection(ta, '`', '`') },
-    { label: '$math$', action: () => wrapSelection(ta, '$', '$', 'E = mc^2') },
-    { label: '∑ Math block', action: () => insertMathBlock(ta) },
+    { label: '`代码`', action: () => wrapSelection(ta, '`', '`') },
+    { label: '$公式$', action: () => wrapSelection(ta, '$', '$', 'E = mc^2') },
+    { label: '∑ 公式块', action: () => insertMathBlock(ta) },
     { sep: true },
-    { label: '☑ To-do', action: () => insertLinePrefix(ta, '- [ ] ') },
-    { label: '• List', action: () => insertLinePrefix(ta, '- ') },
-    { label: '❝ Quote', action: () => insertLinePrefix(ta, '> ') },
-    { label: '🧭 Plan', action: () => insertBlockText(ta, PLAN_TEMPLATE) },
+    { label: '☑ 清单', action: () => insertLinePrefix(ta, '- [ ] ') },
+    { label: '• 列表', action: () => insertLinePrefix(ta, '- ') },
+    { label: '❝ 引用', action: () => insertLinePrefix(ta, '> ') },
+    { label: '🧭 计划模板', action: () => insertBlockText(ta, PLAN_TEMPLATE) },
   ];
 
   const ta = document.createElement('textarea');
   ta.id = 'doc-textarea';
   ta.className = 'doc-textarea';
-  ta.placeholder = 'Start writing… (Markdown with $ / $$ LaTeX; type / for commands; Enter continues lists)';
+  ta.placeholder = '输入正文内容…（支持 Markdown 与 $ / $$ LaTeX 公式，输入 / 呼出命令菜单，回车自动续写待办清单）';
   ta.value = item.content;
 
   for (const t of tools) {
@@ -3836,7 +3833,7 @@ function buildEditorBlock(item, { livePreviewEl = null } = {}) {
   }
   const hint = document.createElement('span');
   hint.className = 'fmt-hint';
-  hint.textContent = 'Type / for commands · Tab to indent';
+  hint.textContent = '输入 / 呼出命令 · Tab 缩进';
   bar.appendChild(hint);
 
   const syncFromTextarea = () => {
@@ -3849,7 +3846,7 @@ function buildEditorBlock(item, { livePreviewEl = null } = {}) {
     const liveItem = getItemById(item.id);
     const st = liveItem ? getItemTaskStats(liveItem) : { total: 0, done: 0 };
     if (pill && st.total > 0) {
-      pill.textContent = `✓ ${st.done}/${st.total} done`;
+      pill.textContent = `✓ 清单 ${st.done}/${st.total}`;
     }
     if (!livePreviewEl) autoSizeTextarea(ta);
   };
@@ -4012,7 +4009,7 @@ function insertLinePrefix(ta, prefix) {
   ta.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-function wrapSelection(ta, before, after, placeholder = 'text') {
+function wrapSelection(ta, before, after, placeholder = '文本') {
   const start = ta.selectionStart;
   const end = ta.selectionEnd;
   const selected = ta.value.slice(start, end) || placeholder;
@@ -4125,7 +4122,7 @@ function renderPageView(itemId) {
     if (loadErr) {
       const msg = document.createElement('p');
       msg.className = 'body-loading-err';
-      msg.textContent = `Could not load the text: ${loadErr}`;
+      msg.textContent = `正文加载失败：${loadErr}`;
       const actions = document.createElement('div');
       actions.className = 'body-loading-actions';
       actions.style.display = 'flex';
@@ -4135,7 +4132,7 @@ function renderPageView(itemId) {
       const retryBtn = document.createElement('button');
       retryBtn.type = 'button';
       retryBtn.className = 'secondary-btn';
-      retryBtn.textContent = 'Reload text';
+      retryBtn.textContent = '重新加载正文';
       retryBtn.addEventListener('click', () => {
         ensureItemBodyLoaded(item.id, { forceRefetch: true });
         renderPageView(item.id);
@@ -4145,7 +4142,7 @@ function renderPageView(itemId) {
         const recoverBtn = document.createElement('button');
         recoverBtn.type = 'button';
         recoverBtn.className = 'primary-btn';
-        recoverBtn.textContent = 'Open cloud text as a copy';
+        recoverBtn.textContent = '以冲突副本打开云端正文';
         recoverBtn.addEventListener('click', () => {
           openMismatchAsConflictCopy(item.id);
         });
@@ -4154,11 +4151,11 @@ function renderPageView(itemId) {
       loadingBox.append(msg, actions);
     } else if (!isWebDAVReady()) {
       const msg = document.createElement('p');
-      msg.textContent = 'This page’s text is not cached on this device. Connect or unlock WebDAV to load it.';
+      msg.textContent = '该页面正文尚未缓存到本地，请先连接或解锁 WebDAV 网盘以加载。';
       loadingBox.appendChild(msg);
     } else {
       const msg = document.createElement('p');
-      msg.textContent = 'Loading the text from the cloud…';
+      msg.textContent = '正在从云端加载独立正文文件…';
       loadingBox.appendChild(msg);
       ensureItemBodyLoaded(item.id);
     }
@@ -4305,7 +4302,7 @@ function renderSwitcherResults() {
 
   els.switcherResults.innerHTML = '';
   if (matches.length === 0) {
-    els.switcherResults.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:0.85rem;">No matches</div>';
+    els.switcherResults.innerHTML = '<div style="padding:20px;text-align:center;color:var(--text-muted);font-size:0.85rem;">没有匹配结果</div>';
     return;
   }
 
@@ -4316,7 +4313,7 @@ function renderSwitcherResults() {
     if (m.kind === 'page') {
       btn.innerHTML = '<span class="switcher-item-icon"></span><div class="switcher-item-main"><div class="switcher-item-title"></div><div class="switcher-item-sub"></div></div>';
       btn.querySelector('.switcher-item-icon').textContent = getPageIcon(m.item);
-      btn.querySelector('.switcher-item-title').textContent = m.item.title.trim() || 'Untitled page';
+      btn.querySelector('.switcher-item-title').textContent = m.item.title.trim() || '无标题页面';
       btn.querySelector('.switcher-item-sub').textContent = `${m.group?.name || ''}${
         m.item.tags?.length ? ` · ${m.item.tags.map((t) => `#${t}`).join(' ')}` : ''
       }`;
@@ -4327,8 +4324,8 @@ function renderSwitcherResults() {
     } else {
       const g = getGroupById(m.groupId);
       btn.innerHTML = '<span>＋</span><div class="switcher-item-main"><div class="switcher-item-title"></div><div class="switcher-item-sub"></div></div>';
-      btn.querySelector('.switcher-item-title').textContent = `New page "${m.title}"`;
-      btn.querySelector('.switcher-item-sub').textContent = `Create it in "${g?.name || 'default project'}"`;
+      btn.querySelector('.switcher-item-title').textContent = `新建页面「${m.title}」`;
+      btn.querySelector('.switcher-item-sub').textContent = `在「${g?.name || '默认项目'}」中创建新页面`;
       btn.addEventListener('click', () => {
         closeSwitcher();
         createPage(m.groupId, { title: m.title });
@@ -4357,7 +4354,7 @@ function renderProjectPalette() {
 function openProjectModal(group = null) {
   state.editingProjectId = group ? group.id : null;
   state.selectedProjectColor = group ? group.color : GROUP_COLORS[getActiveGroups().length % GROUP_COLORS.length];
-  els.projectModalTitle.textContent = group ? 'Edit project' : 'New project';
+  els.projectModalTitle.textContent = group ? '编辑项目' : '新建项目';
   els.projectNameInput.value = group ? group.name : '';
   renderProjectPalette();
   els.projectModal.hidden = false;
@@ -4370,12 +4367,12 @@ function closeProjectModal() {
 
 // ---------- Confirm Destructive Action Modal ----------
 function openConfirmModal({
-  title = 'Confirm',
+  title = '确认操作',
   targetText = '',
   description = '',
   noticeText = '',
   noticeKind = 'warn',
-  confirmLabel = 'Delete',
+  confirmLabel = '确认删除',
   onConfirm = null,
 }) {
   state.pendingConfirmAction = typeof onConfirm === 'function' ? onConfirm : null;
@@ -4426,7 +4423,7 @@ function applyPresetUI(preset) {
   const isLocal = preset === 'local';
   els.webdavFields.hidden = isLocal;
   els.localModeInfo.hidden = !isLocal;
-  els.connectSubmitBtn.textContent = isLocal ? 'Switch to local only' : 'Verify and sync';
+  els.connectSubmitBtn.textContent = isLocal ? '切换为仅本地模式' : '验证并登录同步';
 
   if (preset === 'jianguoyun' && (!els.cfgBaseUrl.value || !isJianguoyunUrl(els.cfgBaseUrl.value))) {
     els.cfgBaseUrl.value = JIANGUOYUN_BASE_URL;
@@ -4473,7 +4470,7 @@ function openConfigModal() {
   els.cfgUsername.value = state.config.username || '';
   els.cfgPassword.value = state.config.password || '';
   els.cfgPassword.type = 'password';
-  els.togglePwBtn.textContent = 'Show';
+  els.togglePwBtn.textContent = '显示';
   els.cfgProxyUrl.value = effectiveProxyUrl;
   els.cfgVaultPassphrase.value = '';
 
@@ -4487,7 +4484,7 @@ function openConfigModal() {
   if (prefill && prefill.untrustedHosts.length > 0) {
     els.prefillWarning.hidden = false;
     els.cfgTrustPrefill.checked = false;
-    els.prefillWarningText.textContent = `Warning: the page address tries to prefill the connection with "${prefill.untrustedHosts.join(' / ')}". Your account and app password would be sent through this host. Tick the box only if it is a server you trust.`;
+    els.prefillWarningText.textContent = `注意：当前网址参数试图将连接目标预填为「${prefill.untrustedHosts.join(' / ')}」。你的网盘账号与应用密码将经由此域名发送，请核对确为你本人信任的服务器再勾选确认。`;
   } else {
     els.prefillWarning.hidden = true;
     els.cfgTrustPrefill.checked = true;
@@ -4523,13 +4520,13 @@ async function handleConfigSubmit(e) {
     state.syncMessage = '';
     renderSyncStatus();
     closeConfigModal();
-    showToast('Switched to local only');
+    showToast('已切换为仅本地模式');
     return;
   }
 
   // Enforce explicit trust confirmation if untrusted query prefill was shown
   if (!els.prefillWarning.hidden && !els.cfgTrustPrefill.checked) {
-    setConfigFeedback('Check the prefilled host and tick the box, or clear the proxy URL.', 'error');
+    setConfigFeedback('请先核对链接预填的域名并勾选确认，或手动清空代理地址。', 'error');
     return;
   }
 
@@ -4539,11 +4536,11 @@ async function handleConfigSubmit(e) {
 
   // Validate URLs to prevent non-HTTPS remote leaks (allow localhost/127.0.0.1 HTTP for local testing)
   if (!extractSafeHost(baseUrl)) {
-    setConfigFeedback('The WebDAV URL must use https:// (http:// is allowed only for 127.0.0.1/localhost).', 'error');
+    setConfigFeedback('WebDAV 地址必须使用 https://（仅本机 127.0.0.1/localhost 允许 http://）。', 'error');
     return;
   }
   if (proxyUrl && !extractSafeHost(proxyUrl)) {
-    setConfigFeedback('The proxy URL must use https:// (http:// is allowed only for 127.0.0.1/localhost).', 'error');
+    setConfigFeedback('代理地址必须使用 https://（仅本机 127.0.0.1/localhost 允许 http://）。', 'error');
     return;
   }
 
@@ -4559,26 +4556,26 @@ async function handleConfigSubmit(e) {
   };
 
   if (!candidate.baseUrl || !candidate.username || !candidate.password) {
-    setConfigFeedback('Fill in the server URL, account and app password.', 'error');
+    setConfigFeedback('请填写服务器地址、账号与应用密码。', 'error');
     return;
   }
 
   if (storageMode === 'encrypted') {
     const pass = els.cfgVaultPassphrase.value;
     if (!pass || pass.length < MIN_PASSPHRASE_LENGTH) {
-      setConfigFeedback(`Encrypted mode needs a local passphrase of at least ${MIN_PASSPHRASE_LENGTH} characters.`, 'error');
+      setConfigFeedback(`加密保存模式请设置至少 ${MIN_PASSPHRASE_LENGTH} 位的本地解锁口令。`, 'error');
       return;
     }
     try {
       candidate.encryptedVault = await encryptSecret(candidate.password, pass);
     } catch (encErr) {
-      setConfigFeedback(encErr?.message || 'Local encryption failed.', 'error');
+      setConfigFeedback(encErr?.message || '本地加密失败。', 'error');
       return;
     }
   }
 
   els.connectSubmitBtn.disabled = true;
-  setConfigFeedback('Checking the account and the folder…', 'info');
+  setConfigFeedback('正在验证账号并检查云端目录…', 'info');
 
   try {
     const client = new WebDAVClient(candidate);
@@ -4589,17 +4586,17 @@ async function handleConfigSubmit(e) {
 
     saveConfig(candidate);
     saveSyncMeta({ etag: null, lastModified: null, lastSyncedAt: 0 });
-    setConfigFeedback(created ? `Connected and created the folder ${candidate.folder}. Syncing…` : 'Verified. Merging and syncing…', 'success');
+    setConfigFeedback(created ? `连接成功，已创建目录 ${candidate.folder}，正在同步…` : '验证通过，正在合并同步…', 'success');
 
     const ok = await syncWithCloud({ silent: true, forcePull: true });
     if (ok) {
       closeConfigModal();
-      showToast(created ? `Signed in and created "${candidate.folder}"` : 'Signed in to WebDAV and synced');
+      showToast(created ? `已登录并创建目录「${candidate.folder}」` : '已登录 WebDAV 并同步完成');
     } else {
-      setConfigFeedback(state.syncMessage || 'Sync failed', 'error');
+      setConfigFeedback(state.syncMessage || '同步失败', 'error');
     }
   } catch (err) {
-    setConfigFeedback(err?.message || 'Connection failed', 'error');
+    setConfigFeedback(err?.message || '连接失败', 'error');
     if (err?.code === 'CORS_BLOCKED') els.proxyGuide.open = true;
   } finally {
     els.connectSubmitBtn.disabled = false;
@@ -4645,7 +4642,7 @@ function createProjectRecord(name, preferredColor = null) {
   const color = preferredColor || GROUP_COLORS[active.length % GROUP_COLORS.length];
   const group = {
     id: generateId('grp'),
-    name: String(name || '').trim() || 'New project',
+    name: String(name || '').trim() || '新建项目',
     color,
     order: maxOrder + 1,
     createdAt: now,
@@ -4704,7 +4701,7 @@ function getFilteredExportGroups() {
     const groupHit = entry.group.name.toLowerCase().includes(q);
     const matchedItems = groupHit
       ? entry.items
-      : entry.items.filter((it) => (it.title || 'Untitled page').toLowerCase().includes(q));
+      : entry.items.filter((it) => (it.title || '未命名页面').toLowerCase().includes(q));
     if (matchedItems.length > 0) {
       out.push({ group: entry.group, items: matchedItems });
     }
@@ -4767,7 +4764,7 @@ function renderExportMdProjectPills() {
   };
 
   els.exportMdProjectPills.appendChild(
-    makePill({ id: 'all', label: 'All projects', total: totalNotes, selected: totalSelected })
+    makePill({ id: 'all', label: '全部项目', total: totalNotes, selected: totalSelected })
   );
 
   for (const { group, items } of allGrouped) {
@@ -4793,11 +4790,11 @@ function updateExportMdSummaryUI({ preserveError = false } = {}) {
   const selectedCount = state.exportMdSelection.size;
   const totalCount = activeItems.length;
 
-  els.exportMdCount.textContent = `${selectedCount} of ${totalCount} selected`;
+  els.exportMdCount.textContent = `已选 ${selectedCount} / ${totalCount} 篇`;
   els.exportMdSubmitBtn.disabled = selectedCount === 0 || state.exportInFlight;
 
   const isFiltered = state.exportMdFilterGroup !== 'all' || Boolean(String(state.exportMdSearch || '').trim());
-  els.exportMdSelectVisible.textContent = isFiltered ? 'Select all matches' : 'Select all';
+  els.exportMdSelectVisible.textContent = isFiltered ? '全选当前筛选' : '全选全部';
   els.exportMdSelectNone.disabled = selectedCount === 0;
 
   const isSingle = selectedCount === 1;
@@ -4806,12 +4803,12 @@ function updateExportMdSummaryUI({ preserveError = false } = {}) {
   els.exportMdModeCards.hidden = isSingle;
 
   if (selectedCount === 0) {
-    els.exportMdSubmitBtn.textContent = 'Select notes';
+    els.exportMdSubmitBtn.textContent = '请选择笔记';
   } else if (isSingle) {
-    els.exportMdSubmitBtn.textContent = 'Export .md file';
+    els.exportMdSubmitBtn.textContent = '导出 .md 文件';
   } else {
     const mode = getSelectedRadioValue('export-md-mode', 'zip');
-    els.exportMdSubmitBtn.textContent = mode === 'zip' ? `Export ZIP (${selectedCount})` : `Export combined MD (${selectedCount})`;
+    els.exportMdSubmitBtn.textContent = mode === 'zip' ? `打包导出 ZIP (${selectedCount} 篇)` : `合并导出 MD (${selectedCount} 篇)`;
   }
 
   // Sync group header checkboxes (checked + indeterminate) and selected row highlights
@@ -4830,7 +4827,7 @@ function updateExportMdSummaryUI({ preserveError = false } = {}) {
     groupCb.checked = checkedNum === noteCbs.length;
     groupCb.indeterminate = checkedNum > 0 && checkedNum < noteCbs.length;
     if (groupBadge) {
-      groupBadge.textContent = checkedNum > 0 ? `${checkedNum}/${noteCbs.length} selected` : `${noteCbs.length}`;
+      groupBadge.textContent = checkedNum > 0 ? `已选 ${checkedNum}/${noteCbs.length}` : `${noteCbs.length} 篇`;
     }
   }
 
@@ -4846,8 +4843,8 @@ function updateExportMdSummaryUI({ preserveError = false } = {}) {
     els.exportMdNotice.hidden = false;
     els.exportMdNotice.className = isWebDAVReady() ? 'alert-box info' : 'alert-box warn';
     els.exportMdNotice.textContent = isWebDAVReady()
-      ? `${uncachedSelected} selected notes are only in the cloud; they will be downloaded before export.`
-      : `${uncachedSelected} selected notes are not cached on this device. Go online and connect WebDAV before exporting.`;
+      ? `所选笔记中有 ${uncachedSelected} 篇正文位于云端，导出前将自动拉取完整内容。`
+      : `所选笔记中有 ${uncachedSelected} 篇正文尚未缓存到本地，请先联网并连接云端后再导出。`;
   } else {
     els.exportMdNotice.hidden = true;
   }
@@ -4870,7 +4867,7 @@ function renderExportMdTree({ preserveError = false } = {}) {
   if (filteredGroups.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'export-tree-empty';
-    empty.textContent = hasSearch ? 'No matching notes. Try another search.' : 'There are no notes to export.';
+    empty.textContent = hasSearch ? '未找到匹配的笔记，请尝试其他关键词。' : '当前没有可导出的活跃笔记。';
     els.exportMdTree.appendChild(empty);
     updateExportMdSummaryUI({ preserveError });
     return;
@@ -4887,7 +4884,7 @@ function renderExportMdTree({ preserveError = false } = {}) {
     const groupCb = document.createElement('input');
     groupCb.type = 'checkbox';
     groupCb.className = 'export-group-cb';
-    groupCb.setAttribute('aria-label', `Select all in ${group.name}`);
+    groupCb.setAttribute('aria-label', `全选项目 ${group.name}`);
     groupCb.addEventListener('change', () => {
       for (const it of items) {
         if (groupCb.checked) state.exportMdSelection.add(it.id);
@@ -4915,7 +4912,7 @@ function renderExportMdTree({ preserveError = false } = {}) {
 
     const badge = document.createElement('span');
     badge.className = 'export-group-badge';
-    badge.textContent = `${items.length}`;
+    badge.textContent = `${items.length} 篇`;
 
     toggleBtn.append(caret, dot, gName, badge);
     toggleBtn.addEventListener('click', () => {
@@ -4959,19 +4956,19 @@ function renderExportMdTree({ preserveError = false } = {}) {
 
       const title = document.createElement('span');
       title.className = 'export-note-title';
-      title.textContent = it.title || 'Untitled page';
+      title.textContent = it.title || '未命名页面';
 
       const meta = document.createElement('span');
       meta.className = 'export-note-meta';
       if (it.contentLoaded === false) {
         const tag = document.createElement('span');
         tag.className = 'export-cloud-tag';
-        tag.textContent = 'cloud';
+        tag.textContent = '云端';
         meta.appendChild(tag);
       }
       const len = it.contentLoaded === false ? (it.contentLength || 0) : (it.content || '').length;
       const lenSpan = document.createElement('span');
-      lenSpan.textContent = `${len} chars`;
+      lenSpan.textContent = `${len} 字`;
       meta.appendChild(lenSpan);
 
       row.append(cb, icon, title, meta);
@@ -5036,16 +5033,16 @@ async function runExportMd() {
       (it) => state.exportMdSelection.has(it.id) && it.contentLoaded === false
     ).length;
     if (missingCount > 0) {
-      els.exportMdSubmitBtn.textContent = `Downloading text (${missingCount})…`;
+      els.exportMdSubmitBtn.textContent = `正在拉取正文 (${missingCount})…`;
       const loadRes = await ensureBodiesLoadedForIds(selectedIds);
       if (!loadRes.ok) {
         hadError = true;
         els.exportMdNotice.hidden = false;
         els.exportMdNotice.className = 'alert-box error';
         els.exportMdNotice.textContent = loadRes.offline
-          ? `${loadRes.missingCount} selected notes are not cached on this device. Go online and connect WebDAV before exporting.`
-          : `${loadRes.missingCount} notes could not be downloaded, so the incomplete export was cancelled. Try again online.`;
-        showToast(`${loadRes.missingCount} notes could not be downloaded, so the incomplete export was cancelled. Try again online`, { duration: 6000 });
+          ? `有 ${loadRes.missingCount} 篇所选笔记尚未缓存到本地，请先联网并连接云端后再导出。`
+          : `有 ${loadRes.missingCount} 篇正文未能拉取，Markdown 导出不完整已取消，请联网后重试。`;
+        showToast(`有 ${loadRes.missingCount} 篇正文未能拉取，Markdown 导出不完整已取消，请联网后重试`, { duration: 6000 });
         renderExportMdTree({ preserveError: true });
         return;
       }
@@ -5057,10 +5054,10 @@ async function runExportMd() {
 
     if (selectedItems.length === 1) {
       const only = selectedItems[0];
-      const fname = `${sanitizePathSegment(only.title || 'Untitled page', 'note')}.md`;
+      const fname = `${sanitizePathSegment(only.title || '未命名页面', 'note')}.md`;
       triggerDownload(fname, only.content ?? '', 'text/markdown;charset=utf-8');
       els.exportMdModal.hidden = true;
-      showToast(`Exported ${fname}`);
+      showToast(`已导出 ${fname}`);
       return;
     }
 
@@ -5077,19 +5074,19 @@ async function runExportMd() {
         'text/markdown;charset=utf-8'
       );
       els.exportMdModal.hidden = true;
-      showToast(`Exported ${selectedItems.length} notes as one Markdown file`);
+      showToast(`已合并导出 ${selectedItems.length} 篇 Markdown`);
       return;
     }
 
-    els.exportMdSubmitBtn.textContent = 'Building ZIP…';
+    els.exportMdSubmitBtn.textContent = '正在打包 ZIP…';
     const groupsById = new Map(getActiveGroups().map((g) => [g.id, g]));
-    const fallbackGroup = getActiveGroups()[0] || { name: 'Quick notes' };
+    const fallbackGroup = getActiveGroups()[0] || { name: '快速记录' };
     const usedPaths = new Set();
     const entries = [];
     for (const it of selectedItems) {
       const g = groupsById.get(it.groupId) || fallbackGroup;
-      const folder = sanitizePathSegment(g.name, 'Unsorted');
-      const filePath = allocateUniqueZipPath(usedPaths, folder, it.title || 'Untitled page', '.md');
+      const folder = sanitizePathSegment(g.name, '未分类');
+      const filePath = allocateUniqueZipPath(usedPaths, folder, it.title || '未命名页面', '.md');
       entries.push({
         path: filePath,
         content: it.content ?? '',
@@ -5099,12 +5096,12 @@ async function runExportMd() {
     const zipBlob = await createZipBlob(entries);
     triggerDownload(`webdav-notes-md-${stamp}.zip`, zipBlob, 'application/zip');
     els.exportMdModal.hidden = true;
-    showToast(`Exported ${selectedItems.length} Markdown notes (.zip)`);
+    showToast(`已打包导出 ${selectedItems.length} 篇 Markdown (.zip)`);
   } catch (err) {
     hadError = true;
     els.exportMdNotice.hidden = false;
     els.exportMdNotice.className = 'alert-box error';
-    els.exportMdNotice.textContent = err?.message || 'Export failed. Try again later';
+    els.exportMdNotice.textContent = err?.message || '导出失败，请稍后重试';
   } finally {
     state.exportInFlight = false;
     updateExportMdSummaryUI({ preserveError: hadError });
@@ -5127,8 +5124,8 @@ function refreshBackupModalStats({ preserveError = false } = {}) {
     els.backupCacheNotice.hidden = false;
     els.backupCacheNotice.className = isWebDAVReady() ? 'alert-box info' : 'alert-box warn';
     els.backupCacheNotice.textContent = isWebDAVReady()
-      ? `${missingCount} notes are only in the cloud; "Start backup" downloads them before packing.`
-      : `${missingCount} notes are not cached on this device, so a complete backup is impossible offline. Go online and connect WebDAV.`;
+      ? `尚有 ${missingCount} 篇正文位于云端，点击「开始备份」后会自动拉取完整正文再打包。`
+      : `尚有 ${missingCount} 篇正文尚未缓存到本地，离线状态下无法生成完整备份，请先联网并连接云端。`;
   } else {
     els.backupCacheNotice.hidden = true;
   }
@@ -5151,7 +5148,7 @@ async function buildFullBackupZipBlob(stamp) {
   const rootDir = `webdav-notes-backup-${stamp}`;
   const activeGroups = getActiveGroups();
   const groupsById = new Map(activeGroups.map((g) => [g.id, g]));
-  const fallbackGroup = activeGroups[0] || { id: DEFAULT_GROUP_ID, name: 'Quick notes' };
+  const fallbackGroup = activeGroups[0] || { id: DEFAULT_GROUP_ID, name: '快速记录' };
 
   const usedPaths = new Set();
   const entries = [];
@@ -5171,8 +5168,8 @@ async function buildFullBackupZipBlob(stamp) {
       continue;
     }
     const g = groupsById.get(it.groupId) || fallbackGroup;
-    const folder = sanitizePathSegment(g.name, 'Unsorted');
-    const relPath = allocateUniqueZipPath(usedPaths, `projects/${folder}`, it.title || 'Untitled page', '.md');
+    const folder = sanitizePathSegment(g.name, '未分类');
+    const relPath = allocateUniqueZipPath(usedPaths, `projects/${folder}`, it.title || '未命名页面', '.md');
     const content = it.content ?? '';
     entries.push({
       path: `${rootDir}/${relPath}`,
@@ -5208,16 +5205,16 @@ async function buildFullBackupZipBlob(stamp) {
   };
 
   const readme = [
-    'WebDAV Notes full backup',
+    'WebDAV Notes 完整备份包',
     '========================',
-    `Exported: ${manifest.exportedAt}`,
-    `Contents: ${count(activeGroups.length, 'project')}, ${count(activeCount, 'active Markdown note')}`,
+    `导出时间：${manifest.exportedAt}`,
+    `包含内容：${activeGroups.length} 个项目，${activeCount} 篇活跃 Markdown 笔记`,
     '',
-    'Layout:',
-    '- projects/<project>/*.md  one UTF-8 Markdown file per note, readable as is or in tools such as Obsidian',
-    '- manifest.json           project colours and order, tags, stars and timestamps (for a lossless restore into WebDAV Notes)',
+    '目录说明：',
+    '- projects/<项目名>/*.md  每篇笔记的独立 UTF-8 Markdown 文件，可直接阅读或导入 Obsidian 等工具',
+    '- manifest.json           项目颜色/顺序、笔记标签、星标与时间戳索引（用于一键无损恢复回 WebDAV Notes）',
     '',
-    'To restore: open WebDAV Notes, click Import at the bottom left and choose this .zip.',
+    '恢复方式：打开 WebDAV Notes 左下角「导入」，直接选择本 .zip 压缩包即可。',
     '',
   ].join('\n');
 
@@ -5235,18 +5232,18 @@ async function runFullBackup() {
   els.backupSubmitBtn.disabled = true;
   els.backupError.hidden = true;
   const format = getSelectedRadioValue('backup-format', 'zip');
-  const kindLabel = format === 'zip' ? 'ZIP backup' : 'JSON backup';
+  const kindLabel = format === 'zip' ? 'ZIP 完整备份' : 'JSON 备份';
 
   try {
     const activeIds = getActiveItems().map((it) => it.id);
     const missingCount = getActiveItems().filter((it) => it.contentLoaded === false).length;
     if (missingCount > 0) {
-      els.backupSubmitBtn.textContent = `Downloading text (${missingCount})…`;
+      els.backupSubmitBtn.textContent = `正在拉取正文 (${missingCount})…`;
       const loadRes = await ensureBodiesLoadedForIds(activeIds);
       if (!loadRes.ok) {
         const errMsg = loadRes.offline
-          ? `${loadRes.missingCount} notes are not cached on this device, so the ${kindLabel} would be incomplete. Go online, connect WebDAV and try again`
-          : `${loadRes.missingCount} notes could not be downloaded, so the incomplete ${kindLabel} was cancelled. Try again online`;
+          ? `有 ${loadRes.missingCount} 篇笔记正文尚未缓存到本地，无法生成完整${kindLabel}，请先联网并连接云端后重试`
+          : `有 ${loadRes.missingCount} 篇正文未能拉取，${kindLabel}不完整已取消，请联网后重试`;
         els.backupError.textContent = errMsg;
         els.backupError.hidden = false;
         showToast(errMsg, { duration: 6000 });
@@ -5257,11 +5254,11 @@ async function runFullBackup() {
 
     const stamp = new Date().toISOString().slice(0, 10);
     if (format === 'zip') {
-      els.backupSubmitBtn.textContent = 'Building ZIP…';
+      els.backupSubmitBtn.textContent = '正在打包 ZIP…';
       const zipBlob = await buildFullBackupZipBlob(stamp);
       triggerDownload(`webdav-notes-backup-${stamp}.zip`, zipBlob, 'application/zip');
       els.backupModal.hidden = true;
-      showToast(`Exported a ZIP backup (${count(activeIds.length, 'note')})`);
+      showToast(`已导出完整 ZIP 备份（${activeIds.length} 篇笔记）`);
     } else {
       triggerDownload(
         `webdav-notes-backup-${stamp}.json`,
@@ -5269,15 +5266,15 @@ async function runFullBackup() {
         'application/json;charset=utf-8'
       );
       els.backupModal.hidden = true;
-      showToast(`Exported a JSON backup (${count(activeIds.length, 'note')})`);
+      showToast(`已导出 JSON 备份（${activeIds.length} 篇笔记）`);
     }
   } catch (err) {
-    els.backupError.textContent = err?.message || 'Backup failed. Try again later';
+    els.backupError.textContent = err?.message || '备份失败，请稍后重试';
     els.backupError.hidden = false;
   } finally {
     state.exportInFlight = false;
     els.backupSubmitBtn.disabled = false;
-    els.backupSubmitBtn.textContent = 'Start backup';
+    els.backupSubmitBtn.textContent = '开始备份';
   }
 }
 
@@ -5305,7 +5302,7 @@ function resetImportModalState() {
   els.importDestBox.hidden = true;
   els.importError.hidden = true;
   els.importSubmitBtn.disabled = true;
-  els.importSubmitBtn.textContent = 'Import';
+  els.importSubmitBtn.textContent = '确认导入';
   els.importNewProjectInput.value = '';
   const existingRadio = document.querySelector('input[name="import-dest-type"][value="existing"]');
   if (existingRadio) existingRadio.checked = true;
@@ -5395,58 +5392,58 @@ function renderImportDraftUI() {
   const previewRows = [];
   if (draft.kind === 'md-files') {
     els.importKindBadge.textContent = 'Markdown';
-    els.importSummaryText.textContent = `${draft.files.length} Markdown files selected`;
+    els.importSummaryText.textContent = `已选择 ${draft.files.length} 个 Markdown 文件`;
     for (const f of draft.files.slice(0, 6)) {
-      previewRows.push({ name: f.title, meta: `${f.chars} chars` });
+      previewRows.push({ name: f.title, meta: `${f.chars} 字` });
     }
     if (draft.files.length > 6) {
-      previewRows.push({ name: `… and ${draft.files.length - 6} more`, meta: '' });
+      previewRows.push({ name: `… 以及其余 ${draft.files.length - 6} 个文件`, meta: '' });
     }
     renderImportStrategyCards([]);
   } else if (draft.kind === 'zip-backup' || draft.kind === 'json-backup') {
-    els.importKindBadge.textContent = draft.kind === 'zip-backup' ? 'ZIP backup' : 'JSON backup';
-    els.importSummaryText.textContent = `${draft.fileName} · ${count(draft.groupCount, 'project')} · ${count(draft.noteCount, 'note')}`;
+    els.importKindBadge.textContent = draft.kind === 'zip-backup' ? 'ZIP 备份' : 'JSON 备份';
+    els.importSummaryText.textContent = `${draft.fileName} · ${draft.groupCount} 个项目 · ${draft.noteCount} 篇笔记`;
     for (const row of draft.previewRows.slice(0, 6)) {
       previewRows.push(row);
     }
     if (draft.noteCount > 6) {
-      previewRows.push({ name: `… ${draft.noteCount} active notes in total`, meta: '' });
+      previewRows.push({ name: `… 共 ${draft.noteCount} 篇活跃笔记`, meta: '' });
     }
     renderImportStrategyCards([
       {
         value: 'merge',
-        title: 'Restore into the original projects (recommended)',
-        desc: 'Keeps projects, colours, tags and stars, and merges with your current notes without touching unrelated ones.',
+        title: '按原项目结构合并还原（推荐）',
+        desc: '保留原有项目分类、颜色、标签与置顶，与当前数据智能合并，不覆盖无关笔记。',
       },
       {
         value: 'target',
-        title: 'Import everything as new notes into one project',
-        desc: 'Ignores the original projects and copies every note into the project you choose.',
+        title: '全部作为新笔记导入到指定项目',
+        desc: '忽略原项目归属，把包内所有活跃笔记复制到你选择的项目中。',
       },
     ]);
   } else if (draft.kind === 'zip-plain') {
-    els.importKindBadge.textContent = 'ZIP of notes';
-    els.importSummaryText.textContent = `${draft.fileName} · ${draft.files.length} Markdown files found`;
+    els.importKindBadge.textContent = 'ZIP 笔记包';
+    els.importSummaryText.textContent = `${draft.fileName} · 发现 ${draft.files.length} 个 Markdown 文件`;
     for (const f of draft.files.slice(0, 6)) {
       previewRows.push({
         name: f.folder ? `${f.folder} / ${f.title}` : f.title,
-        meta: `${f.chars} chars`,
+        meta: `${f.chars} 字`,
       });
     }
     if (draft.files.length > 6) {
-      previewRows.push({ name: `… ${draft.files.length} Markdown files in total`, meta: '' });
+      previewRows.push({ name: `… 共 ${draft.files.length} 个 Markdown 文件`, meta: '' });
     }
     if (draft.hasSubfolders) {
       renderImportStrategyCards([
         {
           value: 'folders',
-          title: 'One project per folder in the archive (recommended)',
-          desc: 'Each folder goes into the project of the same name, which is created if needed.',
+          title: '按压缩包内子文件夹自动匹配/创建项目（推荐）',
+          desc: '每个子目录对应一个同名项目，不存在的项目将自动新建。',
         },
         {
           value: 'target',
-          title: 'Everything into one project',
-          desc: 'Puts every Markdown file from the archive into the project you choose.',
+          title: '全部导入到同一个指定项目',
+          desc: '将压缩包内的全部 Markdown 文件统一放入指定项目。',
         },
       ]);
     } else {
@@ -5472,7 +5469,7 @@ function renderImportDraftUI() {
 function stripMdExt(filename) {
   return String(filename || '')
     .replace(/\.(markdown|md|txt)$/i, '')
-    .trim() || 'Untitled import';
+    .trim() || '未命名导入';
 }
 
 function stripCommonTopFolder(paths) {
@@ -5493,7 +5490,7 @@ async function parseZipImportFile(file) {
   const buf = await file.arrayBuffer();
   const entries = await parseZipArrayBuffer(buf);
   if (entries.size === 0) {
-    throw new Error('The ZIP archive is empty');
+    throw new Error('ZIP 压缩包为空，未找到可导入的文件');
   }
 
   // Detect WebDAV Notes manifest.json (at root or inside single wrapper directory)
@@ -5544,8 +5541,8 @@ async function parseZipImportFile(file) {
         groupCount: activeGroups.length,
         noteCount: activeItems.length,
         previewRows: activeItems.map((it) => ({
-          name: `${groupMap.get(it.groupId) || 'Quick notes'} / ${it.title || 'Untitled page'}`,
-          meta: `${(it.content || '').length} chars`,
+          name: `${groupMap.get(it.groupId) || '快速记录'} / ${it.title || '未命名页面'}`,
+          meta: `${(it.content || '').length} 字`,
         })),
       };
     }
@@ -5554,7 +5551,7 @@ async function parseZipImportFile(file) {
   // Otherwise treat as a plain Markdown ZIP archive (e.g. Obsidian vault or exported folder)
   const mdPaths = Array.from(entries.keys()).filter((p) => /\.(md|markdown|txt)$/i.test(p) && !/(^|\/)readme\.txt$/i.test(p));
   if (mdPaths.length === 0) {
-    throw new Error('This ZIP contains no .md / .markdown files and no manifest.json backup index');
+    throw new Error('该 ZIP 中未找到任何 .md / .markdown 文件或 manifest.json 备份索引');
   }
   const commonPrefix = stripCommonTopFolder(mdPaths);
   const files = mdPaths.map((p) => {
@@ -5590,7 +5587,7 @@ async function handleImportFileList(fileList) {
     const hasArchiveOrJson = lowerNames.some((n) => n.endsWith('.zip') || n.endsWith('.json'));
 
     if (files.length > 1 && hasArchiveOrJson) {
-      throw new Error('Import one .zip / .json backup or several .md files at a time, not both');
+      throw new Error('一次只能导入单个 .zip / .json 备份包，或多个 .md 文件，请分开选择');
     }
 
     if (files.length === 1 && lowerNames[0].endsWith('.zip')) {
@@ -5602,7 +5599,7 @@ async function handleImportFileList(fileList) {
     if (files.length === 1 && lowerNames[0].endsWith('.json')) {
       const parsed = JSON.parse(await files[0].text());
       if (!parsed || (!Array.isArray(parsed.items) && !Array.isArray(parsed.groups))) {
-        throw new Error('The JSON file has no valid notes / groups structure');
+        throw new Error('JSON 文件缺少有效的 notes / groups 结构');
       }
       const ds = normalizeDataset(parsed);
       const activeGroups = ds.groups.filter((g) => !g.deleted);
@@ -5615,8 +5612,8 @@ async function handleImportFileList(fileList) {
         groupCount: activeGroups.length,
         noteCount: activeItems.length,
         previewRows: activeItems.map((it) => ({
-          name: `${groupMap.get(it.groupId) || 'Quick notes'} / ${it.title || 'Untitled page'}`,
-          meta: `${(it.content || '').length} chars`,
+          name: `${groupMap.get(it.groupId) || '快速记录'} / ${it.title || '未命名页面'}`,
+          meta: `${(it.content || '').length} 字`,
         })),
       };
       renderImportDraftUI();
@@ -5626,7 +5623,7 @@ async function handleImportFileList(fileList) {
     const mdFiles = [];
     for (const f of files) {
       if (!/\.(md|markdown|txt)$/i.test(f.name)) {
-        throw new Error(`Unsupported file: ${f.name} (use .md / .markdown / .txt / .zip / .json)`);
+        throw new Error(`不支持的文件格式：${f.name}（仅支持 .md / .markdown / .txt / .zip / .json）`);
       }
       const content = await f.text();
       mdFiles.push({
@@ -5643,7 +5640,7 @@ async function handleImportFileList(fileList) {
     els.importPreviewCard.hidden = true;
     els.importTargetSection.hidden = true;
     els.importSubmitBtn.disabled = true;
-    els.importError.textContent = err?.message || 'Could not read the import file';
+    els.importError.textContent = err?.message || '解析导入文件失败';
     els.importError.hidden = false;
   }
 }
@@ -5653,7 +5650,7 @@ function resolveChosenTargetGroup() {
   if (destType === 'new') {
     const newName = els.importNewProjectInput.value.trim();
     if (!newName) {
-      throw new Error('Enter a name for the new project');
+      throw new Error('请输入新项目名称');
     }
     return findOrCreateProjectByName(newName);
   }
@@ -5669,7 +5666,7 @@ function appendImportedNoteToGroup(groupId, { title, content, icon = DEFAULT_PAG
       groupId,
       icon: icon || DEFAULT_PAGE_ICON,
       tags: Array.isArray(tags) ? [...tags] : [],
-      title: title || 'Untitled import',
+      title: title || '未命名导入',
       content: '',
       isTodo: false,
       done: false,
@@ -5710,7 +5707,7 @@ async function runImport() {
       } else {
         navigate({ type: 'project', groupId: targetGroup.id });
       }
-      showToast(`Imported ${count(created.length, 'note')} into "${targetGroup.name}"`);
+      showToast(`已导入 ${created.length} 篇笔记到「${targetGroup.name}」`);
       return;
     }
 
@@ -5718,7 +5715,7 @@ async function runImport() {
       const activeImportItems = (draft.dataset?.items || []).filter((it) => !it.deleted);
       const activeImportGroups = (draft.dataset?.groups || []).filter((g) => !g.deleted);
       if (activeImportItems.length === 0 && activeImportGroups.length === 0) {
-        throw new Error('This backup contains no notes or projects');
+        throw new Error('该备份文件中不包含可导入的笔记或项目');
       }
       const strategy = getSelectedRadioValue('import-strategy', 'merge');
       if (strategy === 'merge') {
@@ -5727,7 +5724,7 @@ async function runImport() {
         markLocalChanged({ dirtyBodyIds: null });
         els.importModal.hidden = true;
         renderAll();
-        showToast(`Restored the backup into its original projects (${draft.noteCount} notes)`);
+        showToast(`已按原项目结构合并恢复备份（${draft.noteCount} 篇笔记）`);
       } else {
         const targetGroup = resolveChosenTargetGroup();
         const activeItems = draft.dataset.items.filter((it) => !it.deleted);
@@ -5735,7 +5732,7 @@ async function runImport() {
         for (let i = activeItems.length - 1; i >= 0; i -= 1) {
           const src = activeItems[i];
           const item = appendImportedNoteToGroup(targetGroup.id, {
-            title: src.title || 'Untitled import',
+            title: src.title || '未命名导入',
             content: src.content ?? '',
             icon: src.icon,
             tags: src.tags,
@@ -5746,7 +5743,7 @@ async function runImport() {
         markLocalChanged({ dirtyBodyIds: createdIds });
         els.importModal.hidden = true;
         navigate({ type: 'project', groupId: targetGroup.id });
-        showToast(`Imported ${count(createdIds.length, 'note')} into "${targetGroup.name}"`);
+        showToast(`已将 ${createdIds.length} 篇笔记导入到「${targetGroup.name}」`);
       }
       return;
     }
@@ -5769,7 +5766,7 @@ async function runImport() {
         els.importModal.hidden = true;
         if (firstGroupId) navigate({ type: 'project', groupId: firstGroupId });
         else renderAll();
-        showToast(`Imported ${createdIds.length} Markdown notes, one project per folder`);
+        showToast(`已按文件夹归类导入 ${createdIds.length} 篇 Markdown`);
       } else {
         const targetGroup = resolveChosenTargetGroup();
         for (let i = draft.files.length - 1; i >= 0; i -= 1) {
@@ -5780,11 +5777,11 @@ async function runImport() {
         markLocalChanged({ dirtyBodyIds: createdIds });
         els.importModal.hidden = true;
         navigate({ type: 'project', groupId: targetGroup.id });
-        showToast(`Imported ${count(createdIds.length, 'note')} into "${targetGroup.name}"`);
+        showToast(`已导入 ${createdIds.length} 篇笔记到「${targetGroup.name}」`);
       }
     }
   } catch (err) {
-    els.importError.textContent = err?.message || 'Import failed. Check the file or the target project';
+    els.importError.textContent = err?.message || '导入失败，请检查文件或目标项目';
     els.importError.hidden = false;
   } finally {
     state.importInFlight = false;
@@ -5832,7 +5829,7 @@ function bindEvents() {
       const wrap = toggleBtn.closest('.md-mermaid-wrap');
       if (!wrap) return;
       const showing = wrap.classList.toggle('is-showing-source');
-      toggleBtn.textContent = showing ? 'Hide source' : 'View source';
+      toggleBtn.textContent = showing ? '隐藏源码' : '查看源码';
       return;
     }
     const zoomInBtn = e.target.closest('[data-mermaid-zoom-in]');
@@ -5875,7 +5872,7 @@ function bindEvents() {
     const item = getItemById(state.route.itemId);
     if (!item) return;
     updateItem(item.id, { pinned: !item.pinned }, { skipCanvasRender: true });
-    showToast(item.pinned ? 'Starred' : 'Unstarred');
+    showToast(item.pinned ? '已加入星标收藏' : '已取消收藏');
   });
 
   els.docDeleteBtn.addEventListener('click', () => {
@@ -5908,19 +5905,19 @@ function bindEvents() {
     if (!item) return;
     if (item.contentLoaded === false) {
       if (!isWebDAVReady()) {
-        showToast('This page’s text is not cached on this device. Go online and connect WebDAV before exporting', { duration: 4800 });
+        showToast('该页面正文尚未缓存到本地，请先联网并连接云端后再导出', { duration: 4800 });
         return;
       }
       await ensureItemBodyLoaded(item.id);
     }
     const live = getItemById(item.id);
     if (!live || live.contentLoaded === false) {
-      showToast('Could not download the text, so the export was cancelled rather than saving an empty file', { duration: 4800 });
+      showToast('正文拉取失败，已取消导出以防生成空文件', { duration: 4800 });
       return;
     }
-    const safeName = sanitizePathSegment(live.title || 'Untitled page', 'note');
+    const safeName = sanitizePathSegment(live.title || '未命名页面', 'note');
     triggerDownload(`${safeName}.md`, live.content ?? '', 'text/markdown;charset=utf-8');
-    showToast(`Exported ${safeName}.md`);
+    showToast(`已导出 ${safeName}.md`);
   });
   els.moreThemeBtn.addEventListener('click', () => {
     els.moreMenuPopover.hidden = true;
@@ -6033,7 +6030,7 @@ function bindEvents() {
   els.togglePwBtn.addEventListener('click', () => {
     const show = els.cfgPassword.type === 'password';
     els.cfgPassword.type = show ? 'text' : 'password';
-    els.togglePwBtn.textContent = show ? 'Hide' : 'Show';
+    els.togglePwBtn.textContent = show ? '隐藏' : '显示';
   });
   for (const tab of els.codeTabs) {
     tab.addEventListener('click', () => {
@@ -6044,12 +6041,12 @@ function bindEvents() {
   els.copyProxyCodeBtn.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(PROXY_SNIPPETS[state.activeSnippet]);
-      els.copyProxyCodeBtn.textContent = 'Copied';
+      els.copyProxyCodeBtn.textContent = '已复制';
       setTimeout(() => {
-        els.copyProxyCodeBtn.textContent = 'Copy';
+        els.copyProxyCodeBtn.textContent = '复制';
       }, 1500);
     } catch {
-      showToast('Select the code and copy it by hand');
+      showToast('请手动选中代码复制');
     }
   });
   for (const r of els.storageModeRadios) {
@@ -6063,7 +6060,7 @@ function bindEvents() {
     state.syncMessage = '';
     renderSyncStatus();
     closeConfigModal();
-    showToast('Signed out of WebDAV');
+    showToast('已退出 WebDAV 登录');
   });
   els.configForm.addEventListener('submit', handleConfigSubmit);
 
@@ -6092,7 +6089,7 @@ function bindEvents() {
       renderSyncStatus();
       await syncWithCloud({ silent: false, forcePull: true });
     } catch (err) {
-      els.unlockError.textContent = err?.message || 'Unlock failed';
+      els.unlockError.textContent = err?.message || '解锁失败';
       els.unlockError.hidden = false;
     } finally {
       els.unlockSubmitBtn.disabled = false;
@@ -6212,7 +6209,7 @@ function bindEvents() {
       if (isWebDAVReady()) syncWithCloud({ silent: false, forcePull: true });
       else {
         saveLocalDataset(state.dataset);
-        showToast('Saved locally');
+        showToast('已保存本地');
       }
       return;
     }
