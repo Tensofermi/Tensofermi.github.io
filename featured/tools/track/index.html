@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Project Tracker · Tensofermi</title>
+  <meta name="description" content="Track a project as branching lanes on a timeline: steps, dependencies, blockers and the surprises that moved them. The whole plan is one plain-text file that people and LLM agents can edit directly.">
+  <link rel="icon" href="../../../images/main.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('site-theme');
+        var d = t ? t === 'dark' : window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (d) document.documentElement.dataset.theme = 'dark';
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="stylesheet" href="../../../css/lab-bar.css?v=20261220a">
+  <link rel="stylesheet" href="track.css?v=20261224a">
+</head>
+<body class="tk-body">
+  <header class="lab-bar">
+    <a class="lab-brand" href="../../../index.html"><img src="../../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
+    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../../featured.html#tools">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Project Tracker</span></nav>
+    <div class="lab-bar-extra">
+      <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg></button>
+    </div>
+  </header>
+
+  <main class="tk-app">
+    <section class="tk-main" aria-label="Plan">
+      <div class="tk-toolbar">
+        <div class="tk-group tk-docs">
+          <select id="doc-select" aria-label="Project"></select>
+          <details class="tk-menu" id="doc-menu">
+            <summary aria-label="Project menu" title="Project menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></summary>
+            <div class="tk-menu-list" role="menu">
+              <button type="button" data-act="new" role="menuitem">New project</button>
+              <button type="button" data-act="duplicate" role="menuitem">Duplicate</button>
+              <hr>
+              <button type="button" data-act="link" role="menuitem" id="act-link">Open a file on this computer (live)…</button>
+              <button type="button" data-act="import" role="menuitem">Import .track file…</button>
+              <button type="button" data-act="reload-src" role="menuitem" id="act-reload-src" hidden>Reload from source URL</button>
+              <hr>
+              <button type="button" data-act="export" role="menuitem">Download .track</button>
+              <button type="button" data-act="json" role="menuitem">Download resolved JSON</button>
+              <button type="button" data-act="format" role="menuitem">Format reference</button>
+              <hr>
+              <button type="button" data-act="sample" role="menuitem">Open the sample project</button>
+              <button type="button" data-act="delete" role="menuitem" class="tk-danger">Delete this project</button>
+            </div>
+          </details>
+          <input type="file" id="file-input" accept=".track,.txt,text/plain" hidden>
+        </div>
+        <div class="tk-group">
+          <button type="button" class="tk-btn" id="add-step" title="Add a step (after the selected one)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Step</button>
+          <button type="button" class="tk-btn" id="add-lane" title="Add a lane (a branch of work)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 8.2v7.6M18 10.2c0 4-6 3.5-10.2 6.6"/></svg>Lane</button>
+          <button type="button" class="tk-btn" id="add-mile" title="Add a milestone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8 8-8 8-8-8z"/></svg>Milestone</button>
+          <button type="button" class="tk-btn" id="add-block" title="Add a blocker to the selected step"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/></svg>Blocker</button>
+          <button type="button" class="tk-btn" id="add-event" title="Log something that happened and changed the plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></svg>Event</button>
+        </div>
+        <div class="tk-group tk-right">
+          <div class="tk-seg" role="group" aria-label="View">
+            <button type="button" data-view="timeline" aria-pressed="true">Timeline</button>
+            <button type="button" data-view="board" aria-pressed="false">Board</button>
+          </div>
+          <button type="button" class="tk-icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+          <button type="button" class="tk-icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+        </div>
+      </div>
+
+      <div class="tk-strip" id="strip"></div>
+      <div class="tk-view" id="timeline" tabindex="-1"></div>
+      <div class="tk-view tk-board" id="board" hidden></div>
+    </section>
+
+    <aside class="tk-panel" aria-label="Inspector">
+      <nav class="tk-tabs" role="tablist">
+        <button type="button" role="tab" data-tab="details" aria-selected="true">Details</button>
+        <button type="button" role="tab" data-tab="source" aria-selected="false">Source <span class="tk-badge" id="diag-badge" hidden></span></button>
+        <button type="button" role="tab" data-tab="agent" aria-selected="false">Agent</button>
+      </nav>
+      <div class="tk-pane" id="pane-details" role="tabpanel"></div>
+      <div class="tk-pane tk-pane-source" id="pane-source" role="tabpanel" hidden>
+        <p class="tk-hint">This text is the plan. Edit it here, in your own editor through a linked file, or let an agent edit it. The chart redraws as you type.</p>
+        <div class="tk-editor" id="editor">
+          <div class="tk-ed-inner">
+            <pre class="tk-ed-hl" id="ed-hl" aria-hidden="true"></pre>
+            <textarea id="ed-text" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Plan source"></textarea>
+          </div>
+        </div>
+        <div class="tk-diags" id="diags"></div>
+      </div>
+      <div class="tk-pane" id="pane-agent" role="tabpanel" hidden>
+        <p class="tk-hint">Say what happened in plain words. A model edits the source by the <a href="FORMAT.md" data-act="format">format rules</a>; you see the change line by line before it is applied. Requests go from this page straight to the provider you choose.</p>
+        <div class="tk-conn" id="agent-conn"></div>
+        <textarea id="agent-input" rows="4" placeholder="e.g. CI is back since today. Store review was rejected: add 3 days and a blocker for the privacy form."></textarea>
+        <div class="tk-chips" id="agent-examples"></div>
+        <div class="tk-row"><button type="button" class="tk-primary" id="agent-send">Propose a change</button><button type="button" class="tk-btn" id="agent-stop" hidden>Stop</button><span class="tk-muted" id="agent-status" aria-live="polite"></span></div>
+        <div id="agent-result"></div>
+      </div>
+    </aside>
+  </main>
+
+  <dialog class="tk-dialog" id="format-dialog">
+    <form method="dialog" class="tk-dialog-head"><h2>The .track format</h2><button class="tk-icon" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+    <div class="tk-dialog-body"><div id="format-text" class="tk-md"></div></div>
+    <div class="tk-dialog-foot"><button type="button" class="tk-btn" id="copy-format">Copy for an agent</button><a class="tk-btn" href="FORMAT.md" download>FORMAT.md</a><a class="tk-btn" href="cli.mjs" download>cli.mjs</a><a class="tk-btn" href="model.mjs" download>model.mjs</a></div>
+  </dialog>
+  <div class="tk-toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="../../../js/lab.js?v=20261222a"></script>
+  <script type="module" src="app.mjs?v=20261224a"></script>
+</body>
+</html>

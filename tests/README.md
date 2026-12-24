@@ -5,8 +5,10 @@ Unit tests, browser smoke tests, the piano's tuning tests and live AI tests.
 ## 1. Unit tests (Node, no browser, no key)
 
 ```sh
-node --test featured/werewolf/werewolf.test.mjs js/llm/llm.test.mjs featured/piano/piano.test.mjs
+node --test featured/werewolf/werewolf.test.mjs js/llm/llm.test.mjs featured/piano/piano.test.mjs featured/tools/track/model.test.mjs
 ```
+
+- `featured/tools/track/model.test.mjs`: the .track format: tokenizing, scheduling (lags, conflicts, loops), blockers, and the text edits behind every button and drag (one line changed, comments kept, chains kept on delete).
 
 - `js/llm/llm.test.mjs`: the shared model client: SSE parsing for both wire formats, tool calls, reasoning, usage, error mapping and retries, model lists.
 - `featured/piano/piano.test.mjs`: the 88-key layout, equal-temperament frequencies, the choice of recording for each key, and the pitch estimator on synthetic piano tones.
@@ -34,7 +36,25 @@ E2E_WRITE_TUNING=1 python tests/e2e/piano.py --only tuning   # re-measure and re
 | `pitch` | All 88 keys rendered through the page's own resampling and measured: within ±5 cents of equal temperament, C2–C7 within ±2, median within 0.5, A4 at 440 Hz. |
 | `play` | Clicking a key sounds it and moves it, dragging plays a glissando, the computer keyboard and Space pedal work, the views switch, the waterfall draws, no errors on desktop or phone. |
 
-## 4. Live AI tests (browser, real DeepSeek key)
+## 4. Project Tracker (browser, no key)
+
+```sh
+python tests/e2e/track.py [--only render,chart,inspector,source,board,agent,layout]
+DEEPSEEK_API_KEY=sk-... python tests/e2e/track.py --only agent_live
+```
+
+| Test | What it checks |
+|---|---|
+| `render` | The sample draws every lane, step, milestone, event, arrow, blocker and slip; selecting an event highlights what it hit; zoom. |
+| `chart` | Dragging a bar (waiting time for followers, new start plus recorded plan for dated steps), stretching by the right edge, click to select, undo and redo. |
+| `inspector` | Title, priority, blockers (add, resolve), delay, next step, branch, events, delete that keeps chains; survives a reload. |
+| `source` | Typing in the source draws at once; problems are listed and lead to their line; chart and source selection follow each other. |
+| `board` | Columns by status, drag to change status, blocked cards stay put; .track and JSON downloads. |
+| `agent` | With a mocked model: the prompt carries FORMAT.md, the diff shows one changed line, apply and undo. |
+| `layout` | Dark and phone: no sideways scrolling, board, source and format reference. |
+| `agent_live` | A real model resolves a blocker, adds one and stretches a step, leaving every other line as it was. Only with `--only agent_live`. |
+
+## 5. Live AI tests (browser, real DeepSeek key)
 
 ```sh
 DEEPSEEK_API_KEY=sk-... python tests/e2e/live_ai.py [--base URL] [--only connect,tools,chat,mulit,slate,archive,werewolf_human,werewolf]

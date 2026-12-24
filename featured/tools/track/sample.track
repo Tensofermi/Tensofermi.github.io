@@ -1,0 +1,38 @@
+# Project Tracker sample: one line per item. The page draws exactly what is written here,
+# and every change made on the page is written back here. Format: FORMAT.md next to this file.
+# Remove the "today" line to follow the real date.
+project "Atlas 1.0 launch"
+today 2026-12-24
+
+lane core "Core API" color=blue
+step spec "API spec" start=2026-12-01 days=4 status=done owner=Lin
+step auth "Auth service" after=spec days=6 status=done owner=Lin
+step sync "Sync engine" after=auth days=14 status=doing progress=60 pri=P1 owner=Mo plan=2026-12-11..2026-12-19
+block ci "CI minutes used up for December" on=sync since=2026-12-21 owner=Mo note="Waiting for the budget top-up"
+step perf "Load test" after=sync days=3 owner=Mo plan=2026-12-20..2026-12-22
+
+lane app "Mobile app" color=violet
+step ui "App screens" start=2026-12-03 days=12 status=done owner=Ana
+block icons "Waiting for final icons" on=ui since=2026-12-08 until=2026-12-10
+step offline "Offline mode" after=ui,auth days=12 status=doing progress=35 pri=P2 owner=Ana plan=2026-12-15..2026-12-22 note="Moved down from P1 when SSO came in"
+step store "Store review" after=offline,perf days=5 pri=P1 owner=Ana plan=2026-12-23..2026-12-27 note="Apple review usually takes 2–4 days"
+
+lane sso "SSO for Northwind" color=amber
+step saml "SAML login" start=2026-12-17 days=6 status=done pri=P0 owner=Lin
+step audit "Audit log" after=saml days=3 status=doing progress=40 pri=P0 owner=Lin
+
+lane hotfix "Hotfix 0.9.3" color=rose state=done
+step crash "Fix sync crash on iOS 18" start=2026-12-14 days=2 status=done pri=P0 owner=Mo
+
+lane selfhost "Plan B: self-hosted sync" color=slate state=dropped
+step poc "Self-host proof of concept" start=2026-12-08 days=5 status=dropped owner=Mo note="Dropped once the vendor confirmed the v2 API"
+
+lane release "Release" color=green
+milestone beta "Public beta" after=sync,offline plan=2026-12-21
+step launch "Launch notes and press" after=beta days=4 owner=Ana
+milestone ga "1.0 launch" after=store,audit,launch pri=P0 plan=2026-12-30
+
+event vendor "Sync vendor deprecates its v1 API" date=2026-12-07 kind=external hits=poc,sync
+event crash-spike "Crash spike in 0.9.2" date=2026-12-13 kind=incident hits=hotfix,sync note="12% of iOS sessions; hotfix branch opened"
+event northwind "Northwind needs SSO before signing" date=2026-12-16 kind=request hits=sso,offline note="SSO jumps to P0; offline mode slips"
+event freeze "Holiday code freeze, 24–26 Dec" date=2026-12-24 kind=change hits=perf
