@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Project Tracker · Tensofermi</title>
-  <meta name="description" content="Draw a project as steps and arrows, mark where each step stands, and drag things around when plans change. The whole map is one plain-text file that people and LLM agents can edit directly.">
+  <title>项目追踪 · Tensofermi</title>
+  <meta name="description" content="把项目画成步骤和箭头，标出每一步的进度，计划变了就拖一拖。整张图是一份纯文本，人和 LLM agent 都能直接改。">
   <link rel="icon" href="../../../images/main.png">
   <script>
     (function () {
@@ -16,90 +16,90 @@
     })();
   </script>
   <link rel="stylesheet" href="../../../css/lab-bar.css?v=20261220a">
-  <link rel="stylesheet" href="track.css?v=20261225a">
+  <link rel="stylesheet" href="track.css?v=20261225b">
 </head>
 <body class="tk-body">
   <header class="lab-bar">
     <a class="lab-brand" href="../../../index.html"><img src="../../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
-    <nav class="lab-crumbs" aria-label="Breadcrumb"><a href="../../../featured.html#tools">Featured</a><span aria-hidden="true">/</span><span aria-current="page">Project Tracker</span></nav>
+    <nav class="lab-crumbs" aria-label="导航路径"><a href="../../../featured.html#tools">Featured</a><span aria-hidden="true">/</span><span aria-current="page">项目追踪</span></nav>
     <div class="lab-bar-extra">
-      <button class="lab-theme" type="button" aria-label="Switch to dark mode"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg></button>
+      <button class="lab-theme" type="button" aria-label="切换深色模式"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg></button>
     </div>
   </header>
 
   <main class="tk-app">
-    <section class="tk-main" aria-label="Map">
+    <section class="tk-main" aria-label="项目图">
       <div class="tk-toolbar">
         <div class="tk-group">
-          <select id="doc-select" aria-label="Project"></select>
+          <select id="doc-select" aria-label="项目"></select>
           <details class="tk-menu" id="doc-menu">
-            <summary aria-label="Project menu" title="Project menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></summary>
+            <summary aria-label="项目菜单" title="项目菜单"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></summary>
             <div class="tk-menu-list" role="menu">
-              <button type="button" data-act="new" role="menuitem">New project</button>
-              <button type="button" data-act="import" role="menuitem">Import a .track file…</button>
-              <button type="button" data-act="link" role="menuitem" id="act-link">Open a file on this computer (live)…</button>
-              <button type="button" data-act="export" role="menuitem">Download .track</button>
+              <button type="button" data-act="new" role="menuitem">新建项目</button>
+              <button type="button" data-act="import" role="menuitem">导入 .track 文件…</button>
+              <button type="button" data-act="link" role="menuitem" id="act-link">打开本机文件（实时同步）…</button>
+              <button type="button" data-act="export" role="menuitem">下载 .track 文件</button>
               <hr>
-              <button type="button" data-act="format" role="menuitem">Format reference</button>
-              <button type="button" data-act="sample" role="menuitem">Open the sample project</button>
-              <button type="button" data-act="delete" role="menuitem" class="tk-danger">Delete this project</button>
+              <button type="button" data-act="format" role="menuitem">格式说明</button>
+              <button type="button" data-act="sample" role="menuitem">打开示例项目</button>
+              <button type="button" data-act="delete" role="menuitem" class="tk-danger">删除这个项目</button>
             </div>
           </details>
           <input type="file" id="file-input" accept=".track,.txt,.md,text/plain" hidden>
         </div>
         <div class="tk-group">
-          <button type="button" class="tk-btn" id="add-step" aria-label="Add a step" title="Add a step (Tab adds one after the selected step)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Step</span></button>
-          <button type="button" class="tk-btn" id="tidy" aria-label="Tidy up" title="Lay the map out again from the arrows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="6" height="5" rx="1.2"/><rect x="15" y="4" width="6" height="5" rx="1.2"/><rect x="15" y="15" width="6" height="5" rx="1.2"/><path d="M9 6.5h6M12 6.5v11h3"/></svg><span>Tidy up</span></button>
+          <button type="button" class="tk-btn" id="add-step" aria-label="添加步骤" title="添加步骤（选中步骤后按 Tab，会接在它后面）"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>步骤</span></button>
+          <button type="button" class="tk-btn" id="tidy" aria-label="整理" title="按箭头重新排版"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="6" height="5" rx="1.2"/><rect x="15" y="4" width="6" height="5" rx="1.2"/><rect x="15" y="15" width="6" height="5" rx="1.2"/><path d="M9 6.5h6M12 6.5v11h3"/></svg><span>整理</span></button>
         </div>
         <div class="tk-group tk-right">
-          <button type="button" class="tk-icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
-          <button type="button" class="tk-icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
+          <button type="button" class="tk-icon" id="undo" title="撤销（Ctrl+Z）" aria-label="撤销"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+          <button type="button" class="tk-icon" id="redo" title="重做（Ctrl+Shift+Z）" aria-label="重做"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
         </div>
       </div>
 
-      <div class="fl-canvas" id="canvas" tabindex="0" aria-label="Project map">
+      <div class="fl-canvas" id="canvas" tabindex="0" aria-label="项目图画布">
         <div class="fl-world" id="world">
           <svg class="fl-edges" id="edges" width="1" height="1" aria-hidden="true"></svg>
           <div id="nodes"></div>
           <div id="labels"></div>
         </div>
         <div class="fl-empty" id="empty" hidden>
-          <p>No steps yet.</p>
-          <button type="button" class="tk-primary" id="add-first">Add the first step</button>
-          <p class="tk-muted">or double-click anywhere on the map</p>
+          <p>还没有步骤。</p>
+          <button type="button" class="tk-primary" id="add-first">添加第一个步骤</button>
+          <p class="tk-muted">也可以双击画布任意位置</p>
         </div>
         <div class="fl-legend" id="legend"></div>
-        <div class="fl-zoom" role="group" aria-label="Zoom">
-          <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
-          <button type="button" id="zoom-fit" title="Show the whole map"><span id="zoom-label">100%</span></button>
-          <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></button>
+        <div class="fl-zoom" role="group" aria-label="缩放">
+          <button type="button" id="zoom-out" aria-label="缩小" title="缩小"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+          <button type="button" id="zoom-fit" title="显示整张图"><span id="zoom-label">100%</span></button>
+          <button type="button" id="zoom-in" aria-label="放大" title="放大"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></button>
         </div>
       </div>
     </section>
 
-    <aside class="tk-panel" aria-label="Inspector">
+    <aside class="tk-panel" aria-label="详情面板">
       <nav class="tk-tabs" role="tablist">
-        <button type="button" role="tab" data-tab="details" aria-selected="true">Details</button>
-        <button type="button" role="tab" data-tab="source" aria-selected="false">Source <span class="tk-badge" id="diag-badge" hidden></span></button>
+        <button type="button" role="tab" data-tab="details" aria-selected="true">详情</button>
+        <button type="button" role="tab" data-tab="source" aria-selected="false">源码 <span class="tk-badge" id="diag-badge" hidden></span></button>
       </nav>
       <div class="tk-pane" id="pane-details" role="tabpanel"></div>
       <div class="tk-pane tk-pane-source" id="pane-source" role="tabpanel" hidden>
-        <p class="tk-hint">This text is the map. Edit it here, in your own editor through a linked file, or let an agent edit it; the map redraws as you type.</p>
-        <textarea id="ed-text" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Map source"></textarea>
+        <p class="tk-hint">这份文本就是整张图。可以在这里改，也可以链接本地文件后用你自己的编辑器改，或者交给 agent 改；图会跟着实时变化。</p>
+        <textarea id="ed-text" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="项目图源码"></textarea>
         <div class="tk-diags" id="diags"></div>
-        <div class="tk-row"><button type="button" class="tk-btn" id="copy-agent">Copy for an agent</button><button type="button" class="tk-btn" data-act="format">Format reference</button></div>
+        <div class="tk-row"><button type="button" class="tk-btn" id="copy-agent">复制给 agent</button><button type="button" class="tk-btn" data-act="format">格式说明</button></div>
       </div>
     </aside>
   </main>
 
   <dialog class="tk-dialog" id="format-dialog">
-    <form method="dialog" class="tk-dialog-head"><h2>The .track format</h2><button class="tk-icon" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
+    <form method="dialog" class="tk-dialog-head"><h2>.track 格式说明</h2><button class="tk-icon" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
     <div class="tk-dialog-body"><div id="format-text" class="tk-md"></div></div>
-    <div class="tk-dialog-foot"><button type="button" class="tk-btn" id="copy-format">Copy for an agent</button><a class="tk-btn" href="FORMAT.md" download>FORMAT.md</a><a class="tk-btn" href="cli.mjs" download>cli.mjs</a><a class="tk-btn" href="model.mjs" download>model.mjs</a></div>
+    <div class="tk-dialog-foot"><button type="button" class="tk-btn" id="copy-format">复制给 agent</button><a class="tk-btn" href="FORMAT.md" download>FORMAT.md</a><a class="tk-btn" href="cli.mjs" download>cli.mjs</a><a class="tk-btn" href="model.mjs" download>model.mjs</a></div>
   </dialog>
   <div class="tk-toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="../../../js/lab.js?v=20261222a"></script>
-  <script type="module" src="app.mjs?v=20261225a"></script>
+  <script type="module" src="app.mjs?v=20261225b"></script>
 </body>
 </html>

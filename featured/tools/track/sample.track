@@ -1,25 +1,25 @@
-# Mobile app 1.0
+# 手机 App 1.0
 
-// One line per step:  id: title [status]
-// Status is todo, doing, blocked, done or dropped. Indented lines under a step are its note.
-// Arrows say what comes after what. Places (@x,y) are added when you drag a step.
+// 每行一个步骤：id: 标题 [状态]
+// 状态有 todo 待办、doing 进行中、blocked 卡住、done 完成、dropped 放弃。步骤下面缩进的行是备注。
+// 箭头表示先后顺序。拖动步骤后，行尾会加上位置 @x,y。
 
-brief: Product brief [done]
-design: UI design [done]
-api: Backend API [doing]
-  Login is done; sync is in progress.
-app: Build the app [doing]
-web: Web version first [dropped]
-  Dropped on Dec 10: the client only needs the phone app.
-push: Push notifications [blocked]
-  Waiting for the Apple developer account to be approved.
-beta: Beta with 20 users [todo]
-store: App Store review [todo]
-launch: Launch [todo]
+brief: 需求文档 [done]
+design: 界面设计 [done]
+api: 后端接口 [doing]
+  登录已完成，同步接口在做。
+app: 开发 App [doing]
+web: 先做网页版 [dropped]
+  12 月 10 日放弃：客户只要手机 App。
+push: 推送通知 [blocked]
+  在等苹果开发者账号审批。
+beta: 20 人内测 [todo]
+store: 应用商店审核 [todo]
+launch: 正式上线 [todo]
 
 brief -> design -> app
 brief -> api -> app
 brief -> web
 app -> push
 app -> beta -> store -> launch
-push -> store: needed for review
+push -> store: 审核需要

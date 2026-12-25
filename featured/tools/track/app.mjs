@@ -8,8 +8,9 @@ const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 const STORE = 'track.v2.docs';
 const CURRENT = 'track.v2.current';
 const PREFS = 'track.v2.prefs';
-const V = '20261225a';
-const LABEL = { todo: 'To do', doing: 'Doing', blocked: 'Blocked', done: 'Done', dropped: 'Dropped' };
+const V = '20261225b';
+const LABEL = { todo: '待办', doing: '进行中', blocked: '卡住', done: '完成', dropped: '放弃' };
+const SAMPLE_NAME = '手机 App 1.0';
 const COLOR = { todo: 'var(--tk-muted)', doing: 'var(--tk-accent)', blocked: 'var(--tk-danger)', done: 'var(--tk-ok)', dropped: 'var(--tk-faint)' };
 const ICON = {
   todo: '<circle cx="12" cy="12" r="7"/>',
@@ -31,7 +32,7 @@ const state = {
 const local = (() => { try { const s = window.localStorage; s.setItem('track.t', '1'); s.removeItem('track.t'); return s; } catch { return null; } })();
 function saveDocs() {
   if (!local) return;
-  try { local.setItem(STORE, JSON.stringify(state.docs)); local.setItem(CURRENT, state.cur || ''); } catch { toast('This browser refused to save; download the .track file to keep your changes.'); }
+  try { local.setItem(STORE, JSON.stringify(state.docs)); local.setItem(CURRENT, state.cur || ''); } catch { toast('浏览器拒绝保存。要保留改动，请下载 .track 文件。'); }
 }
 const savePrefs = () => { try { local?.setItem(PREFS, JSON.stringify({ tab: state.tab })); } catch {} };
 const curDoc = () => state.docs.find(d => d.id === state.cur);
@@ -45,7 +46,7 @@ async function fetchText(url) {
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.text();
 }
-const sampleText = () => fetchText('sample.track?v=' + V).catch(() => '# Sample\n\nstart: Kick-off [doing]\nbuild: Build [todo]\n\nstart -> build\n');
+const sampleText = () => fetchText('sample.track?v=' + V).catch(() => '# 示例\n\nstart: 启动 [doing]\nbuild: 开发 [todo]\n\nstart -> build\n');
 let formatCache = null;
 const formatText = async () => (formatCache ||= await fetchText('FORMAT.md?v=' + V));
 
@@ -103,7 +104,7 @@ function freeze(text, extra = new Map()) {
 function addStep({ after = null, at = null, focus = true } = {}) {
   edit(t => {
     if (at) t = freeze(t);
-    const r = M.addNode(t, { after, x: at ? snap(at.x) : null, y: at ? snap(at.y) : null });
+    const r = M.addNode(t, { title: '新步骤', after, x: at ? snap(at.x) : null, y: at ? snap(at.y) : null });
     let next = r.text;
     // On a map that has places, the new step gets one too: beside the step before it.
     if (!at && !M.parse(t).nodes.every(n => n.x == null)) {
@@ -142,7 +143,7 @@ function render({ editor = true, panel = true } = {}) {
 }
 
 function renderDocs() {
-  $('#doc-select').innerHTML = state.docs.map(d => `<option value="${esc(d.id)}"${d.id === state.cur ? ' selected' : ''}>${esc(d.name)}${state.file?.docId === d.id ? ' (linked file)' : ''}</option>`).join('');
+  $('#doc-select').innerHTML = state.docs.map(d => `<option value="${esc(d.id)}"${d.id === state.cur ? ' selected' : ''}>${esc(d.name)}${state.file?.docId === d.id ? '（已链接文件）' : ''}</option>`).join('');
   $('#act-link').hidden = !('showOpenFilePicker' in window);
 }
 
@@ -154,7 +155,7 @@ function renderMap() {
     return `<div class="fl-node st-${n.status}${sel}" data-id="${esc(n.id)}" style="left:${p.x}px;top:${p.y}px">`
       + `<div class="fl-st">${icon(n.status)}${LABEL[n.status]}</div><div class="fl-title">${esc(n.title)}</div>`
       + (n.note.length ? `<div class="fl-note">${esc(n.note.join(' '))}</div>` : '')
-      + `<span class="fl-handle" data-handle title="Drag to the step that comes next, or to an empty spot for a new one"></span></div>`;
+      + `<span class="fl-handle" data-handle title="拖到下一个步骤上连箭头，拖到空白处新建下一步"></span></div>`;
   }).join('');
   state.size = new Map();
   for (const el of nodesEl.children) state.size.set(el.dataset.id, { w: el.offsetWidth, h: el.offsetHeight });
@@ -200,7 +201,7 @@ function paintSel() {
 function renderLegend() {
   const { count, live, pct } = M.summary(state.doc);
   const parts = M.STATUSES.filter(s => count[s] || s === 'done').map(s => `<span><i style="--c:${COLOR[s]}"></i>${LABEL[s]} <b>${count[s]}</b></span>`);
-  $('#legend').innerHTML = live ? parts.join('') + `<span><b>${pct}%</b> done</span>` : '<span>Double-click the map to add a step</span>';
+  $('#legend').innerHTML = live ? parts.join('') + `<span>进度 <b>${pct}%</b></span>` : '<span>双击画布添加步骤</span>';
 }
 
 // --- view: pan and zoom -----------------------------------------------------------------------------
@@ -376,7 +377,7 @@ function startConnect(e, from) {
     if (cancelled || !last) return;
     if (target) {
       const to = target.dataset.id;
-      if (state.doc.edges.some(x => x.from === from && x.to === to)) { toast('That arrow is already there.'); return; }
+      if (state.doc.edges.some(x => x.from === from && x.to === to)) { toast('这条箭头已经有了。'); return; }
       edit(t => M.addEdge(t, from, to), { select: { type: 'edge', from, to } });
     } else if (Math.hypot(last.x - x1, last.y - y1) > 40) {
       addStep({ after: from, at: { x: last.x, y: last.y - (state.size.get(from)?.h || 54) / 2 } });
@@ -438,45 +439,45 @@ function overviewHtml() {
   const doing = doc.nodes.filter(n => n.status === 'doing'), blocked = doc.nodes.filter(n => n.status === 'blocked');
   const next = doc.nodes.filter(n => n.status === 'todo' && n.prev.every(p => doc.byId.get(p).status === 'done' || doc.byId.get(p).status === 'dropped') && n.prev.length);
   const list = (title, items, empty) => `<div class="tk-sec"><h4>${title}</h4>${items.length ? `<ul class="tk-list">${items.map(goItem).join('')}</ul>` : `<p class="tk-empty">${empty}</p>`}</div>`;
-  return `<div class="tk-kicker">Project</div>
-    <input class="tk-title" data-f="project-title" value="${esc(doc.title)}" placeholder="Name this project" aria-label="Project name">
-    <div class="tk-sec"><h4>Progress</h4>
+  return `<div class="tk-kicker">项目</div>
+    <input class="tk-title" data-f="project-title" value="${esc(doc.title)}" placeholder="给项目起个名字" aria-label="项目名">
+    <div class="tk-sec"><h4>进度</h4>
       <div class="tk-progress" aria-hidden="true"><i class="done" style="width:${w('done')}%"></i><i class="doing" style="width:${w('doing')}%"></i><i class="blocked" style="width:${w('blocked')}%"></i></div>
-      <p class="tk-muted"><b>${count.done}</b> of ${live} steps done (${pct}%)${count.dropped ? ` · ${count.dropped} dropped, not counted` : ''}</p>
+      <p class="tk-muted">${live} 个步骤完成了 <b>${count.done}</b> 个（${pct}%）${count.dropped ? `，另有 ${count.dropped} 个已放弃，不计入` : ''}</p>
     </div>
-    ${list('Doing now', doing, 'Nothing is in progress.')}
-    ${list('Blocked', blocked, 'Nothing is blocked.')}
-    ${next.length ? list('Ready to start', next, '') : ''}
-    <div class="tk-sec"><h4>How to</h4><ul class="tk-tips">
-      <li>Double-click the map to add a step; click a step to edit it here.</li>
-      <li>Drag a step to move it. Drag the dot on its right edge to the next step to draw an arrow, or to an empty spot to add the next step there.</li>
-      <li>Two arrows out of one step make a branch. A plan you gave up stays on the map as <b>Dropped</b>.</li>
-      <li><kbd>Tab</kbd> adds the next step, <kbd>Delete</kbd> removes what is selected, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes.</li>
-      <li>Scroll to move around; <kbd>Ctrl</kbd> + scroll zooms.</li>
+    ${list('正在进行', doing, '目前没有进行中的步骤。')}
+    ${list('卡住了', blocked, '目前没有卡住的步骤。')}
+    ${next.length ? list('可以开始', next, '') : ''}
+    <div class="tk-sec"><h4>怎么用</h4><ul class="tk-tips">
+      <li>双击画布空白处添加步骤；点一个步骤，在这里编辑它。</li>
+      <li>拖动步骤可以挪位置。拖步骤右侧的圆点：拖到另一个步骤上就连一条箭头，拖到空白处就在那里新建下一步。</li>
+      <li>一个步骤连出两条箭头就是分支。不走的方案标成<b>放弃</b>，留在图上。</li>
+      <li><kbd>Tab</kbd> 添加下一步，<kbd>Delete</kbd> 删除选中的内容，<kbd>Ctrl</kbd>+<kbd>Z</kbd> 撤销。</li>
+      <li>滚轮平移画布，<kbd>Ctrl</kbd>+滚轮缩放；手机上双指缩放。</li>
     </ul></div>`;
 }
 
 function nodeHtml(n) {
   const { doc } = state;
-  const chip = (id, dir) => { const m = doc.byId.get(id); return `<span class="tk-chip" data-go="${esc(id)}">${dot(m.status)}<span>${esc(m.title)}</span><b data-unlink="${dir}" data-other="${esc(id)}" title="Remove this arrow" aria-label="Remove this arrow">×</b></span>`; };
+  const chip = (id, dir) => { const m = doc.byId.get(id); return `<span class="tk-chip" data-go="${esc(id)}">${dot(m.status)}<span>${esc(m.title)}</span><b data-unlink="${dir}" data-other="${esc(id)}" title="删除这条箭头" aria-label="删除这条箭头">×</b></span>`; };
   const others = doc.nodes.filter(m => m.id !== n.id && !n.next.includes(m.id));
-  return `<div class="tk-kicker">${dot(n.status)}Step <code>${esc(n.id)}</code>${n.implicit ? '' : '<button type="button" data-act="show-source">Show in source</button>'}</div>
-    <input class="tk-title" data-f="title" value="${esc(n.title)}" aria-label="Title">
-    <div class="tk-sec"><h4>Status</h4><div class="tk-segs">${M.STATUSES.map(s => `<button type="button" data-status="${s}" style="--sc:${COLOR[s]}" aria-pressed="${n.status === s}">${LABEL[s]}</button>`).join('')}</div></div>
-    <div class="tk-sec"><h4>Note</h4><textarea class="tk-input" data-f="note" rows="3" placeholder="What is going on, what it waits for, what changed…">${esc(n.note.join('\n'))}</textarea></div>
-    <div class="tk-sec"><h4>Comes after</h4>${n.prev.length ? `<div class="tk-chips">${n.prev.map(id => chip(id, 'prev')).join('')}</div>` : '<p class="tk-empty">Nothing: this is where a line of work starts.</p>'}</div>
-    <div class="tk-sec"><h4>Leads to</h4>${n.next.length ? `<div class="tk-chips">${n.next.map(id => chip(id, 'next')).join('')}</div>` : ''}
-      ${others.length ? `<select class="tk-input" data-f="connect" style="margin-top:6px" aria-label="Draw an arrow to another step"><option value="">Draw an arrow to…</option>${others.map(m => `<option value="${esc(m.id)}">${esc(m.title)}</option>`).join('')}</select>` : ''}</div>
-    <div class="tk-actions"><button type="button" class="tk-primary" data-act="next" title="Tab">+ Next step</button><button type="button" class="tk-btn tk-danger" data-act="delete">Delete step</button></div>`;
+  return `<div class="tk-kicker">${dot(n.status)}步骤 <code>${esc(n.id)}</code>${n.implicit ? '' : '<button type="button" data-act="show-source">在源码中查看</button>'}</div>
+    <input class="tk-title" data-f="title" value="${esc(n.title)}" aria-label="标题">
+    <div class="tk-sec"><h4>状态</h4><div class="tk-segs">${M.STATUSES.map(s => `<button type="button" data-status="${s}" style="--sc:${COLOR[s]}" aria-pressed="${n.status === s}">${LABEL[s]}</button>`).join('')}</div></div>
+    <div class="tk-sec"><h4>备注</h4><textarea class="tk-input" data-f="note" rows="3" placeholder="现在什么情况、在等什么、有什么变化……">${esc(n.note.join('\n'))}</textarea></div>
+    <div class="tk-sec"><h4>前一步</h4>${n.prev.length ? `<div class="tk-chips">${n.prev.map(id => chip(id, 'prev')).join('')}</div>` : '<p class="tk-empty">没有：这是一条工作线的起点。</p>'}</div>
+    <div class="tk-sec"><h4>下一步</h4>${n.next.length ? `<div class="tk-chips">${n.next.map(id => chip(id, 'next')).join('')}</div>` : ''}
+      ${others.length ? `<select class="tk-input" data-f="connect" style="margin-top:6px" aria-label="连箭头到另一个步骤"><option value="">连箭头到……</option>${others.map(m => `<option value="${esc(m.id)}">${esc(m.title)}</option>`).join('')}</select>` : ''}</div>
+    <div class="tk-actions"><button type="button" class="tk-primary" data-act="next" title="Tab">+ 下一步</button><button type="button" class="tk-btn tk-danger" data-act="delete">删除步骤</button></div>`;
 }
 
 function edgeHtml(e) {
   const a = state.doc.byId.get(e.from), b = state.doc.byId.get(e.to);
   const chip = m => `<span class="tk-chip plain" data-go="${esc(m.id)}">${dot(m.status)}<span>${esc(m.title)}</span></span>`;
-  return `<div class="tk-kicker">Arrow</div>
+  return `<div class="tk-kicker">箭头</div>
     <div class="tk-sec"><div class="tk-chips" style="align-items:center">${chip(a)}<span aria-hidden="true">→</span>${chip(b)}</div></div>
-    <div class="tk-sec"><h4>Label</h4><input class="tk-input" data-f="label" value="${esc(e.label)}" placeholder="Optional, e.g. after QA" aria-label="Arrow label"></div>
-    <div class="tk-actions"><button type="button" class="tk-btn" data-act="reverse">Reverse</button><button type="button" class="tk-btn tk-danger" data-act="delete">Delete arrow</button></div>`;
+    <div class="tk-sec"><h4>标签</h4><input class="tk-input" data-f="label" value="${esc(e.label)}" placeholder="可不填，例如：测试通过后" aria-label="箭头标签"></div>
+    <div class="tk-actions"><button type="button" class="tk-btn" data-act="reverse">反转方向</button><button type="button" class="tk-btn tk-danger" data-act="delete">删除箭头</button></div>`;
 }
 
 pane.addEventListener('input', e => {
@@ -510,7 +511,7 @@ pane.addEventListener('click', e => {
   if (act === 'next' && n) addStep({ after: n.id });
   else if (act === 'delete') deleteSel();
   else if (act === 'reverse' && ed) {
-    if (state.doc.edges.some(x => x.from === ed.to && x.to === ed.from)) { toast('The other way is already there.'); return; }
+    if (state.doc.edges.some(x => x.from === ed.to && x.to === ed.from)) { toast('反方向的箭头已经有了。'); return; }
     edit(t => M.addEdge(M.removeEdge(t, ed.from, ed.to), ed.to, ed.from, ed.label), { select: { type: 'edge', from: ed.to, to: ed.from } });
   } else if (act === 'show-source') { setTab('source'); scrollEditorToSel(true); }
 });
@@ -522,7 +523,7 @@ $('#tidy').addEventListener('click', () => {
   if (isAuto()) { fit(); return; }
   edit(t => M.clearPositions(t));
   fit();
-  toast('Laid out again from the arrows. Undo to go back.');
+  toast('已按箭头重新排版，可撤销。');
 });
 $('#undo').addEventListener('click', undo);
 $('#redo').addEventListener('click', redo);
@@ -594,7 +595,7 @@ function renderDiags() {
   badge.classList.toggle('warn', !hard);
   $('#diags').innerHTML = errs.length
     ? errs.map(e => `<button type="button" class="${e.warn ? 'warning' : 'error'}" data-line="${e.line}"><code>L${e.line + 1}</code><span>${esc(e.msg)}</span></button>`).join('')
-    : `<div class="ok">No problems: ${state.doc.nodes.length} steps, ${state.doc.edges.length} arrows.</div>`;
+    : `<div class="ok">没有问题：${state.doc.nodes.length} 个步骤，${state.doc.edges.length} 条箭头。</div>`;
 }
 $('#diags').addEventListener('click', e => {
   const b = e.target.closest('[data-line]');
@@ -607,8 +608,8 @@ $('#diags').addEventListener('click', e => {
 $('#copy-agent').addEventListener('click', copyForAgent);
 $('#copy-format').addEventListener('click', copyForAgent);
 async function copyForAgent() {
-  const text = `${await formatText()}\n\n## Current map\n\n\`\`\`track\n${state.text.trimEnd()}\n\`\`\`\n`;
-  try { await navigator.clipboard.writeText(text); toast('Copied the format and this map. Paste it into any agent.'); } catch { toast('Copy failed.'); }
+  const text = `${await formatText()}\n\n## 当前项目图\n\n\`\`\`track\n${state.text.trimEnd()}\n\`\`\`\n`;
+  try { await navigator.clipboard.writeText(text); toast('已复制格式说明和当前项目图，可以粘贴给任何 agent。'); } catch { toast('复制失败。'); }
 }
 
 // --- projects -----------------------------------------------------------------------------------------
@@ -630,9 +631,9 @@ document.addEventListener('click', async e => {
   const doc = curDoc();
   switch (b.dataset.act) {
     case 'new': {
-      const name = prompt('Name of the new project', 'New project');
+      const name = prompt('新项目的名字', '新项目');
       if (name == null) return;
-      const d = addDoc(name.trim() || 'New project', `# ${name.trim() || 'New project'}\n\nstart: Kick-off [doing]\n`);
+      const d = addDoc(name.trim() || '新项目', `# ${name.trim() || '新项目'}\n\nstart: 启动 [doing]\n`);
       switchDoc(d.id);
       break;
     }
@@ -640,12 +641,12 @@ document.addEventListener('click', async e => {
     case 'import': $('#file-input').click(); break;
     case 'export': download(fileName(), state.text); break;
     case 'format': openFormat(); break;
-    case 'sample': { const d = addDoc('Mobile app 1.0', await sampleText(), { sample: true }); switchDoc(d.id); break; }
+    case 'sample': { const d = addDoc(SAMPLE_NAME, await sampleText(), { sample: true }); switchDoc(d.id); break; }
     case 'delete': {
-      if (!confirm(`Delete "${doc.name}" from this browser? Download it first if you want to keep it.`)) return;
+      if (!confirm(`从这个浏览器删除“${doc.name}”？想保留的话请先下载。`)) return;
       state.docs = state.docs.filter(d => d.id !== doc.id);
       if (state.file?.docId === doc.id) state.file = null;
-      if (!state.docs.length) addDoc('Mobile app 1.0', await sampleText(), { sample: true });
+      if (!state.docs.length) addDoc(SAMPLE_NAME, await sampleText(), { sample: true });
       switchDoc(state.docs[0].id);
       break;
     }
@@ -658,7 +659,7 @@ $('#file-input').addEventListener('change', async e => {
   const text = await f.text();
   const d = addDoc(M.parse(text).title || f.name.replace(/\.\w+$/, ''), text);
   switchDoc(d.id);
-  toast(`Imported ${f.name}`);
+  toast(`已导入 ${f.name}`);
 });
 const fileName = () => (state.doc.title || 'plan').toLowerCase().normalize('NFKD').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') + '.track';
 function download(name, text) {
@@ -673,7 +674,7 @@ function download(name, text) {
 // you or an agent show up here within a second or two.
 async function linkFile() {
   let handle;
-  try { [handle] = await window.showOpenFilePicker({ types: [{ description: 'Project map', accept: { 'text/plain': ['.track', '.txt', '.md'] } }] }); } catch { return; }
+  try { [handle] = await window.showOpenFilePicker({ types: [{ description: '项目图', accept: { 'text/plain': ['.track', '.txt', '.md'] } }] }); } catch { return; }
   let writable = false;
   try { writable = (await handle.requestPermission({ mode: 'readwrite' })) === 'granted'; } catch {}
   const file = await handle.getFile();
@@ -681,7 +682,7 @@ async function linkFile() {
   const d = addDoc(M.parse(text).title || file.name, text);
   state.file = { handle, name: file.name, docId: d.id, last: file.lastModified, writable };
   switchDoc(d.id);
-  toast(writable ? `Linked to ${file.name}: changes go both ways.` : `Linked to ${file.name} read-only: changes to the file show up here.`);
+  toast(writable ? `已链接 ${file.name}：两边的改动会互相同步。` : `已只读链接 ${file.name}：文件的改动会显示在这里。`);
 }
 let writeTimer;
 function queueFileWrite() {
@@ -694,7 +695,7 @@ function queueFileWrite() {
       await w.write(state.text);
       await w.close();
       f.last = (await f.handle.getFile()).lastModified;
-    } catch (err) { toast('Could not write the file: ' + err.message); }
+    } catch (err) { toast('写入文件失败：' + err.message); }
   }, 300);
 }
 setInterval(async () => {
@@ -705,7 +706,7 @@ setInterval(async () => {
     if (file.lastModified === f.last) return;
     f.last = file.lastModified;
     const text = await file.text();
-    if (text !== state.text) { commit(text, { from: 'file' }); toast(`${f.name} changed on disk: reloaded.`); }
+    if (text !== state.text) { commit(text, { from: 'file' }); toast(`${f.name} 在磁盘上有改动，已重新载入。`); }
   } catch {}
 }, 1200);
 
@@ -739,7 +740,7 @@ function md(text) {
   return out.join('');
 }
 async function openFormat() {
-  try { $('#format-text').innerHTML = md(await formatText()); } catch { $('#format-text').textContent = 'Could not load FORMAT.md.'; }
+  try { $('#format-text').innerHTML = md(await formatText()); } catch { $('#format-text').textContent = 'FORMAT.md 加载失败。'; }
   $('#format-dialog').showModal();
 }
 
@@ -758,7 +759,10 @@ async function start() {
   try { state.docs = JSON.parse(local?.getItem(STORE) || '[]').filter(d => d && typeof d.text === 'string'); } catch { state.docs = []; }
   try { const p = JSON.parse(local?.getItem(PREFS) || '{}'); if (p.tab === 'source') state.tab = 'source'; } catch {}
   state.cur = local?.getItem(CURRENT);
-  if (!state.docs.length) addDoc('Mobile app 1.0', await sampleText(), { sample: true });
+  // The English sample of the first versions, if nobody changed it, becomes the Chinese one.
+  const hash = t => { let h = 5381; for (const c of t) h = ((h * 33) ^ c.codePointAt(0)) >>> 0; return h; };
+  for (const d of state.docs) if (d.sample && hash(d.text) === 3201970826) { d.text = await sampleText(); d.name = SAMPLE_NAME; }
+  if (!state.docs.length) addDoc(SAMPLE_NAME, await sampleText(), { sample: true });
   if (!curDoc()) state.cur = state.docs[0].id;
   state.text = curDoc().text;
   state.doc = M.parse(state.text);

@@ -1,64 +1,53 @@
-# The .track format
+# .track 格式
 
-A project map in plain text: steps, arrows between them, and where each step stands. The page at
-`featured/tools/track/` draws it; every change made on the page is a change to this text. One line is one
-thing, so a person or an agent can change a map by editing a few lines.
+用纯文本写的项目图：有哪些步骤、步骤之间的箭头、每一步进行到哪了。`featured/tools/track/` 页面负责把它画出来，页面上的每个操作也都是在改这份文本。一行就是一项，所以人或 agent 只要改几行就能更新整张图。
 
 ```track
-# Mobile app 1.0
+# 手机 App 1.0
 
-brief: Product brief [done]
-api: Backend API [doing]
-  Login is done; sync is in progress.
-push: Push notifications [blocked] @500,100
-  Waiting for the Apple developer account.
+brief: 需求文档 [done]
+api: 后端接口 [doing]
+  登录已完成，同步接口在做。
+push: 推送通知 [blocked] @500,100
+  在等苹果开发者账号审批。
 
 brief -> api -> push
-api -> beta: after QA
+api -> beta: 测试通过后
 ```
 
-## Lines
+## 每种行
 
-| Line | Meaning |
+| 行 | 含义 |
 |---|---|
-| `# Name` | The project's name (the first `#` line). |
-| `id: Title [status]` | A step. The id is one word; the title is any text. |
-| `  indented text` | A note on the step above it. Several indented lines make a longer note. |
-| `a -> b` | An arrow: b comes after a. `a -> b -> c` is two arrows on one line. |
-| `a -> b: label` | An arrow with a short label. |
-| `// text` | A comment. Blank lines are ignored. |
+| `# 名字` | 项目名（第一行 `#` 开头的行）。 |
+| `id: 标题 [状态]` | 一个步骤。id 是一个词，标题可以是任意文字。 |
+| `  缩进的文字` | 上面那个步骤的备注。连续多行缩进就是多行备注。 |
+| `a -> b` | 箭头：b 接在 a 后面。`a -> b -> c` 是一行写两条箭头。 |
+| `a -> b: 标签` | 带简短标签的箭头。 |
+| `// 文字` | 注释。空行会被忽略。 |
 
-## Status
+## 状态
 
-| Status | Meaning |
+| 状态 | 含义 |
 |---|---|
-| `todo` | Not started (also when there is no `[...]`). |
-| `doing` | In progress: this is where the project is now. |
-| `blocked` | Stuck. Say what it waits for in the note. |
-| `done` | Finished. |
-| `dropped` | Given up: a plan B that was not taken, or work that is no longer needed. It stays on the map. |
+| `todo` | 待办，还没开始（不写 `[...]` 时也是待办）。 |
+| `doing` | 进行中：项目现在走到了这里。 |
+| `blocked` | 卡住了。在备注里写清楚在等什么。 |
+| `done` | 完成。 |
+| `dropped` | 放弃：没走的备选方案，或者不再需要的工作。它会留在图上。 |
 
-The Chinese words 待办, 进行中, 卡住, 完成 and 放弃 are read too; the page writes the English ones.
+也认中文状态词：待办、进行中、卡住、完成、放弃。页面写回时统一用英文关键词。
 
-## Places
+## 位置
 
-`@x,y` at the end of a step line is where the page draws it (in pixels, x to the right, y down). It is
-added when someone drags a step. Steps without one are placed automatically: in columns from left to
-right by the arrows, or, when the other steps have places, to the right of the step before them.
-"Tidy up" on the page removes all places.
+步骤行末尾的 `@x,y` 是它在图上的位置（单位是像素，x 向右，y 向下）。有人拖动步骤时会自动加上。没有位置的步骤会自动排版：全图都没有位置时，按箭头从左到右分列；其他步骤已有位置时，放在它前一步的右边。页面上的“整理”会去掉所有位置。
 
-## Rules for agents
+## 给 agent 的规则
 
-1. Change only the lines you need, and keep every other line exactly as it is, including comments,
-   notes and `@x,y` places.
-2. Ids are unique. A new step gets a short new id made of letters, digits and `-` (for example `qa` or
-   `store-2`); never reuse an id for something else.
-3. To record progress, change the `[status]` of the step. To say why something is stuck or changed,
-   write or update its indented note.
-4. When plans change, prefer marking the old step `[dropped]` and adding the new path over deleting
-   history. Delete a step only when it was a mistake; then also delete its arrows and connect what came
-   before it to what came after it.
-5. A branch is two or more arrows out of one step. Work that has to wait for two things gets an arrow
-   from each.
-6. Leave out `@x,y` on new steps; the page places them.
-7. Check the result with `node cli.mjs check plan.track` (exit code 1 means there are errors).
+1. 只改需要改的行，其他每一行都原样保留，包括注释、备注和 `@x,y` 位置。
+2. id 不能重复。新步骤用由字母、数字和 `-` 组成的简短新 id（比如 `qa`、`store-2`），不要把已有的 id 挪作他用。
+3. 记录进度就改步骤的 `[状态]`。为什么卡住、发生了什么变化，写在或更新它的缩进备注里。
+4. 计划变了，优先把旧步骤标成 `[dropped]` 并新增新路线，而不是删掉历史。只有写错了才删步骤；删的时候也删掉它的箭头，并把它前面的步骤连到它后面的步骤。
+5. 一个步骤连出两条以上箭头就是分支。要等两件事都完成的工作，从两边各连一条箭头过来。
+6. 新步骤不要写 `@x,y`，页面会自动放置。
+7. 用 `node cli.mjs check plan.track` 检查结果（退出码为 1 表示有错误）。

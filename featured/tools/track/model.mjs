@@ -46,26 +46,26 @@ export function parse(text) {
       const lc = line.lastIndexOf(':');
       if (lc > line.lastIndexOf('->')) { chain = line.slice(0, lc); label = line.slice(lc + 1).trim(); }
       const ids = chain.split('->').map(s => s.trim());
-      if (ids.some(x => !ID.test(x))) { doc.errors.push({ line: i, msg: 'An arrow joins ids: a -> b, or a -> b -> c.' }); return; }
+      if (ids.some(x => !ID.test(x))) { doc.errors.push({ line: i, msg: '箭头两边应该是 id：a -> b，或 a -> b -> c。' }); return; }
       for (let k = 0; k + 1 < ids.length; k++) {
         const from = ids[k], to = ids[k + 1];
-        if (from === to) { doc.errors.push({ line: i, msg: `${from} points to itself.` }); continue; }
-        if (doc.edges.some(e => e.from === from && e.to === to)) { doc.errors.push({ line: i, msg: `${from} -> ${to} is already there.`, warn: true }); continue; }
+        if (from === to) { doc.errors.push({ line: i, msg: `${from} 指向了自己。` }); continue; }
+        if (doc.edges.some(e => e.from === from && e.to === to)) { doc.errors.push({ line: i, msg: `${from} -> ${to} 重复了。`, warn: true }); continue; }
         doc.edges.push({ from, to, label: k + 2 === ids.length ? label : '', line: i });
       }
       return;
     }
     const m = line.match(NODE);
-    if (!m) { doc.errors.push({ line: i, msg: 'Not a step (id: title) or an arrow (a -> b).' }); return; }
+    if (!m) { doc.errors.push({ line: i, msg: '这一行既不是步骤（id: 标题），也不是箭头（a -> b）。' }); return; }
     const [, id, rest] = m;
-    if (doc.byId.has(id)) { doc.errors.push({ line: i, msg: `The id ${id} is used twice.` }); return; }
+    if (doc.byId.has(id)) { doc.errors.push({ line: i, msg: `id ${id} 用了两次。` }); return; }
     let title = rest, status = 'todo', x = null, y = null;
     for (;;) {
       const pos = title.match(/\s*@\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
       if (pos) { x = Math.round(+pos[1]); y = Math.round(+pos[2]); title = title.slice(0, pos.index); continue; }
       const st = title.match(/\s*\[([^\]]*)\]\s*$/);
       if (st && statusOf(st[1])) { status = statusOf(st[1]); title = title.slice(0, st.index); continue; }
-      if (st) doc.errors.push({ line: i, msg: `[${st[1]}] is not a status (${STATUSES.join(', ')}), so it is read as part of the title.`, warn: true });
+      if (st) doc.errors.push({ line: i, msg: `[${st[1]}] 不是状态（${STATUSES.join('、')}），当作标题的一部分。`, warn: true });
       break;
     }
     const n = { id, title: title.trim() || id, status, x, y, note: [], line: i, end: i, implicit: false };
@@ -79,7 +79,7 @@ export function parse(text) {
     const n = { id, title: id, status: 'todo', x: null, y: null, note: [], line: -1, end: -1, implicit: true };
     doc.nodes.push(n);
     doc.byId.set(id, n);
-    doc.errors.push({ line: e.line, msg: `${id} has no line of its own (${id}: title), so its id is shown as the title.`, warn: true });
+    doc.errors.push({ line: e.line, msg: `${id} 没有自己的步骤行（${id}: 标题），暂时用 id 当标题显示。`, warn: true });
   }
   for (const n of doc.nodes) {
     n.next = doc.edges.filter(e => e.from === n.id).map(e => e.to);
@@ -158,7 +158,7 @@ function nodeInsertAt(doc) {
 export function updateNode(text, id, patch) {
   const doc = parse(text);
   const n = doc.byId.get(id);
-  if (!n) throw new Error(`No step ${id}.`);
+  if (!n) throw new Error(`没有步骤 ${id}。`);
   const lines = split(text);
   const out = [nodeLine({ ...n, ...patch }), ...noteLines(patch.note !== undefined ? patch.note : n.note.join('\n'))];
   if (n.implicit) lines.splice(nodeInsertAt(doc), 0, ...out);
@@ -201,9 +201,9 @@ export function newId(text, title) {
 /** Add a step; with after, also an arrow from that step to the new one. Returns { text, id }. */
 export function addNode(text, { title = 'New step', status = 'todo', x = null, y = null, note = '', after = null, id } = {}) {
   id ||= newId(text, title);
-  if (!ID.test(id)) throw new Error(`"${id}" cannot be an id: use one word without spaces, colons, brackets, @ or >.`);
+  if (!ID.test(id)) throw new Error(`“${id}”不能当 id：要用一个词，不含空格、冒号、方括号、@ 或 >。`);
   const doc = parse(text);
-  if (doc.byId.has(id)) throw new Error(`The id ${id} is taken.`);
+  if (doc.byId.has(id)) throw new Error(`id ${id} 已被占用。`);
   let lines = split(text);
   if (lines.length === 1 && !lines[0]) lines = [];
   const at = nodeInsertAt(doc);
@@ -217,9 +217,9 @@ export function addNode(text, { title = 'New step', status = 'todo', x = null, y
 
 /** Add an arrow from -> to, after the last arrow (or below the steps). */
 export function addEdge(text, from, to, label = '') {
-  if (from === to) throw new Error('A step cannot come after itself.');
+  if (from === to) throw new Error('步骤不能接在自己后面。');
   const doc = parse(text);
-  if (!doc.byId.has(from) || !doc.byId.has(to)) throw new Error('Both ends of an arrow must be steps.');
+  if (!doc.byId.has(from) || !doc.byId.has(to)) throw new Error('箭头两端都必须是步骤。');
   if (doc.edges.some(e => e.from === from && e.to === to)) return text;
   const lines = split(text);
   const line = `${from} -> ${to}` + (oneLine(label) ? `: ${oneLine(label)}` : '');
@@ -275,7 +275,7 @@ export function removeNode(text, id, { reconnect = true } = {}) {
 export function setTitle(text, title) {
   const doc = parse(text);
   const lines = split(text);
-  const line = '# ' + (oneLine(title) || 'Untitled project');
+  const line = '# ' + (oneLine(title) || '未命名项目');
   if (doc.titleLine >= 0) lines[doc.titleLine] = line;
   else lines.unshift(line, '');
   return lines.join('\n');

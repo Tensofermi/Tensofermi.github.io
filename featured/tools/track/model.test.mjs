@@ -12,13 +12,13 @@ const diff = (a, b) => ({ added: lines(b).filter(l => !lines(a).includes(l)), re
 test('the sample parses cleanly', () => {
   const d = M.parse(sample);
   assert.deepEqual(d.errors, []);
-  assert.equal(d.title, 'Mobile app 1.0');
+  assert.equal(d.title, '手机 App 1.0');
   assert.equal(d.nodes.length, 9);
   assert.equal(d.edges.length, 10);
   assert.equal(d.byId.get('push').status, 'blocked');
-  assert.deepEqual(d.byId.get('api').note, ['Login is done; sync is in progress.']);
+  assert.deepEqual(d.byId.get('api').note, ['登录已完成，同步接口在做。']);
   assert.deepEqual(d.byId.get('app').prev.sort(), ['api', 'design']);
-  assert.equal(d.edges.find(e => e.from === 'push').label, 'needed for review');
+  assert.equal(d.edges.find(e => e.from === 'push').label, '审核需要');
 });
 
 test('step lines: status, places, aliases and odd titles', () => {
@@ -54,13 +54,13 @@ test('layout: columns by the arrows, a branch below its start, places kept', () 
 });
 
 test('updateNode changes one step and its note only', () => {
-  const t = M.updateNode(sample, 'push', { status: 'done', note: 'Approved on Dec 26.' });
+  const t = M.updateNode(sample, 'push', { status: 'done', note: '12 月 26 日已批。' });
   assert.deepEqual(diff(sample, t), {
-    added: ['push: Push notifications [done]', '  Approved on Dec 26.'],
-    removed: ['push: Push notifications [blocked]', '  Waiting for the Apple developer account to be approved.'],
+    added: ['push: 推送通知 [done]', '  12 月 26 日已批。'],
+    removed: ['push: 推送通知 [blocked]', '  在等苹果开发者账号审批。'],
   });
-  const u = M.updateNode(sample, 'beta', { title: 'Beta with 50 users' });
-  assert.deepEqual(diff(sample, u), { added: ['beta: Beta with 50 users [todo]'], removed: ['beta: Beta with 20 users [todo]'] });
+  const u = M.updateNode(sample, 'beta', { title: '50 人内测' });
+  assert.deepEqual(diff(sample, u), { added: ['beta: 50 人内测 [todo]'], removed: ['beta: 20 人内测 [todo]'] });
   const v = M.updateNode('a: A\na -> b', 'b', { status: 'doing' });
   assert.equal(M.parse(v).byId.get('b').implicit, false);
   assert.equal(M.parse(v).errors.length, 0);
@@ -79,18 +79,18 @@ test('addNode and addEdge append in the right places', () => {
   assert.equal(empty.text, 'first: First [todo]');
   const titled = M.addEdge(M.addNode(M.addNode('# P', { id: 'a', title: 'A' }).text, { id: 'b', title: 'B' }).text, 'a', 'b');
   assert.equal(titled, '# P\n\na: A [todo]\nb: B [todo]\n\na -> b\n');
-  assert.throws(() => M.addNode(sample, { id: 'brief' }), /taken/);
-  assert.throws(() => M.addEdge(sample, 'brief', 'brief'), /itself/);
+  assert.throws(() => M.addNode(sample, { id: 'brief' }), /占用/);
+  assert.throws(() => M.addEdge(sample, 'brief', 'brief'), /自己/);
   assert.equal(M.addEdge(sample, 'brief', 'design'), sample);
 });
 
 test('removeEdge splits a chain only when it has to', () => {
   const t = M.removeEdge(sample, 'design', 'app');
   assert.deepEqual(diff(sample, t), { added: ['brief -> design'], removed: ['brief -> design -> app'] });
-  const u = M.setEdgeLabel(sample, 'beta', 'store', 'two weeks');
-  assert.ok(lines(u).includes('app -> beta') && lines(u).includes('beta -> store: two weeks') && lines(u).includes('store -> launch'));
+  const u = M.setEdgeLabel(sample, 'beta', 'store', '两周');
+  assert.ok(lines(u).includes('app -> beta') && lines(u).includes('beta -> store: 两周') && lines(u).includes('store -> launch'));
   assert.equal(M.parse(u).edges.length, 10);
-  assert.equal(M.setEdgeLabel(sample, 'push', 'store', 'needed for review'), sample);
+  assert.equal(M.setEdgeLabel(sample, 'push', 'store', '审核需要'), sample);
 });
 
 test('removeNode keeps the chain and removes its note', () => {
@@ -100,7 +100,7 @@ test('removeNode keeps the chain and removes its note', () => {
   assert.ok(d.edges.some(e => e.from === 'app' && e.to === 'store'));
   assert.equal(d.errors.length, 0);
   const u = M.removeNode(sample, 'push');
-  assert.ok(!u.includes('Apple developer'));
+  assert.ok(!u.includes('苹果开发者'));
   assert.ok(M.parse(u).edges.some(e => e.from === 'app' && e.to === 'store'));
   const v = M.removeNode(sample, 'push', { reconnect: false });
   assert.equal(M.parse(v).edges.length, 8);
@@ -108,7 +108,7 @@ test('removeNode keeps the chain and removes its note', () => {
 
 test('positions: set, clear, and the title', () => {
   const t = M.setPositions(sample, new Map([['brief', { x: 10, y: 20 }], ['api', { x: 260, y: 120 }]]));
-  assert.deepEqual(diff(sample, t).added, ['brief: Product brief [done] @10,20', 'api: Backend API [doing] @260,120']);
+  assert.deepEqual(diff(sample, t).added, ['brief: 需求文档 [done] @10,20', 'api: 后端接口 [doing] @260,120']);
   assert.equal(M.parse(t).byId.get('api').note.length, 1);
   assert.equal(M.clearPositions(t), sample);
   assert.equal(M.setTitle(sample, 'App 1.0').split('\n')[0], '# App 1.0');
