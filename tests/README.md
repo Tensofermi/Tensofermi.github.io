@@ -8,7 +8,7 @@ Unit tests, browser smoke tests, the piano's tuning tests and live AI tests.
 node --test featured/werewolf/werewolf.test.mjs js/llm/llm.test.mjs featured/piano/piano.test.mjs featured/tools/track/model.test.mjs
 ```
 
-- `featured/tools/track/model.test.mjs`: the .track format: tokenizing, scheduling (lags, conflicts, loops), blockers, and the text edits behind every button and drag (one line changed, comments kept, chains kept on delete).
+- `featured/tools/track/model.test.mjs`: the .track format: steps, statuses, notes, arrows and chains, the automatic layout, and the text edits behind every button and drag (only the needed lines change, chains are kept on delete).
 
 - `js/llm/llm.test.mjs`: the shared model client: SSE parsing for both wire formats, tool calls, reasoning, usage, error mapping and retries, model lists.
 - `featured/piano/piano.test.mjs`: the 88-key layout, equal-temperament frequencies, the choice of recording for each key, and the pitch estimator on synthetic piano tones.
@@ -39,20 +39,20 @@ E2E_WRITE_TUNING=1 python tests/e2e/piano.py --only tuning   # re-measure and re
 ## 4. Project Tracker (browser, no key)
 
 ```sh
-python tests/e2e/track.py [--only render,chart,inspector,source,board,agent,layout]
-DEEPSEEK_API_KEY=sk-... python tests/e2e/track.py --only agent_live
+python tests/e2e/track.py [--only render,panel,drag,connect,keys,arrows,source,projects,layout]
 ```
 
 | Test | What it checks |
 |---|---|
-| `render` | The sample draws every lane, step, milestone, event, arrow, blocker and slip; selecting an event highlights what it hit; zoom. |
-| `chart` | Dragging a bar (waiting time for followers, new start plus recorded plan for dated steps), stretching by the right edge, click to select, undo and redo. |
-| `inspector` | Title, priority, blockers (add, resolve), delay, next step, branch, events, delete that keeps chains; survives a reload. |
-| `source` | Typing in the source draws at once; problems are listed and lead to their line; chart and source selection follow each other. |
-| `board` | Columns by status, drag to change status, blocked cards stay put; .track and JSON downloads. |
-| `agent` | With a mocked model: the prompt carries FORMAT.md, the diff shows one changed line, apply and undo. |
-| `layout` | Dark and phone: no sideways scrolling, board, source and format reference. |
-| `agent_live` | A real model resolves a blocker, adds one and stretches a step, leaving every other line as it was. Only with `--only agent_live`. |
+| `render` | The sample draws every step, arrow and label; statuses, the legend and the overview; the first view shows the whole map; zoom. |
+| `panel` | Status, title and note fields change one step's lines; arrows added and removed from the panel; next step; delete keeps the chain; undo; reload. |
+| `drag` | A drag writes the places of all steps, so nothing jumps; a second drag changes one line; tidy up and undo; a click is not a drag; panning. |
+| `connect` | Dragging a step's dot to another step draws an arrow; to an empty spot it adds the next step there. |
+| `keys` | Double-click adds a step; Tab, Delete, Ctrl+Z, Ctrl+Shift+Z, Escape. |
+| `arrows` | Select an arrow by its label or its line; label, reverse, delete. |
+| `source` | Typing in the source draws at once; problems are listed and lead to their line; caret and selection follow each other. |
+| `projects` | New, rename, download, switch, kept after reload, delete; the format reference. |
+| `layout` | Dark and phone: no sideways scrolling, one-row toolbar, a readable zoom (the phone opens on the work in progress), the source editor. |
 
 ## 5. Live AI tests (browser, real DeepSeek key)
 

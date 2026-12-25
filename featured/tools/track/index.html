@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Project Tracker · Tensofermi</title>
-  <meta name="description" content="Track a project as branching lanes on a timeline: steps, dependencies, blockers and the surprises that moved them. The whole plan is one plain-text file that people and LLM agents can edit directly.">
+  <meta name="description" content="Draw a project as steps and arrows, mark where each step stands, and drag things around when plans change. The whole map is one plain-text file that people and LLM agents can edit directly.">
   <link rel="icon" href="../../../images/main.png">
   <script>
     (function () {
@@ -16,7 +16,7 @@
     })();
   </script>
   <link rel="stylesheet" href="../../../css/lab-bar.css?v=20261220a">
-  <link rel="stylesheet" href="track.css?v=20261224a">
+  <link rel="stylesheet" href="track.css?v=20261225a">
 </head>
 <body class="tk-body">
   <header class="lab-bar">
@@ -28,76 +28,66 @@
   </header>
 
   <main class="tk-app">
-    <section class="tk-main" aria-label="Plan">
+    <section class="tk-main" aria-label="Map">
       <div class="tk-toolbar">
-        <div class="tk-group tk-docs">
+        <div class="tk-group">
           <select id="doc-select" aria-label="Project"></select>
           <details class="tk-menu" id="doc-menu">
             <summary aria-label="Project menu" title="Project menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></summary>
             <div class="tk-menu-list" role="menu">
               <button type="button" data-act="new" role="menuitem">New project</button>
-              <button type="button" data-act="duplicate" role="menuitem">Duplicate</button>
-              <hr>
+              <button type="button" data-act="import" role="menuitem">Import a .track file…</button>
               <button type="button" data-act="link" role="menuitem" id="act-link">Open a file on this computer (live)…</button>
-              <button type="button" data-act="import" role="menuitem">Import .track file…</button>
-              <button type="button" data-act="reload-src" role="menuitem" id="act-reload-src" hidden>Reload from source URL</button>
-              <hr>
               <button type="button" data-act="export" role="menuitem">Download .track</button>
-              <button type="button" data-act="json" role="menuitem">Download resolved JSON</button>
-              <button type="button" data-act="format" role="menuitem">Format reference</button>
               <hr>
+              <button type="button" data-act="format" role="menuitem">Format reference</button>
               <button type="button" data-act="sample" role="menuitem">Open the sample project</button>
               <button type="button" data-act="delete" role="menuitem" class="tk-danger">Delete this project</button>
             </div>
           </details>
-          <input type="file" id="file-input" accept=".track,.txt,text/plain" hidden>
+          <input type="file" id="file-input" accept=".track,.txt,.md,text/plain" hidden>
         </div>
         <div class="tk-group">
-          <button type="button" class="tk-btn" id="add-step" title="Add a step (after the selected one)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Step</button>
-          <button type="button" class="tk-btn" id="add-lane" title="Add a lane (a branch of work)"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="8" r="2.2"/><path d="M6 8.2v7.6M18 10.2c0 4-6 3.5-10.2 6.6"/></svg>Lane</button>
-          <button type="button" class="tk-btn" id="add-mile" title="Add a milestone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l8 8-8 8-8-8z"/></svg>Milestone</button>
-          <button type="button" class="tk-btn" id="add-block" title="Add a blocker to the selected step"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M6.5 17.5l11-11"/></svg>Blocker</button>
-          <button type="button" class="tk-btn" id="add-event" title="Log something that happened and changed the plan"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/></svg>Event</button>
+          <button type="button" class="tk-btn" id="add-step" aria-label="Add a step" title="Add a step (Tab adds one after the selected step)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Step</span></button>
+          <button type="button" class="tk-btn" id="tidy" aria-label="Tidy up" title="Lay the map out again from the arrows"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="6" height="5" rx="1.2"/><rect x="15" y="4" width="6" height="5" rx="1.2"/><rect x="15" y="15" width="6" height="5" rx="1.2"/><path d="M9 6.5h6M12 6.5v11h3"/></svg><span>Tidy up</span></button>
         </div>
         <div class="tk-group tk-right">
-          <div class="tk-seg" role="group" aria-label="View">
-            <button type="button" data-view="timeline" aria-pressed="true">Timeline</button>
-            <button type="button" data-view="board" aria-pressed="false">Board</button>
-          </div>
           <button type="button" class="tk-icon" id="undo" title="Undo (Ctrl+Z)" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
           <button type="button" class="tk-icon" id="redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg></button>
         </div>
       </div>
 
-      <div class="tk-strip" id="strip"></div>
-      <div class="tk-view" id="timeline" tabindex="-1"></div>
-      <div class="tk-view tk-board" id="board" hidden></div>
+      <div class="fl-canvas" id="canvas" tabindex="0" aria-label="Project map">
+        <div class="fl-world" id="world">
+          <svg class="fl-edges" id="edges" width="1" height="1" aria-hidden="true"></svg>
+          <div id="nodes"></div>
+          <div id="labels"></div>
+        </div>
+        <div class="fl-empty" id="empty" hidden>
+          <p>No steps yet.</p>
+          <button type="button" class="tk-primary" id="add-first">Add the first step</button>
+          <p class="tk-muted">or double-click anywhere on the map</p>
+        </div>
+        <div class="fl-legend" id="legend"></div>
+        <div class="fl-zoom" role="group" aria-label="Zoom">
+          <button type="button" id="zoom-out" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+          <button type="button" id="zoom-fit" title="Show the whole map"><span id="zoom-label">100%</span></button>
+          <button type="button" id="zoom-in" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg></button>
+        </div>
+      </div>
     </section>
 
     <aside class="tk-panel" aria-label="Inspector">
       <nav class="tk-tabs" role="tablist">
         <button type="button" role="tab" data-tab="details" aria-selected="true">Details</button>
         <button type="button" role="tab" data-tab="source" aria-selected="false">Source <span class="tk-badge" id="diag-badge" hidden></span></button>
-        <button type="button" role="tab" data-tab="agent" aria-selected="false">Agent</button>
       </nav>
       <div class="tk-pane" id="pane-details" role="tabpanel"></div>
       <div class="tk-pane tk-pane-source" id="pane-source" role="tabpanel" hidden>
-        <p class="tk-hint">This text is the plan. Edit it here, in your own editor through a linked file, or let an agent edit it. The chart redraws as you type.</p>
-        <div class="tk-editor" id="editor">
-          <div class="tk-ed-inner">
-            <pre class="tk-ed-hl" id="ed-hl" aria-hidden="true"></pre>
-            <textarea id="ed-text" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Plan source"></textarea>
-          </div>
-        </div>
+        <p class="tk-hint">This text is the map. Edit it here, in your own editor through a linked file, or let an agent edit it; the map redraws as you type.</p>
+        <textarea id="ed-text" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Map source"></textarea>
         <div class="tk-diags" id="diags"></div>
-      </div>
-      <div class="tk-pane" id="pane-agent" role="tabpanel" hidden>
-        <p class="tk-hint">Say what happened in plain words. A model edits the source by the <a href="FORMAT.md" data-act="format">format rules</a>; you see the change line by line before it is applied. Requests go from this page straight to the provider you choose.</p>
-        <div class="tk-conn" id="agent-conn"></div>
-        <textarea id="agent-input" rows="4" placeholder="e.g. CI is back since today. Store review was rejected: add 3 days and a blocker for the privacy form."></textarea>
-        <div class="tk-chips" id="agent-examples"></div>
-        <div class="tk-row"><button type="button" class="tk-primary" id="agent-send">Propose a change</button><button type="button" class="tk-btn" id="agent-stop" hidden>Stop</button><span class="tk-muted" id="agent-status" aria-live="polite"></span></div>
-        <div id="agent-result"></div>
+        <div class="tk-row"><button type="button" class="tk-btn" id="copy-agent">Copy for an agent</button><button type="button" class="tk-btn" data-act="format">Format reference</button></div>
       </div>
     </aside>
   </main>
@@ -110,6 +100,6 @@
   <div class="tk-toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="../../../js/lab.js?v=20261222a"></script>
-  <script type="module" src="app.mjs?v=20261224a"></script>
+  <script type="module" src="app.mjs?v=20261225a"></script>
 </body>
 </html>

@@ -1,26 +1,21 @@
-"""Project Tracker: drawing, editing from the chart, the inspector and the source, the board, and the agent.
+"""Project Tracker: the map, editing from the map and the panel, the source, projects, layouts.
 
-    python track.py                        # all tests against a local server (the agent is mocked)
-    python track.py --only agent_live      # the agent against a real model (needs DEEPSEEK_API_KEY)
+    python track.py [--only render,panel,drag,connect,keys,arrows,source,projects,layout]
 
 Each test starts from a fresh browser context, so it begins with the sample project.
 """
 from __future__ import annotations
 
-import json
-import os
 import re
 
-from harness import Report, Watch, overflow, run, seed_connection
+from harness import Report, Watch, overflow, run
 
 PAGE = "/featured/tools/track/index.html"
 
 
-def open_page(browser, base, viewport=None, theme="light", init=None):
+def open_page(browser, base, viewport=None, theme="light"):
     ctx = browser.new_context(viewport=viewport or {"width": 1440, "height": 900}, accept_downloads=True)
     ctx.add_init_script(f"localStorage.setItem('site-theme', '{theme}')")
-    if init:
-        init(ctx)
     page = ctx.new_page()
     watch = Watch(page)
     page.goto(base + PAGE)
@@ -33,124 +28,207 @@ def text(page):
     return page.evaluate("window.__track.state.text")
 
 
-def line_of(page, ident):
-    return next((l for l in text(page).split("\n") if re.match(rf"^\w+ {re.escape(ident)}( |$)", l)), "")
+def line(page, ident):
+    return next((l for l in text(page).split("\n") if l.startswith(ident + ":")), "")
 
 
-def item(page, ident):
-    return page.evaluate("id => { const n = window.__track.state.doc.byId.get(id); return n && { s: n.s, e: n.e, state: n.state, lane: n.lane, title: n.title }; }", ident)
+def sel(page):
+    return page.evaluate("window.__track.state.sel")
 
 
-def drag(page, selector, dx):
-    box = page.locator(selector).bounding_box()
-    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+def node(page, ident):
+    return page.locator(f'.fl-node[data-id="{ident}"]')
+
+
+def center(page, ident):
+    b = node(page, ident).bounding_box()
+    return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+
+
+def drag(page, x, y, x2, y2, steps=10):
     page.mouse.move(x, y)
     page.mouse.down()
-    for i in range(1, 9):
-        page.mouse.move(x + dx * i / 8, y)
+    for i in range(1, steps + 1):
+        page.mouse.move(x + (x2 - x) * i / steps, y + (y2 - y) * i / steps)
     page.mouse.up()
     page.wait_for_timeout(150)
+
+
+def handle(page, ident):
+    node(page, ident).hover()
+    b = page.locator(f'.fl-node[data-id="{ident}"] .fl-handle').bounding_box()
+    return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+
+
+def empty_spot(page):
+    """A point on the map well below every step."""
+    c = page.locator("#canvas").bounding_box()
+    return c["x"] + c["width"] * 0.5, c["y"] + c["height"] - 110
+
+
+def editor_selection(page):
+    return page.evaluate("(() => { const t = document.querySelector('#ed-text'); return t.value.slice(t.selectionStart, t.selectionEnd); })()")
 
 
 def test_render(browser, base, r: Report):
     page, watch = open_page(browser, base)
-    doc = page.evaluate("(() => { const d = window.__track.state.doc; return { nodes: d.nodes.length, events: d.events.length, lanes: d.lanes.length, diags: d.diags.filter(x => x.level !== 'info').length }; })()")
-    r.check("sample parses cleanly", doc["diags"] == 0, doc)
-    r.check("every step and milestone is drawn", page.locator(".tk-item").count() == doc["nodes"], page.locator(".tk-item").count())
-    r.check("every event is drawn", page.locator(".tk-ev").count() == doc["events"])
-    r.check("every lane has a label", page.locator(".tk-lane-label[data-id]").count() == doc["lanes"])
-    r.check("dependency arrows are drawn", page.locator(".tk-edge").count() >= 12, page.locator(".tk-edge").count())
-    r.check("blocked step is hatched and flagged", page.locator('.tk-item[data-id="sync"].st-blocked .tk-blk').count() == 1)
-    r.check("slip shows on the bar", "+5d" in page.locator('.tk-item[data-id="sync"] .tk-label').text_content())
-    r.check("dropped lane is greyed", page.locator('.tk-lane-label.ls-dropped').count() == 1)
-    r.check("summary strip reports the finish slip", "+3 d" in page.locator("#strip").inner_text(), page.locator("#strip").inner_text())
-    r.check("today is in view", page.evaluate("(() => { const s = document.querySelector('.tk-scroll'); const t = document.querySelector('.tk-today').getBoundingClientRect(); const b = s.getBoundingClientRect(); return t.left > b.left + 190 && t.left < b.right; })()"))
-    page.click('.tk-ev[data-id="northwind"]')
-    r.check("selecting an event highlights what it hit", page.locator(".tk-hit").count() >= 2, page.locator(".tk-hit").count())
-    page.click('[data-zoom="8"]')
-    r.check("month zoom narrows the chart", page.evaluate("window.__track.state.dayW") == 8)
-    page.click('[data-zoom="22"]')
+    d = page.evaluate("(() => { const d = window.__track.state.doc; return { nodes: d.nodes.length, edges: d.edges.length, labels: d.edges.filter(e => e.label).length, errors: d.errors.length }; })()")
+    r.check("sample parses cleanly", d["errors"] == 0, d)
+    r.check("every step is drawn", page.locator(".fl-node").count() == d["nodes"])
+    r.check("every arrow is drawn", page.locator(".fl-edge:not(.temp)").count() == d["edges"], page.locator(".fl-edge:not(.temp)").count())
+    r.check("arrow labels are drawn", page.locator(".fl-label").count() == d["labels"])
+    r.check("status shows on the cards", "st-blocked" in node(page, "push").get_attribute("class") and "BLOCKED" in node(page, "push").inner_text().upper())
+    r.check("a dropped plan stays on the map", "st-dropped" in node(page, "web").get_attribute("class"))
+    r.check("arrows out of done steps are marked", page.locator(".fl-edge.walked").count() >= 3)
+    legend = page.locator("#legend").inner_text().replace("\n", " ")
+    r.check("legend counts", "Doing 2" in legend and "25% done" in legend, legend)
+    r.check("overview lists doing and blocked", page.locator("#pane-details .tk-list li").count() >= 3)
+    vis = page.evaluate("""(() => { const c = document.querySelector('#canvas').getBoundingClientRect();
+      return [...document.querySelectorAll('.fl-node')].every(n => { const b = n.getBoundingClientRect(); return b.left >= c.left && b.right <= c.right && b.top >= c.top && b.bottom <= c.bottom; }); })()""")
+    r.check("the whole map fits on first view", vis)
+    k = page.evaluate("window.__track.state.view.k")
+    page.click("#zoom-in")
+    r.check("zoom in", page.evaluate("window.__track.state.view.k") > k)
+    page.click("#zoom-fit")
+    r.check("fit", abs(page.evaluate("window.__track.state.view.k") - k) < 0.01)
     r.check("no errors", not watch.errors, watch.errors)
     page.context.close()
 
 
-def test_chart_edits(browser, base, r: Report):
+def test_panel(browser, base, r: Report):
     page, watch = open_page(browser, base)
-    before = item(page, "perf")
-    drag(page, '.tk-item[data-id="perf"] .tk-bar', 2 * 22)
-    r.check("dragging a follower adds waiting time", "after=sync+2" in line_of(page, "perf"), line_of(page, "perf"))
-    r.check("…and moves it two days", item(page, "perf")["s"] == before["s"] + 2)
-    r.check("…and moves what waits for it", item(page, "store")["s"] >= before["e"] + 2)
-    drag(page, '.tk-item[data-id="spec"] .tk-bar', -22)
-    r.check("dragging a dated step rewrites start and records the plan", "start=2026-11-30" in line_of(page, "spec") and "plan=2026-12-01..2026-12-04" in line_of(page, "spec"), line_of(page, "spec"))
-    handle = page.locator('.tk-item[data-id="launch"] .tk-handle')
-    box = handle.bounding_box()
-    page.mouse.move(box["x"] + 5, box["y"] + 10)
-    page.mouse.down()
-    for i in range(1, 6):
-        page.mouse.move(box["x"] + 5 + 22 * i / 5, box["y"] + 10)
-    page.mouse.up()
-    page.wait_for_timeout(150)
-    r.check("dragging the right edge stretches a step", "days=5" in line_of(page, "launch") and "plan=" in line_of(page, "launch"), line_of(page, "launch"))
-    page.click('.tk-item[data-id="perf"] .tk-bar')
-    r.check("a click selects", page.locator("#pane-details .tk-title").input_value() == "Load test")
-    page.keyboard.press("Escape")
-    page.keyboard.press("Control+z")
-    page.keyboard.press("Control+z")
-    page.keyboard.press("Control+z")
-    r.check("undo three times restores the sample", "after=sync days=3" in line_of(page, "perf") and "start=2026-12-01" in line_of(page, "spec"), line_of(page, "perf"))
-    page.keyboard.press("Control+Shift+z")
-    r.check("redo", "after=sync+2" in line_of(page, "perf"))
-    r.check("no errors", not watch.errors, watch.errors)
-    page.context.close()
-
-
-def test_inspector(browser, base, r: Report):
-    page, watch = open_page(browser, base)
-    page.click('.tk-item[data-id="sync"] .tk-bar')
-    title = page.locator("#pane-details .tk-title")
-    title.fill("Sync engine v2")
-    title.press("Enter")
-    page.wait_for_timeout(100)
-    r.check("title edit writes one line", line_of(page, "sync").startswith('step sync "Sync engine v2" after=auth'), line_of(page, "sync"))
-    page.click('[data-set="pri"][data-v="P0"]')
-    r.check("priority swap", "pri=P0" in line_of(page, "sync"))
-    page.fill("#new-block", "Waiting for staging")
-    page.click('[data-act="block-add"]')
-    blocks = [l for l in text(page).split("\n") if l.startswith("block ") and "on=sync" in l]
-    r.check("blocker added after the step's other blockers", len(blocks) == 2 and blocks[0].startswith("block ci ") and "since=2026-12-24" in blocks[-1], blocks)
-    page.locator('[data-act="resolve"]').first.click()
-    r.check("resolve sets until", "until=2026-12-24" in line_of(page, "ci"), line_of(page, "ci"))
-    page.locator('[data-act="resolve"]').first.click()
-    r.check("with both resolved the step is doing again", item(page, "sync")["state"] == "doing")
-    page.fill("#delay-n", "3")
-    page.click('[data-act="delay"]')
-    r.check("delay keeps following auth", "after=auth+3" in line_of(page, "sync"), line_of(page, "sync"))
+    node(page, "push").click()
+    r.check("click selects", "sel" in node(page, "push").get_attribute("class"))
+    r.check("panel shows the step", page.input_value('[data-f="title"]') == "Push notifications")
+    page.click('[data-status="done"]')
+    r.check("status button changes one line", line(page, "push") == "push: Push notifications [done]", line(page, "push"))
+    page.fill('[data-f="title"]', "Push and email")
+    r.check("title field changes the line", line(page, "push") == "push: Push and email [done]")
+    r.check("card redraws", "Push and email" in node(page, "push").inner_text())
+    page.fill('[data-f="note"]', "Approved on Dec 26.\nShipped.")
+    r.check("note field writes indented lines", "push: Push and email [done]\n  Approved on Dec 26.\n  Shipped." in text(page))
+    page.select_option('[data-f="connect"]', "launch")
+    r.check("draw an arrow from the panel", "push -> launch" in text(page))
+    page.click('.tk-chip[data-go="launch"] [data-unlink]')
+    r.check("remove an arrow from the panel", "push -> launch" not in text(page))
+    n0 = page.locator(".fl-node").count()
     page.click('[data-act="next"]')
-    new_id = page.evaluate("window.__track.state.sel")
-    r.check("next step follows the selected one", f"lane=core after=sync days=3" in line_of(page, new_id), line_of(page, new_id))
-    page.keyboard.type("Hardening")
+    new = sel(page)["id"]
+    r.check("next step adds a step and an arrow", page.locator(".fl-node").count() == n0 + 1 and f"push -> {new}" in text(page), new)
+    r.check("its title is ready to type", page.evaluate("document.activeElement.dataset.f") == "title")
+    page.keyboard.type("Email campaign")
     page.keyboard.press("Enter")
-    r.check("new step's title is focused and saved", 'step %s "Hardening"' % new_id in text(page), line_of(page, new_id))
-    page.click('[data-act="branch"]')
-    lanes = [l for l in text(page).split("\n") if l.startswith("lane ")]
-    sel = page.evaluate("window.__track.state.sel")
-    r.check("branch makes a lane and a step that waits for the source", len(lanes) == 7 and f"after={new_id}" in line_of(page, sel), (lanes[-1], line_of(page, sel)))
-    page.keyboard.press("Enter")
-    page.click('.tk-item[data-id="store"] .tk-bar')
-    page.click("#add-event")
-    ev = page.evaluate("window.__track.state.sel")
-    r.check("event logged today against the selection", "date=2026-12-24 kind=change hits=store" in line_of(page, ev), line_of(page, ev))
-    page.click('[data-set="kind"][data-v="incident"]')
-    r.check("event kind", "kind=incident" in line_of(page, ev))
-    page.click('.tk-item[data-id="offline"] .tk-bar')
-    page.once("dialog", lambda d: d.accept())
+    r.check("typed title is saved", line(page, new).startswith(f"{new}: Email campaign"), line(page, new))
+    node(page, "beta").click()
     page.click('#pane-details [data-act="delete"]')
-    r.check("delete keeps the chain: store now waits for ui and auth", re.search(r"after=perf,ui,auth|after=ui,auth,perf|after=perf,ui,auth", line_of(page, "store")) is not None or ("ui" in line_of(page, "store") and "auth" in line_of(page, "store")), line_of(page, "store"))
-    r.check("delete removed the hit from events", " hits=sso " in line_of(page, "northwind"), line_of(page, "northwind"))
+    r.check("delete keeps the chain", "beta" not in page.evaluate("[...window.__track.state.doc.byId.keys()]") and "app -> store" in text(page))
+    page.click("#undo")
+    r.check("undo brings it back", "app -> beta -> store -> launch" in text(page))
     page.reload()
     page.wait_for_function("window.__track && window.__track.state.doc")
-    r.check("changes survive a reload", 'step sync "Sync engine v2"' in text(page))
+    r.check("survives a reload", "Email campaign" in text(page) and "Push and email" in text(page))
+    r.check("no errors", not watch.errors, watch.errors)
+    page.context.close()
+
+
+def test_drag(browser, base, r: Report):
+    page, watch = open_page(browser, base)
+    before = node(page, "brief").bounding_box()
+    x, y = center(page, "launch")
+    drag(page, x, y, x, y + 120)
+    r.check("a dragged step gets a place", re.fullmatch(r"launch: Launch \[todo\] @-?\d+,-?\d+", line(page, "launch")), line(page, "launch"))
+    r.check("the others get their places too, so nothing jumps", all("@" in line(page, i) for i in ["brief", "design", "api", "beta"]))
+    after = node(page, "brief").bounding_box()
+    r.check("the others stay where they were", abs(before["x"] - after["x"]) < 1 and abs(before["y"] - after["y"]) < 1)
+    t0 = text(page)
+    ly = line(page, "launch").split(",")[-1]
+    x, y = center(page, "launch")
+    drag(page, x, y, x + 60, y)
+    changed = [l for l in text(page).split("\n") if l not in t0.split("\n")]
+    r.check("a second drag changes only that line", len(changed) == 1 and changed[0].startswith("launch:") and changed[0].endswith("," + ly), changed)
+    page.click("#tidy")
+    places = lambda: len(re.findall(r" @-?\d+,-?\d+$", text(page), re.M))
+    r.check("tidy up removes all places", places() == 0, places())
+    page.click("#undo")
+    r.check("undo tidy", places() == 9, places())
+    t0 = text(page)
+    node(page, "api").click()
+    r.check("a click is not a drag", text(page) == t0)
+    c = page.locator("#canvas").bounding_box()
+    v0 = page.evaluate("window.__track.state.view.x")
+    drag(page, c["x"] + 30, c["y"] + 30, c["x"] + 130, c["y"] + 30)
+    r.check("dragging the background pans", abs(page.evaluate("window.__track.state.view.x") - v0 - 100) < 2 and text(page) == t0)
+    r.check("no errors", not watch.errors, watch.errors)
+    page.context.close()
+
+
+def test_connect(browser, base, r: Report):
+    page, watch = open_page(browser, base)
+    hx, hy = handle(page, "web")
+    tx, ty = center(page, "launch")
+    drag(page, hx, hy, tx, ty)
+    r.check("drag the dot to a step: an arrow", "web -> launch" in text(page))
+    r.check("the new arrow is selected", (sel(page) or {}).get("type") == "edge")
+    n0 = page.locator(".fl-node").count()
+    hx, hy = handle(page, "launch")
+    ex, ey = empty_spot(page)
+    drag(page, hx, hy, ex, ey)
+    new = (sel(page) or {}).get("id")
+    r.check("drag the dot to an empty spot: a next step", page.locator(".fl-node").count() == n0 + 1 and f"launch -> {new}" in text(page), new)
+    b = node(page, new).bounding_box()
+    r.check("the new step is where it was dropped", abs(b["x"] - ex) < 40 and abs(b["y"] + b["height"] / 2 - ey) < 40, (b, ex, ey))
+    page.keyboard.press("Escape")
+    hx, hy = handle(page, "brief")
+    drag(page, hx, hy, hx + 10, hy + 5)
+    r.check("a tiny drag adds nothing", page.locator(".fl-node").count() == n0 + 1)
+    r.check("no errors", not watch.errors, watch.errors)
+    page.context.close()
+
+
+def test_keys(browser, base, r: Report):
+    page, watch = open_page(browser, base)
+    n0 = page.locator(".fl-node").count()
+    ex, ey = empty_spot(page)
+    page.mouse.dblclick(ex, ey)
+    page.wait_for_timeout(150)
+    r.check("double-click adds a step there", page.locator(".fl-node").count() == n0 + 1)
+    page.keyboard.type("Hotfix")
+    page.keyboard.press("Enter")
+    first = sel(page)["id"]
+    r.check("and its title is typed", line(page, first).startswith(f"{first}: Hotfix [todo] @"), line(page, first))
+    page.keyboard.press("Tab")
+    nxt = sel(page)["id"]
+    r.check("Tab adds the next step", nxt != first and f"{first} -> {nxt}" in text(page))
+    page.keyboard.press("Enter")
+    node(page, nxt).click()
+    page.keyboard.press("Delete")
+    r.check("Delete removes it", nxt not in text(page))
+    page.keyboard.press("Control+z")
+    r.check("Ctrl+Z undoes", f"{first} -> {nxt}" in text(page))
+    page.keyboard.press("Control+Shift+z")
+    r.check("Ctrl+Shift+Z redoes", nxt not in text(page))
+    page.keyboard.press("Escape")
+    r.check("Escape clears the selection", sel(page) is None)
+    r.check("no errors", not watch.errors, watch.errors)
+    page.context.close()
+
+
+def test_arrows(browser, base, r: Report):
+    page, watch = open_page(browser, base)
+    page.click(".fl-label")
+    r.check("click a label: its arrow", page.input_value('[data-f="label"]') == "needed for review")
+    page.fill('[data-f="label"]', "for the review")
+    r.check("label field changes the line", "push -> store: for the review" in text(page))
+    page.click('[data-act="reverse"]')
+    r.check("reverse", "store -> push: for the review" in text(page) and "push -> store" not in text(page))
+    page.click('#pane-details [data-act="delete"]')
+    r.check("delete an arrow", "store -> push" not in text(page) and page.locator(".fl-label").count() == 0)
+    page.click("#undo")
+    page.keyboard.press("Escape")
+    hit = page.evaluate("""(() => { const p = document.querySelector('.fl-hit[data-from="app"][data-to="push"]');
+      const m = p.getPointAtLength(p.getTotalLength() / 2), ctm = p.getScreenCTM(); return [m.x * ctm.a + ctm.e, m.y * ctm.d + ctm.f]; })()""")
+    page.mouse.click(*hit)
+    r.check("click an arrow: it is selected", sel(page) == {"type": "edge", "from": "app", "to": "push"}, sel(page))
     r.check("no errors", not watch.errors, watch.errors)
     page.context.close()
 
@@ -158,108 +236,59 @@ def test_inspector(browser, base, r: Report):
 def test_source(browser, base, r: Report):
     page, watch = open_page(browser, base)
     page.click('[data-tab="source"]')
-    page.evaluate("""() => { const ta = document.querySelector('#ed-text'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }""")
-    page.keyboard.type('\nstep extra "Extra work" lane=release after=ga days=2')
-    page.wait_for_timeout(450)
-    r.check("typing in the source draws the new step", page.locator('.tk-item[data-id="extra"]').count() == 1)
-    r.check("highlight layer matches the text", page.evaluate("document.querySelector('#ed-hl').children.length === document.querySelector('#ed-text').value.split('\\n').length"))
-    page.keyboard.type('\nstep bad "Bad" after=nope')
-    page.wait_for_timeout(450)
-    r.check("a broken reference is reported, the rest still draws", page.locator("#diag-badge").is_visible() and page.locator('.tk-item[data-id="bad"]').count() == 1, page.locator("#diags").inner_text()[:200])
-    page.locator("#diags button.error").first.click()
-    r.check("clicking a problem selects that line's item", page.evaluate("window.__track.state.sel") == "bad")
-    page.click('.tk-item[data-id="sync"] .tk-bar')
-    r.check("selecting in the chart marks the line in the source", page.locator("#ed-hl .ln.sel").inner_text().startswith("step sync"))
-    page.locator("#ed-hl .ln").nth(7).scroll_into_view_if_needed()
-    box = page.locator("#ed-hl .ln").nth(7).bounding_box()
-    page.mouse.click(box["x"] + 60, box["y"] + 6)
-    r.check("clicking a source line selects its item", page.evaluate("window.__track.state.sel") == "spec", page.evaluate("window.__track.state.sel"))
+    r.check("source shows the text", page.input_value("#ed-text") == text(page))
+    page.fill("#ed-text", text(page) + "\nqa: QA pass [doing]\nbeta -> qa\n")
+    page.wait_for_timeout(100)
+    r.check("typing draws at once", node(page, "qa").count() == 1 and "st-doing" in node(page, "qa").get_attribute("class"))
+    page.fill("#ed-text", text(page) + "oops\n")
+    page.wait_for_timeout(100)
+    r.check("a bad line is listed", page.locator("#diags .error").count() == 1 and page.locator("#diag-badge").is_visible())
+    r.check("the rest still draws", node(page, "qa").count() == 1)
+    page.click("#diags .error")
+    r.check("clicking the problem selects its line", editor_selection(page) == "oops", editor_selection(page))
+    page.fill("#ed-text", text(page).replace("oops\n", ""))
+    page.wait_for_timeout(100)
+    r.check("problem gone", page.locator("#diags .ok").count() == 1)
+    idx = text(page).index("push:") + 3
+    page.evaluate(f"(() => {{ const t = document.querySelector('#ed-text'); t.focus(); t.setSelectionRange({idx}, {idx}); t.dispatchEvent(new MouseEvent('click', {{ bubbles: true }})); }})()")
+    r.check("the caret on a step's line selects it", (sel(page) or {}).get("id") == "push")
+    page.click('[data-tab="details"]')
+    node(page, "app").click()
+    page.click('[data-act="show-source"]')
+    r.check("show in source selects its line", editor_selection(page).startswith("app: Build the app"), editor_selection(page))
     r.check("no errors", not watch.errors, watch.errors)
     page.context.close()
 
 
-def test_board(browser, base, r: Report):
+def test_projects(browser, base, r: Report):
     page, watch = open_page(browser, base)
-    page.click('[data-view="board"]')
-    r.check("four columns", page.locator(".tk-col").count() == 4)
-    r.check("blocked column holds the blocked step", page.locator('.tk-col[data-col="blocked"] .tk-card').count() == 1)
-    page.drag_and_drop('.tk-card[data-goto="perf"]', '.tk-col[data-col="doing"]')
+    page.once("dialog", lambda d: d.accept("Kitchen remodel"))
+    page.click("#doc-menu summary")
+    page.click('[data-act="new"]')
     page.wait_for_timeout(150)
-    r.check("dragging a card changes its status", "status=doing" in line_of(page, "perf"), line_of(page, "perf"))
-    page.drag_and_drop('.tk-card[data-goto="sync"]', '.tk-col[data-col="doing"]')
-    r.check("a blocked card cannot leave while blocked", item(page, "sync")["state"] == "blocked" and page.evaluate("window.__track.state.sel") == "ci")
-    with page.expect_download() as dl:
-        page.click("#doc-menu summary")
-        page.click('[data-act="json"]')
-    data = json.loads(open(dl.value.path()).read())
-    r.check("resolved JSON download", data["format"] == "project-track/1" and data["finish"] == "2027-01-02", data.get("finish"))
+    r.check("new project", text(page).startswith("# Kitchen remodel") and page.locator(".fl-node").count() == 1)
+    r.check("listed in the project menu", page.locator("#doc-select option").count() == 2)
+    page.fill('[data-f="project-title"]', "Kitchen")
+    r.check("rename from the overview", text(page).startswith("# Kitchen\n") and "Kitchen" in page.locator("#doc-select").inner_text())
     with page.expect_download() as dl:
         page.click("#doc-menu summary")
         page.click('[data-act="export"]')
-    r.check(".track download is the source", open(dl.value.path()).read() == text(page))
-    r.check("no errors", not watch.errors, watch.errors)
-    page.context.close()
-
-
-def mock_reply(plan: str) -> str:
-    fixed = re.sub(r"^(block ci .*)$", r"\1 until=2026-12-24", plan, flags=re.M)
-    return "CI is fixed: the blocker is resolved today.\n```track\n" + fixed.rstrip() + "\n```"
-
-
-def test_agent(browser, base, r: Report):
-    seen = {}
-    page, watch = open_page(browser, base, init=lambda ctx: seed_connection(ctx, key="sk-test-not-real"))
-
-    def handle(route):
-        body = json.loads(route.request.post_data or "{}")
-        seen["body"] = body
-        user = body["messages"][-1]["content"]
-        plan = user.split("```track\n", 1)[1].split("\n```", 1)[0]
-        route.fulfill(status=200, content_type="application/json", body=json.dumps({
-            "id": "x", "model": "deepseek-flash", "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": mock_reply(plan)}}],
-            "usage": {"prompt_tokens": 3000, "completion_tokens": 900, "total_tokens": 3900}}))
-    page.route("https://api.deepseek.com/**", handle)
-    page.click('[data-tab="agent"]')
-    page.wait_for_selector("#agent-connect")
-    r.check("shows the saved connection", "DeepSeek" in page.locator("#agent-conn").inner_text(), page.locator("#agent-conn").inner_text())
-    page.fill("#agent-input", "CI is working again since today.")
-    page.click("#agent-send")
-    page.wait_for_selector("#agent-apply", timeout=15000)
-    system = seen["body"]["messages"][0]["content"]
-    r.check("the prompt carries the format and its rules", "Rules for agents" in system and "```track" in system)
-    r.check("diff shows exactly one changed line", page.locator(".tk-diff .add").count() == 1 and page.locator(".tk-diff .del").count() == 1)
-    page.click("#agent-apply")
-    r.check("applied", "until=2026-12-24" in line_of(page, "ci") and item(page, "sync")["state"] == "doing")
-    page.keyboard.press("Control+z")
-    r.check("undo reverts the agent's edit", "until=" not in line_of(page, "ci"))
-    r.check("no errors", not watch.errors, watch.errors)
-    page.context.close()
-
-
-def test_agent_live(browser, base, r: Report):
-    key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
-    if not key:
-        r.check("DEEPSEEK_API_KEY is set", False, "skipped")
-        return
-    page, watch = open_page(browser, base, init=lambda ctx: seed_connection(ctx, key=key))
-    page.click('[data-tab="agent"]')
-    page.fill("#agent-input", "CI is working again since today. Store review was rejected because the privacy form is missing: add a blocker for it and 3 more days to the review.")
-    page.click("#agent-send")
-    page.wait_for_selector("#agent-apply, .tk-reply", timeout=240000)
-    page.wait_for_function("!document.querySelector('#agent-send').disabled", timeout=240000)
-    ok = page.locator("#agent-apply").count() == 1
-    r.check("the model proposed a change", ok, page.locator("#agent-result").inner_text()[:300])
-    if not ok:
-        return
-    page.click("#agent-apply")
-    t = text(page)
-    diags = page.evaluate("window.__track.state.doc.diags.filter(d => d.level === 'error').map(d => d.message)")
-    r.check("result parses without errors", not diags, diags)
-    r.check("CI blocker resolved", "until=" in line_of(page, "ci"), line_of(page, "ci"))
-    store = [l for l in t.split("\n") if l.startswith("block ") and "on=store" in l]
-    r.check("new blocker on the store review", len(store) == 1, store)
-    r.check("store review is 3 days longer", item(page, "store")["e"] - item(page, "store")["s"] == 8, line_of(page, "store"))
-    r.check("untouched lines kept", line_of(page, "spec") == 'step spec "API spec" start=2026-12-01 days=4 status=done owner=Lin')
+    r.check("download .track", dl.value.suggested_filename == "kitchen.track", dl.value.suggested_filename)
+    page.select_option("#doc-select", index=1)
+    r.check("switch back to the sample", "# Mobile app 1.0" in text(page))
+    page.reload()
+    page.wait_for_function("window.__track && window.__track.state.doc")
+    r.check("projects are kept", page.locator("#doc-select option").count() == 2)
+    page.once("dialog", lambda d: d.accept())
+    page.click("#doc-menu summary")
+    page.click('[data-act="delete"]')
+    page.wait_for_timeout(150)
+    r.check("delete a project", page.locator("#doc-select option").count() == 1)
+    page.click("#doc-menu summary")
+    page.click('[data-act="format"]')
+    page.wait_for_selector("#format-text table", timeout=5000)
+    r.check("format reference opens", page.locator("#format-text table").count() >= 2)
+    page.keyboard.press("Escape")
     r.check("no errors", not watch.errors, watch.errors)
     page.context.close()
 
@@ -268,29 +297,28 @@ def test_layout(browser, base, r: Report):
     for name, vp, theme in [("dark", {"width": 1280, "height": 800}, "dark"), ("phone", {"width": 390, "height": 844}, "light")]:
         page, watch = open_page(browser, base, viewport=vp, theme=theme)
         r.check(f"{name}: no sideways scrolling", overflow(page) <= 0, overflow(page))
-        page.click('[data-view="board"]')
-        r.check(f"{name}: board has no sideways page scroll", overflow(page) <= 0, overflow(page))
-        page.click('[data-view="timeline"]')
+        h = page.locator(".tk-toolbar").bounding_box()["height"]
+        r.check(f"{name}: toolbar is one row", h < 60, h)
+        k = page.evaluate("window.__track.state.view.k")
+        r.check(f"{name}: readable zoom", k >= 0.5, k)
+        if name == "phone":
+            vis = page.evaluate("""(() => { const c = document.querySelector('#canvas').getBoundingClientRect();
+              return [...document.querySelectorAll('.fl-node.st-doing, .fl-node.st-blocked')].some(n => { const b = n.getBoundingClientRect(); return b.left >= c.left && b.right <= c.right; }); })()""")
+            r.check("phone: opens on the work in progress", vis)
         page.click('[data-tab="source"]')
         r.check(f"{name}: source editor shows", page.locator("#ed-text").is_visible())
-        page.click("#doc-menu summary")
-        page.click('[data-act="format"]')
-        page.wait_for_selector("#format-text table", timeout=5000)
-        r.check(f"{name}: format reference opens", page.locator("#format-text table").count() >= 1)
-        page.keyboard.press("Escape")
         r.check(f"{name}: no errors", not watch.errors, watch.errors)
         page.context.close()
 
 
-TESTS = {"render": test_render, "chart": test_chart_edits, "inspector": test_inspector, "source": test_source,
-         "board": test_board, "agent": test_agent, "layout": test_layout}
-LIVE = {"agent_live": test_agent_live}
+TESTS = {"render": test_render, "panel": test_panel, "drag": test_drag, "connect": test_connect, "keys": test_keys,
+         "arrows": test_arrows, "source": test_source, "projects": test_projects, "layout": test_layout}
 
 
 def main(browser, base, only):
     results = []
-    for name, fn in {**TESTS, **LIVE}.items():
-        if (only and name not in only) or (not only and name in LIVE):
+    for name, fn in TESTS.items():
+        if only and name not in only:
             continue
         print(f"== {name}", flush=True)
         r = Report(name)
