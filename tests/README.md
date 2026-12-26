@@ -48,10 +48,10 @@ python tests/e2e/track.py [--only render,panel,drag,connect,keys,arrows,source,p
 | `panel` | Status, title and note fields change one step's lines; arrows added and removed from the panel; next step; delete keeps the chain; undo; reload. |
 | `drag` | A drag writes the places of all steps, so nothing jumps; a second drag changes one line; tidy up and undo; a click is not a drag; panning. |
 | `connect` | Dragging a step's dot to another step draws an arrow; to an empty spot it adds the next step there. |
-| `keys` | Double-click adds a step; Tab, Delete, Ctrl+Z, Ctrl+Shift+Z, Escape. |
+| `keys` | Double-click adds a step; Tab, number keys 1–5 for the status, Delete, Ctrl+Z, Ctrl+Shift+Z, Escape, ? for the guide. |
 | `arrows` | Select an arrow by its label or its line; label, reverse, delete. |
 | `source` | Typing in the source draws at once; problems are listed and lead to their line; caret and selection follow each other. |
-| `projects` | New, rename, download, switch, kept after reload, delete; the format reference. |
+| `projects` | New, rename, download, switch, kept after reload, delete; the guide (top right) and the agent guide, from the bar, the source pane and the overview. |
 | `layout` | Dark and phone: no sideways scrolling, one-row toolbar, a readable zoom (the phone opens on the work in progress), the source editor. |
 
 ## 5. Live AI tests (browser, real DeepSeek key)

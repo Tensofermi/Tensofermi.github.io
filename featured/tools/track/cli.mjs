@@ -2,14 +2,14 @@
 // 项目追踪命令行：检查 .track 文件，或输出 JSON。
 //   node cli.mjs check plan.track    概况和问题；有错误时退出码为 1
 //   node cli.mjs json  plan.track    步骤和箭头的 JSON
-//   node cli.mjs spec                格式说明（FORMAT.md）
+//   node cli.mjs spec                给 agent 的读写说明（AGENT-GUIDE.md）
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parse, summary, toJSON } from './model.mjs';
 
 const [cmd, file] = process.argv.slice(2);
 if (cmd === 'spec') {
-  process.stdout.write(readFileSync(fileURLToPath(new URL('./FORMAT.md', import.meta.url)), 'utf8'));
+  process.stdout.write(readFileSync(fileURLToPath(new URL('./AGENT-GUIDE.md', import.meta.url)), 'utf8'));
   process.exit(0);
 }
 if (!['check', 'json'].includes(cmd) || !file) {

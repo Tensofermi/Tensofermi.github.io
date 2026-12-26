@@ -8,7 +8,7 @@ const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').re
 const STORE = 'track.v2.docs';
 const CURRENT = 'track.v2.current';
 const PREFS = 'track.v2.prefs';
-const V = '20261225b';
+const V = '20261225c';
 const LABEL = { todo: '待办', doing: '进行中', blocked: '卡住', done: '完成', dropped: '放弃' };
 const SAMPLE_NAME = '手机 App 1.0';
 const COLOR = { todo: 'var(--tk-muted)', doing: 'var(--tk-accent)', blocked: 'var(--tk-danger)', done: 'var(--tk-ok)', dropped: 'var(--tk-faint)' };
@@ -47,8 +47,9 @@ async function fetchText(url) {
   return r.text();
 }
 const sampleText = () => fetchText('sample.track?v=' + V).catch(() => '# 示例\n\nstart: 启动 [doing]\nbuild: 开发 [todo]\n\nstart -> build\n');
-let formatCache = null;
-const formatText = async () => (formatCache ||= await fetchText('FORMAT.md?v=' + V));
+const HELP = { guide: 'GUIDE.md', agent: 'AGENT-GUIDE.md' };
+const helpCache = {};
+const helpText = async which => (helpCache[which] ||= await fetchText(HELP[which] + '?v=' + V));
 
 // --- edits --------------------------------------------------------------------------------------
 // Typing in one field (or the source) within 1.5 s is one step of undo.
@@ -448,13 +449,10 @@ function overviewHtml() {
     ${list('正在进行', doing, '目前没有进行中的步骤。')}
     ${list('卡住了', blocked, '目前没有卡住的步骤。')}
     ${next.length ? list('可以开始', next, '') : ''}
-    <div class="tk-sec"><h4>怎么用</h4><ul class="tk-tips">
-      <li>双击画布空白处添加步骤；点一个步骤，在这里编辑它。</li>
-      <li>拖动步骤可以挪位置。拖步骤右侧的圆点：拖到另一个步骤上就连一条箭头，拖到空白处就在那里新建下一步。</li>
-      <li>一个步骤连出两条箭头就是分支。不走的方案标成<b>放弃</b>，留在图上。</li>
-      <li><kbd>Tab</kbd> 添加下一步，<kbd>Delete</kbd> 删除选中的内容，<kbd>Ctrl</kbd>+<kbd>Z</kbd> 撤销。</li>
-      <li>滚轮平移画布，<kbd>Ctrl</kbd>+滚轮缩放；手机上双指缩放。</li>
-    </ul></div>`;
+    <div class="tk-sec tk-tipbox"><h4>小提示</h4><ul class="tk-tips">
+      <li>双击空白处添加步骤；选中步骤按 <kbd>Tab</kbd> 接下一步。</li>
+      <li>拖步骤右侧的圆点连箭头；按 <kbd>1</kbd>～<kbd>5</kbd> 改状态。</li>
+    </ul><button type="button" class="tk-link" data-act="help">完整使用说明</button></div>`;
 }
 
 function nodeHtml(n) {
@@ -463,7 +461,7 @@ function nodeHtml(n) {
   const others = doc.nodes.filter(m => m.id !== n.id && !n.next.includes(m.id));
   return `<div class="tk-kicker">${dot(n.status)}步骤 <code>${esc(n.id)}</code>${n.implicit ? '' : '<button type="button" data-act="show-source">在源码中查看</button>'}</div>
     <input class="tk-title" data-f="title" value="${esc(n.title)}" aria-label="标题">
-    <div class="tk-sec"><h4>状态</h4><div class="tk-segs">${M.STATUSES.map(s => `<button type="button" data-status="${s}" style="--sc:${COLOR[s]}" aria-pressed="${n.status === s}">${LABEL[s]}</button>`).join('')}</div></div>
+    <div class="tk-sec"><h4>状态</h4><div class="tk-segs">${M.STATUSES.map(s => `<button type="button" data-status="${s}" style="--sc:${COLOR[s]}" aria-pressed="${n.status === s}" title="快捷键 ${M.STATUSES.indexOf(s) + 1}">${LABEL[s]}</button>`).join('')}</div></div>
     <div class="tk-sec"><h4>备注</h4><textarea class="tk-input" data-f="note" rows="3" placeholder="现在什么情况、在等什么、有什么变化……">${esc(n.note.join('\n'))}</textarea></div>
     <div class="tk-sec"><h4>前一步</h4>${n.prev.length ? `<div class="tk-chips">${n.prev.map(id => chip(id, 'prev')).join('')}</div>` : '<p class="tk-empty">没有：这是一条工作线的起点。</p>'}</div>
     <div class="tk-sec"><h4>下一步</h4>${n.next.length ? `<div class="tk-chips">${n.next.map(id => chip(id, 'next')).join('')}</div>` : ''}
@@ -510,6 +508,7 @@ pane.addEventListener('click', e => {
   const act = e.target.closest('[data-act]')?.dataset.act;
   if (act === 'next' && n) addStep({ after: n.id });
   else if (act === 'delete') deleteSel();
+  else if (act === 'help') openHelp('guide');
   else if (act === 'reverse' && ed) {
     if (state.doc.edges.some(x => x.from === ed.to && x.to === ed.from)) { toast('反方向的箭头已经有了。'); return; }
     edit(t => M.addEdge(M.removeEdge(t, ed.from, ed.to), ed.to, ed.from, ed.label), { select: { type: 'edge', from: ed.to, to: ed.from } });
@@ -534,6 +533,8 @@ document.addEventListener('keydown', e => {
   if (mod && !typing && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && !typing && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
   if (typing || mod || e.altKey) return;
+  if (e.key === '?') { e.preventDefault(); openHelp('guide'); return; }
+  if (/^[1-5]$/.test(e.key) && selNode()) { const id = selNode().id; edit(t => M.updateNode(t, id, { status: M.STATUSES[+e.key - 1] })); return; }
   if (e.key === 'Delete' || e.key === 'Backspace') { if (state.sel) { e.preventDefault(); deleteSel(); } }
   else if (e.key === 'Tab' && selNode()) { e.preventDefault(); addStep({ after: selNode().id }); }
   else if (e.key === 'Enter' && selNode()) { e.preventDefault(); focusTitle(); }
@@ -606,9 +607,9 @@ $('#diags').addEventListener('click', e => {
   caretToLine(line);
 });
 $('#copy-agent').addEventListener('click', copyForAgent);
-$('#copy-format').addEventListener('click', copyForAgent);
+$('#copy-guide').addEventListener('click', copyForAgent);
 async function copyForAgent() {
-  const text = `${await formatText()}\n\n## 当前项目图\n\n\`\`\`track\n${state.text.trimEnd()}\n\`\`\`\n`;
+  const text = `${await helpText('agent')}\n\n## 当前项目图\n\n\`\`\`track\n${state.text.trimEnd()}\n\`\`\`\n`;
   try { await navigator.clipboard.writeText(text); toast('已复制格式说明和当前项目图，可以粘贴给任何 agent。'); } catch { toast('复制失败。'); }
 }
 
@@ -640,7 +641,7 @@ document.addEventListener('click', async e => {
     case 'link': linkFile(); break;
     case 'import': $('#file-input').click(); break;
     case 'export': download(fileName(), state.text); break;
-    case 'format': openFormat(); break;
+    case 'agent-guide': openHelp('agent'); break;
     case 'sample': { const d = addDoc(SAMPLE_NAME, await sampleText(), { sample: true }); switchDoc(d.id); break; }
     case 'delete': {
       if (!confirm(`从这个浏览器删除“${doc.name}”？想保留的话请先下载。`)) return;
@@ -712,7 +713,8 @@ setInterval(async () => {
 
 // --- format reference -----------------------------------------------------------------------------------
 function md(text) {
-  const inline = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  const inline = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+    .replace(/https:\/\/[^\s<`）)，。]+/g, u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
   const out = [];
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
@@ -739,10 +741,19 @@ function md(text) {
   }
   return out.join('');
 }
-async function openFormat() {
-  try { $('#format-text').innerHTML = md(await formatText()); } catch { $('#format-text').textContent = 'FORMAT.md 加载失败。'; }
-  $('#format-dialog').showModal();
+// The help window: how to use the page, and the guide an agent reads (AGENT-GUIDE.md).
+const helpDlg = $('#help-dialog');
+async function openHelp(which = 'guide') {
+  for (const b of helpDlg.querySelectorAll('[data-help]')) b.setAttribute('aria-selected', String(b.dataset.help === which));
+  $('#help-foot').hidden = which !== 'agent';
+  helpDlg.dataset.which = which;
+  try { $('#help-text').innerHTML = md(await helpText(which)); } catch { $('#help-text').textContent = HELP[which] + ' 加载失败。'; }
+  $('#help-body').scrollTop = 0;
+  if (!helpDlg.open) helpDlg.showModal();
 }
+for (const b of helpDlg.querySelectorAll('[data-help]')) b.addEventListener('click', () => openHelp(b.dataset.help));
+$('#help-btn').addEventListener('click', () => openHelp('guide'));
+helpDlg.addEventListener('click', e => { if (e.target === helpDlg) helpDlg.close(); });
 
 // --- toast ----------------------------------------------------------------------------------------------
 let toastTimer;

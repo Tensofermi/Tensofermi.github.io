@@ -89,7 +89,7 @@ export function parse(text) {
 }
 
 // --- layout ---------------------------------------------------------------------------------------
-export const GAP_X = 260, GAP_Y = 116;
+export const GAP_X = 240, GAP_Y = 116;
 // Steps with @x,y stay where they are. With no places at all, steps go left to right in columns
 // by the longest path that leads to them. When some steps have places, one without goes to the
 // right of the step before it, in the first free row.

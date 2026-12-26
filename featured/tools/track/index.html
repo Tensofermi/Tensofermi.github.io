@@ -16,13 +16,14 @@
     })();
   </script>
   <link rel="stylesheet" href="../../../css/lab-bar.css?v=20261220a">
-  <link rel="stylesheet" href="track.css?v=20261225b">
+  <link rel="stylesheet" href="track.css?v=20261225c">
 </head>
 <body class="tk-body">
   <header class="lab-bar">
     <a class="lab-brand" href="../../../index.html"><img src="../../../images/main_full.jpg" alt=""><span>Tensofermi</span></a>
     <nav class="lab-crumbs" aria-label="导航路径"><a href="../../../featured.html#tools">Featured</a><span aria-hidden="true">/</span><span aria-current="page">项目追踪</span></nav>
     <div class="lab-bar-extra">
+      <button class="lab-help" type="button" id="help-btn" aria-label="使用说明" title="使用说明（?）"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2 1-1.2 1.9v.4"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg><span>使用说明</span></button>
       <button class="lab-theme" type="button" aria-label="切换深色模式"><svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg><svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/></svg></button>
     </div>
   </header>
@@ -40,7 +41,6 @@
               <button type="button" data-act="link" role="menuitem" id="act-link">打开本机文件（实时同步）…</button>
               <button type="button" data-act="export" role="menuitem">下载 .track 文件</button>
               <hr>
-              <button type="button" data-act="format" role="menuitem">格式说明</button>
               <button type="button" data-act="sample" role="menuitem">打开示例项目</button>
               <button type="button" data-act="delete" role="menuitem" class="tk-danger">删除这个项目</button>
             </div>
@@ -87,19 +87,22 @@
         <p class="tk-hint">这份文本就是整张图。可以在这里改，也可以链接本地文件后用你自己的编辑器改，或者交给 agent 改；图会跟着实时变化。</p>
         <textarea id="ed-text" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="项目图源码"></textarea>
         <div class="tk-diags" id="diags"></div>
-        <div class="tk-row"><button type="button" class="tk-btn" id="copy-agent">复制给 agent</button><button type="button" class="tk-btn" data-act="format">格式说明</button></div>
+        <div class="tk-row"><button type="button" class="tk-btn" id="copy-agent">复制给 agent</button><button type="button" class="tk-btn" data-act="agent-guide">给 agent 的说明</button></div>
       </div>
     </aside>
   </main>
 
-  <dialog class="tk-dialog" id="format-dialog">
-    <form method="dialog" class="tk-dialog-head"><h2>.track 格式说明</h2><button class="tk-icon" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></form>
-    <div class="tk-dialog-body"><div id="format-text" class="tk-md"></div></div>
-    <div class="tk-dialog-foot"><button type="button" class="tk-btn" id="copy-format">复制给 agent</button><a class="tk-btn" href="FORMAT.md" download>FORMAT.md</a><a class="tk-btn" href="cli.mjs" download>cli.mjs</a><a class="tk-btn" href="model.mjs" download>model.mjs</a></div>
+  <dialog class="tk-dialog" id="help-dialog" aria-label="使用说明">
+    <form method="dialog" class="tk-dialog-head">
+      <nav class="tk-tabs tk-dtabs" role="tablist"><button type="button" role="tab" data-help="guide" aria-selected="true">使用说明</button><button type="button" role="tab" data-help="agent" aria-selected="false">给 agent 的说明</button></nav>
+      <button class="tk-icon" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </form>
+    <div class="tk-dialog-body" id="help-body"><div id="help-text" class="tk-md"></div></div>
+    <div class="tk-dialog-foot" id="help-foot" hidden><button type="button" class="tk-primary" id="copy-guide">复制说明和当前项目图</button><a class="tk-btn" href="AGENT-GUIDE.md" download>AGENT-GUIDE.md</a><a class="tk-btn" href="cli.mjs" download>cli.mjs</a><a class="tk-btn" href="model.mjs" download>model.mjs</a></div>
   </dialog>
   <div class="tk-toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="../../../js/lab.js?v=20261222a"></script>
-  <script type="module" src="app.mjs?v=20261225b"></script>
+  <script type="module" src="app.mjs?v=20261225c"></script>
 </body>
 </html>
